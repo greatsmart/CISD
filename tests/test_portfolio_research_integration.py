@@ -40,6 +40,8 @@ def test_run_research_uses_shared_portfolio_and_writes_equity_curve(tmp_path, mo
         "sl": 1.0990,
         "tp": 1.1020,
         "rr": 2.0,
+        # This monkeypatched setup bypasses detect_setups; declare fixture costs.
+        "spread_price": 0.0,
     }])
 
     monkeypatch.setattr(
