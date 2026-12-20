@@ -265,11 +265,11 @@ double MoneyRiskPerLot(const string symbol,double entry,double sl,double spread_
    return (MathAbs(entry-sl)+spread_price)/tick_size*tick_value;
   }
 
-double OrderRiskMoney(const string symbol,double volume,double entry,double sl)
+double OrderRiskMoney(const string symbol,double volume,double entry,double sl,double spread_price=0.0)
   {
    // Unknown stop or broker tick metadata means exposure cannot be bounded.
    if(sl<=0.0 || volume<=0.0) return 1.0e100;
-   double per_lot=MoneyRiskPerLot(symbol,entry,sl);
+   double per_lot=MoneyRiskPerLot(symbol,entry,sl,spread_price);
    if(per_lot<=0.0) return 1.0e100;
    return per_lot*volume;
   }
@@ -301,7 +301,10 @@ double CurrentCorrelatedRiskMoney()
       double vol=OrderGetDouble(ORDER_VOLUME_CURRENT);
       double entry=OrderGetDouble(ORDER_PRICE_OPEN);
       double sl=OrderGetDouble(ORDER_SL);
-      total+=OrderRiskMoney(sym,vol,entry,sl);
+      MqlTick pending_tick;
+      double pending_spread=(SymbolInfoTick(sym,pending_tick) && pending_tick.ask>pending_tick.bid
+                             ? pending_tick.ask-pending_tick.bid : 0.0);
+      total+=OrderRiskMoney(sym,vol,entry,sl,pending_spread);
      }
    return total;
   }
@@ -732,6 +735,15 @@ bool PlaceLimitOrder(const string symbol,const SignalData &s)
    if(!SymbolInfoTick(symbol,tick) || tick.ask<=tick.bid)
      { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; return false; }
    double spread_price=tick.ask-tick.bid;
+   double structural_risk=MathAbs(s.entry-s.sl);
+   double net_reward=MathAbs(s.tp-s.entry)-spread_price;
+   double net_risk=structural_risk+spread_price;
+   if(net_reward<=0.0 || net_risk<=0.0 || net_reward/net_risk<MinRR)
+     {
+      if(diag_slot>=0) g_diag[diag_slot].rr_rejects++;
+      g_status="SKIP: spread-adjusted RR below minimum";
+      return false;
+     }
    double risk_money=0.0;
    double lots=CalculateLots(symbol,s.entry,s.sl,spread_price,risk_money);
    g_last_lots=lots;
