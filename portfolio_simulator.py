@@ -288,7 +288,15 @@ def simulate_portfolio(
                 row["outcome"] = "SKIP_INVALID_SETUP"
                 row["risk_rejection_reason"] = "MISSING_REQUIRED_SETUP_FIELDS"
                 continue
-            spread_price = float(setup.get("spread_price", 0.0))
+            try:
+                spread_price = float(setup.get("spread_price", np.nan))
+            except (TypeError, ValueError):
+                spread_price = np.nan
+            if not np.isfinite(spread_price) or spread_price < 0.0:
+                # Unknown execution cost is not a zero-spread assumption.
+                row["outcome"] = "SKIP_UNKNOWN_SPREAD"
+                row["risk_rejection_reason"] = "MISSING_OR_INVALID_SPREAD_PRICE"
+                continue
             lots, risk_money, size_ok = size_position(
                 symbol, float(setup["entry"]), float(setup["sl"]), equity, cfg,
                 spread_price=spread_price,
