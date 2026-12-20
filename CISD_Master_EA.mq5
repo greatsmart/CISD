@@ -302,8 +302,10 @@ double CurrentCorrelatedRiskMoney()
       double entry=OrderGetDouble(ORDER_PRICE_OPEN);
       double sl=OrderGetDouble(ORDER_SL);
       MqlTick pending_tick;
-      double pending_spread=(SymbolInfoTick(sym,pending_tick) && pending_tick.ask>pending_tick.bid
-                             ? pending_tick.ask-pending_tick.bid : 0.0);
+      double pending_spread=-1.0;
+      if(SymbolInfoTick(sym,pending_tick) && pending_tick.ask>pending_tick.bid)
+         pending_spread=pending_tick.ask-pending_tick.bid;
+      // Missing quote metadata makes pending exposure unbounded; fail closed.
       total+=OrderRiskMoney(sym,vol,entry,sl,pending_spread);
      }
    return total;
