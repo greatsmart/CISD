@@ -25,6 +25,8 @@ def _setup(symbol, when, entry=None, sl=None, tp=None, direction=1, rr=2.0):
         "sl": s if sl is None else sl,
         "tp": t if tp is None else tp,
         "rr": rr,
+        # Synthetic fixtures explicitly declare zero spread unless overridden.
+        "spread_price": 0.0,
     }
 
 
@@ -243,3 +245,39 @@ def test_minimum_volume_is_rejected_when_spread_pushes_risk_over_single_trade_ca
     trade = result.iloc[0]
     assert trade["outcome"] == "SKIP_MIN_LOT_RISK"
     assert trade["dollar_risk"] == pytest.approx(3.0)
+
+
+
+def test_portfolio_simulator_fails_closed_when_spread_metadata_is_missing():
+    setup = _setup("EURUSD", "2026-01-05 09:00")
+    setup.pop("spread_price")
+    result = simulate_portfolio(
+        {"EURUSD": pd.DataFrame([setup])},
+        {"EURUSD": _bars(
+            ["2026-01-05 09:05"], [1.1005], [1.1008], [1.1002], [1.1005]
+        )},
+        100_000.0,
+        Config(),
+    )
+    trade = result.iloc[0]
+    assert trade["outcome"] == "SKIP_UNKNOWN_SPREAD"
+    assert trade["risk_rejection_reason"] == "MISSING_OR_INVALID_SPREAD_PRICE"
+    assert result.attrs["portfolio_snapshot"]["exposure_count"] == 0
+
+
+@pytest.mark.parametrize("spread_price", [-0.0001, float("nan"), float("inf")])
+def test_portfolio_simulator_fails_closed_on_invalid_spread_metadata(spread_price):
+    setup = _setup("EURUSD", "2026-01-05 09:00")
+    setup["spread_price"] = spread_price
+    result = simulate_portfolio(
+        {"EURUSD": pd.DataFrame([setup])},
+        {"EURUSD": _bars(
+            ["2026-01-05 09:05"], [1.1005], [1.1008], [1.1002], [1.1005]
+        )},
+        100_000.0,
+        Config(),
+    )
+    trade = result.iloc[0]
+    assert trade["outcome"] == "SKIP_UNKNOWN_SPREAD"
+    assert trade["risk_rejection_reason"] == "MISSING_OR_INVALID_SPREAD_PRICE"
+    assert result.attrs["portfolio_snapshot"]["exposure_count"] == 0
