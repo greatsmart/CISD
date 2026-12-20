@@ -80,6 +80,7 @@ struct ScanDiagnostics
    long manipulation_cap_hits,manipulation_extra_bars,manipulation_max_observed_run;
    long fvg_pattern_passes,fvg_size_passes,fvg_pattern_rejects,fvg_size_rejects,fvg_debug_samples;
    long fvg_insufficient_sequence,fvg_triplets_scanned,fvg_raw_gap_candidates;
+   long fvg_bullish_gap_candidates,fvg_bearish_gap_candidates,fvg_opposite_direction_candidates;
    long fvg_triplet_debug_samples;
    double fvg_closest_gap_shortfall,fvg_closest_gap_shortfall_atr;
    long fvg_mitigated_rejects,fvg_adjacency_rejects,fvg_eligible_candidates;
@@ -566,23 +567,21 @@ bool DetectSignal(const string symbol,SignalData &s)
         { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].cisd_passes++;
 
-      // Preserve the complete active reversal sequence for independent review.
-      // Emit candles in chronological order: oldest manipulation -> CISD close.
+      // Preserve each candle separately; terminal log lines can truncate long sequences.
       if(diag_slot>=0)
         {
-         string sequence_ohlc="";
-         for(int seq=first;seq>=0;seq--)
-           {
-            if(sequence_ohlc!="") sequence_ohlc+=";";
-            sequence_ohlc+=StringFormat("%s O=%.8f H=%.8f L=%.8f C=%.8f",
-                           TimeToString(m5[seq].time,TIME_DATE|TIME_MINUTES),
-                           m5[seq].open,m5[seq].high,m5[seq].low,m5[seq].close);
-           }
-         PrintFormat("CISD_SEQUENCE_AUDIT symbol=%s dir=%s nmanip=%d first_manip_index=%d first_manip_time=%s cisd_time=%s first_manip_open=%.8f cisd_open=%.8f cisd_close=%.8f sweep=%.8f prior_swing=%.8f sequence_ohlc=%s",
+         PrintFormat("CISD_SEQUENCE_AUDIT symbol=%s dir=%s nmanip=%d first_manip_index=%d first_manip_time=%s cisd_time=%s entry_anchor=%.8f sweep=%.8f prior_swing=%.8f",
                      symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,first,
                      TimeToString(m5[first].time,TIME_DATE|TIME_MINUTES),
                      TimeToString(m5[0].time,TIME_DATE|TIME_MINUTES),
-                     m5[first].open,m5[0].open,m5[0].close,sweep,prior_swing,sequence_ohlc);
+                     m5[first].open,sweep,prior_swing);
+         for(int seq=first;seq>=0;seq--)
+           {
+            PrintFormat("CISD_SEQUENCE_BAR symbol=%s dir=%s nmanip=%d series_index=%d time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
+                        symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,seq,
+                        TimeToString(m5[seq].time,TIME_DATE|TIME_MINUTES),
+                        m5[seq].open,m5[seq].high,m5[seq].low,m5[seq].close);
+           }
         }
       double manip_open=m5[first].open;
       double entry=manip_open;
@@ -609,30 +608,20 @@ bool DetectSignal(const string symbol,SignalData &s)
          double bullish_gap_delta=m5[newest].low-m5[oldest].high;
          double bearish_gap_delta=m5[oldest].low-m5[newest].high;
          double gap_delta=(direction>0 ? bullish_gap_delta : bearish_gap_delta);
-         if(diag_slot>=0 && gap_delta<0.0)
-           {
-            double shortfall=-gap_delta;
-            if(g_diag[diag_slot].fvg_closest_gap_shortfall<=0.0 ||
-               shortfall<g_diag[diag_slot].fvg_closest_gap_shortfall)
-              {
-               g_diag[diag_slot].fvg_closest_gap_shortfall=shortfall;
-               g_diag[diag_slot].fvg_closest_gap_shortfall_atr=(atr>0.0 ? shortfall/atr : 0.0);
-              }
-           }
          if(diag_slot>=0)
            {
+            if(bullish_gap_delta>0.0) g_diag[diag_slot].fvg_bullish_gap_candidates++;
+            if(bearish_gap_delta>0.0) g_diag[diag_slot].fvg_bearish_gap_candidates++;
+            if(!candidate_gap && (direction>0 ? bearish_gap_delta>0.0 : bullish_gap_delta>0.0))
+               g_diag[diag_slot].fvg_opposite_direction_candidates++;
             g_diag[diag_slot].fvg_triplet_debug_samples++;
-            PrintFormat("CISD_FVG_TRIPLET symbol=%s dir=%s nmanip=%d triplet_start=%d cisd_time=%s oldest_time=%s middle_time=%s newest_time=%s oldest_open=%.8f oldest_high=%.8f oldest_low=%.8f oldest_close=%.8f middle_open=%.8f middle_high=%.8f middle_low=%.8f middle_close=%.8f newest_open=%.8f newest_high=%.8f newest_low=%.8f newest_close=%.8f bullish_gap_delta=%.8f bearish_gap_delta=%.8f selected_gap_delta=%.8f raw_gap=%s",
+            PrintFormat("CISD_FVG_TRIPLET symbol=%s dir=%s nmanip=%d start=%d oldest=%s newest=%s bull_delta=%.8f bear_delta=%.8f active_delta=%.8f active_gap=%s",
                         symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,start,
-                        TimeToString(m5[0].time,TIME_DATE|TIME_MINUTES),
                         TimeToString(m5[oldest].time,TIME_DATE|TIME_MINUTES),
-                        TimeToString(m5[oldest-1].time,TIME_DATE|TIME_MINUTES),
                         TimeToString(m5[newest].time,TIME_DATE|TIME_MINUTES),
-                        m5[oldest].open,m5[oldest].high,m5[oldest].low,m5[oldest].close,
-                        m5[oldest-1].open,m5[oldest-1].high,m5[oldest-1].low,m5[oldest-1].close,
-                        m5[newest].open,m5[newest].high,m5[newest].low,m5[newest].close,
                         bullish_gap_delta,bearish_gap_delta,gap_delta,
                         (candidate_gap ? "true" : "false"));
+            if(g_diag[diag_slot].fvg_triplet_debug_samples<=0) { /* no-op: counter is diagnostic only */ }
            }
          if(!candidate_gap) continue;
          g_diag[diag_slot].fvg_raw_gap_candidates++;
@@ -962,8 +951,9 @@ void PrintScanDiagnostics(const string symbol,int slot)
    PrintFormat("CISD_SCAN_STAGES symbol=%s manip_pass=%I64d structure_pass=%I64d sweep_pass=%I64d cisd_pass=%I64d fvg_pattern_reject=%I64d fvg_pattern_pass=%I64d fvg_size_reject=%I64d fvg_size_pass=%I64d h1_reject=%I64d h1_pass=%I64d h4_reject=%I64d h4_pass=%I64d",
       symbol,d.manipulation_passes,d.structure_passes,d.sweep_passes,d.cisd_passes,d.fvg_pattern_rejects,d.fvg_pattern_passes,
       d.fvg_size_rejects,d.fvg_size_passes,d.h1_rejects,d.h1_passes,d.h4_rejects,d.h4_passes);
-   PrintFormat("CISD_FVG_DIAG symbol=%s insufficient_sequence=%I64d triplets=%I64d raw_gaps=%I64d closest_gap_shortfall=%.8f closest_gap_shortfall_atr=%.4f mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
+   PrintFormat("CISD_FVG_DIAG symbol=%s insufficient_sequence=%I64d triplets=%I64d active_raw_gaps=%I64d bullish_gaps=%I64d bearish_gaps=%I64d opposite_direction_gaps=%I64d closest_active_shortfall=%.8f closest_active_shortfall_atr=%.4f mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
       symbol,d.fvg_insufficient_sequence,d.fvg_triplets_scanned,d.fvg_raw_gap_candidates,
+      d.fvg_bullish_gap_candidates,d.fvg_bearish_gap_candidates,d.fvg_opposite_direction_candidates,
       d.fvg_closest_gap_shortfall,d.fvg_closest_gap_shortfall_atr,
       d.fvg_mitigated_rejects,d.fvg_size_rejects,d.fvg_adjacency_rejects,d.fvg_eligible_candidates);
    PrintFormat("CISD_MANIP_CAP_DIAG symbol=%s configured_max=%d cap_hits=%I64d extra_bars=%I64d max_observed_run=%I64d",
