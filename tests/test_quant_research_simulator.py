@@ -269,3 +269,16 @@ def test_ambiguous_entry_and_target_without_stop_cancels_pending_order():
     trade = result.iloc[0]
     assert trade["filled"] is False
     assert trade["outcome"] == "CANCEL_TP_BEFORE_FILL"
+
+
+def test_timestamp_parser_handles_mixed_naive_and_aware_offsets():
+    from quant_research import parse_timestamp
+
+    values = pd.Series([
+        "2026-01-05 10:00:00",       # broker-local UTC+2
+        "2026-01-05T10:00:00+02:00", # explicitly UTC+2
+    ])
+    parsed = parse_timestamp(values, broker_gmt_offset=2)
+    expected = pd.Timestamp("2026-01-05 09:00:00", tz="Africa/Lagos")
+    assert parsed[0] == expected
+    assert parsed[1] == expected
