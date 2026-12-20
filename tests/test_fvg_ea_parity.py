@@ -55,6 +55,32 @@ def test_ea_series_triplets_match_python_chronological_sequence(nmanip):
         ) == pytest.approx(py_first["low"] - py_third["high"])
 
 
+def test_ea_and_python_mitigation_windows_match_for_each_triplet():
+    nmanip = 4
+    sequence = [
+        {
+            "time": pd.Timestamp("2026-12-01 00:00") + pd.Timedelta(minutes=5 * i),
+            "high": high,
+            "low": low,
+        }
+        for i, (high, low) in enumerate([
+            (1.05, 1.00), (1.08, 1.03), (1.07, 1.02),
+            (1.10, 1.04), (1.12, 1.06),
+        ])
+    ]
+    series = list(reversed(sequence))
+
+    for start in range(nmanip - 1):
+        ea_later = [
+            series[index] for index in range(start - 1, -1, -1)
+        ]
+        chronological_start = nmanip - 2 - start
+        python_later = sequence[chronological_start + 3:]
+        assert [bar["time"] for bar in ea_later] == [
+            bar["time"] for bar in python_later
+        ]
+
+
 def test_directional_gap_does_not_accept_opposite_direction_gap():
     # This is an EURUSD SHORT triplet from the tester log. It contains a
     # small bullish gap, not a bearish gap, so it must fail the SHORT test.
