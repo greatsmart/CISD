@@ -629,9 +629,7 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
         penalty_R = penalty_price / risk_distance if risk_distance > 0 else 0.0
         if np.isfinite(R):
             R -= penalty_R
-            current_equity = max(
-                0.0, current_equity * (1.0 + cfg.risk_percent / 100.0 * R)
-            )
+            current_equity = max(0.0, current_equity + dollar_risk * R)
 
         delay = int(np.searchsorted(
             bars.index.values,
@@ -642,7 +640,9 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
         ))
         out.append({**s.to_dict(), "filled": True, "outcome": outcome,
                     "fill_time": filled_at, "exit_time": exit_at, "lots": lots,
-                    "dollar_risk": dollar_risk, "R": R, "FillDelayBars": max(0, delay)})
+                    "dollar_risk": dollar_risk, "R": R,
+                    "equity_after_trade": current_equity,
+                    "FillDelayBars": max(0, delay)})
     return pd.DataFrame(out)
 
 def expectancy(r_multiples: Iterable[float]) -> dict[str, float]:
@@ -968,9 +968,7 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
                 symbol_completed = symbol_completed.sort_values("exit_time")
             symbol_r = symbol_completed["R"].to_numpy(dtype=float)
             if len(symbol_r):
-                symbol_equity = cfg.starting_equity * np.cumprod(
-                    1.0 + cfg.risk_percent / 100.0 * symbol_r
-                )
+                symbol_equity = symbol_completed["equity_after_trade"].to_numpy(dtype=float)
                 symbol_peak = np.maximum.accumulate(
                     np.r_[cfg.starting_equity, symbol_equity]
                 )[1:]
