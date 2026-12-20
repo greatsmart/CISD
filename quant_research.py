@@ -324,12 +324,27 @@ def _last_valid(series: pd.Series, before: int, max_age: int) -> tuple[float, in
     idx = values.index[-1]
     return float(values.iloc[-1]), int(series.index.get_loc(idx))
 
+def _closed_bars_asof(
+    frame: pd.DataFrame, exec_bar_open: pd.Timestamp,
+    source_tf_minutes: int, execution_tf_minutes: int,
+) -> pd.DataFrame:
+    """Return only source bars fully closed by the execution bar's close.
+
+    MT5 OHLCV timestamps identify bar-open times. A higher-timeframe candle
+    whose open is earlier than the signal timestamp may still be forming.
+    """
+    execution_close = exec_bar_open + pd.Timedelta(minutes=execution_tf_minutes)
+    source_close = frame.index + pd.Timedelta(minutes=source_tf_minutes)
+    return frame.loc[source_close <= execution_close]
+
+
 def _htf_context(exec_idx: pd.Timestamp, h1: pd.DataFrame, h4: pd.DataFrame, d1: pd.DataFrame,
                  direction: int, cfg: Config) -> tuple[bool, float, float, float, bool]:
     """Past-only HTF filter; returns valid, target, H1 POI low/high, breaker overlap."""
-    h4x = h4.loc[h4.index < exec_idx].tail(cfg.h4_lookback_bars)
-    h1x = h1.loc[h1.index < exec_idx].tail(cfg.h1_lookback_bars)
-    d1x = d1.loc[d1.index < exec_idx]
+    exec_minutes = TF_MINUTES.get(cfg.execution_timeframe, 5)
+    h4x = _closed_bars_asof(h4, exec_idx, 240, exec_minutes).tail(cfg.h4_lookback_bars)
+    h1x = _closed_bars_asof(h1, exec_idx, 60, exec_minutes).tail(cfg.h1_lookback_bars)
+    d1x = _closed_bars_asof(d1, exec_idx, 1440, exec_minutes)
     if len(h4x) < 5 or len(h1x) < 5 or d1x.empty:
         return False, np.nan, np.nan, np.nan, False
     pdh, pdl = float(d1x.iloc[-1]["high"]), float(d1x.iloc[-1]["low"])
