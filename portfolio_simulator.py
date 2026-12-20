@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from portfolio_risk import PortfolioRiskLedger
-from quant_research import Config, _point, _session_expiry, size_position
+from quant_research import Config, SYMBOLS, _point, _session_expiry, size_position
 
 
 @dataclass
@@ -78,19 +78,27 @@ def simulate_portfolio(
     if not np.isfinite(starting_equity) or starting_equity <= 0:
         raise ValueError("starting_equity must be finite and positive")
     symbols = sorted(set(setups_by_symbol) | set(bars_by_symbol))
-    for symbol in symbols:
-        if symbol not in setups_by_symbol:
-            setups_by_symbol[symbol] = pd.DataFrame()
-        if symbol not in bars_by_symbol:
-            bars_by_symbol[symbol] = pd.DataFrame(
+    unsupported = set(symbols) - set(SYMBOLS)
+    if unsupported:
+        raise ValueError(f"unsupported portfolio symbols: {sorted(unsupported)}")
+    setups_map = {
+        symbol: setups_by_symbol.get(symbol, pd.DataFrame()) for symbol in symbols
+    }
+    bars_map = {
+        symbol: bars_by_symbol.get(
+            symbol,
+            pd.DataFrame(
                 columns=["open", "high", "low", "close", "volume", "spread"],
                 index=pd.DatetimeIndex([], tz="UTC", name="time"),
-            )
+            ),
+        )
+        for symbol in symbols
+    }
 
-    event_times = _validate_inputs(setups_by_symbol, bars_by_symbol)
+    event_times = _validate_inputs(setups_map, bars_map)
     if cfg.enable_wat_session_filter:
         for symbol in symbols:
-            for value in setups_by_symbol[symbol].get("time", []):
+            for value in setups_map[symbol].get("time", []):
                 event_times.append(_session_expiry(_aware_timestamp(value, f"{symbol} setup")))
         event_times = sorted(set(event_times))
 
@@ -107,7 +115,7 @@ def simulate_portfolio(
     results: list[dict[str, Any]] = []
     setup_events: dict[pd.Timestamp, list[tuple[str, int, dict[str, Any]]]] = {}
     for symbol in symbols:
-        frame = setups_by_symbol[symbol]
+        frame = setups_map[symbol]
         if frame.empty:
             continue
         ordered = frame.sort_values("time", kind="stable")
@@ -118,7 +126,7 @@ def simulate_portfolio(
 
     bars_at: dict[pd.Timestamp, list[tuple[str, pd.Series, int]]] = {}
     for symbol in symbols:
-        bars = bars_by_symbol[symbol]
+        bars = bars_map[symbol]
         for bar_number, (ts, bar) in enumerate(bars.iterrows()):
             bars_at.setdefault(ts, []).append((symbol, bar, bar_number))
 
@@ -249,7 +257,7 @@ def simulate_portfolio(
                 "risk_rejection_reason": "",
                 "risk_reserved_at_end": False,
                 "_signal_bar_number": int(
-                    bars_by_symbol[symbol].index.searchsorted(timestamp, side="right")
+                    bars_map[symbol].index.searchsorted(timestamp, side="right")
                 ),
             })
             result_index = len(results)
