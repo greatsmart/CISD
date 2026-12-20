@@ -56,8 +56,8 @@ def test_ea_series_triplets_match_python_chronological_sequence(nmanip):
 
 
 def test_directional_gap_does_not_accept_opposite_direction_gap():
-    # A bullish gap exists, but the active signal is bearish. The bearish
-    # condition must remain false; an opposite-direction gap is not a pass.
+    # This is an EURUSD SHORT triplet from the tester log. It contains a
+    # small bullish gap, not a bearish gap, so it must fail the SHORT test.
     oldest = {"high": 1.08196, "low": 1.08178}
     newest = {"high": 1.08216, "low": 1.08199}
 
@@ -65,5 +65,5 @@ def test_directional_gap_does_not_accept_opposite_direction_gap():
     bearish_gap_delta = oldest["low"] - newest["high"]
 
     assert bullish_gap_delta == pytest.approx(0.00003)
-    assert bearish_gap_delta < 0.0
-    assert newest["high"] < oldest["low"] is False
+    assert bearish_gap_delta == pytest.approx(-0.00038)
+    assert not (newest["high"] < oldest["low"])
