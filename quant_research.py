@@ -393,7 +393,12 @@ def _h4_liquidity_context(
     if len(h4x) < cfg.h4_target_lookback_bars:
         return False, np.nan
     sweep_window = h4x.tail(cfg.h4_sweep_lookback_bars)
-    h4_hi, h4_lo = confirmed_swings(h4x, cfg.swing_left, cfg.swing_right)
+    # EA FindLatestSwing starts at series shift 2; in chronological Python
+    # data this means two extra closed bars beyond the right-side confirmation.
+    swing_history = h4x.iloc[:-2]
+    h4_hi, h4_lo = confirmed_swings(
+        swing_history, cfg.swing_left, cfg.swing_right
+    )
     latest_close = float(h4x.iloc[-1]["close"])
     if direction > 0:
         # EA confirms only a sweep of the previous closed D1 low. It does not
