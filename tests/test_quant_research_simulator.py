@@ -1,0 +1,64 @@
+"""Regression tests for the CISD OHLCV execution simulator."""
+
+import pandas as pd
+
+from quant_research import Config, simulate_setups
+
+
+def _case(exit_bar):
+    tz = "Africa/Lagos"
+    signal_time = pd.Timestamp("2026-01-05 09:00", tz=tz)
+    index = pd.DatetimeIndex([
+        signal_time + pd.Timedelta(minutes=5),
+        signal_time + pd.Timedelta(minutes=10),
+    ])
+    bars = pd.DataFrame(
+        {
+            "open": [1.1000, 1.1000],
+            "high": [1.1002, exit_bar["high"]],
+            "low": [1.0998, exit_bar["low"]],
+            "close": [1.1001, exit_bar["close"]],
+            "volume": [100, 100],
+            "spread": [0.0, 0.0],
+        },
+        index=index,
+    )
+    setups = pd.DataFrame([{
+        "time": signal_time,
+        "symbol": "EURUSD",
+        "direction": 1,
+        "entry": 1.1000,
+        "sl": 1.0990,
+        "tp": 1.1020,
+        "rr": 2.0,
+    }])
+    return setups, bars
+
+
+def test_simulator_keeps_monitoring_after_fill_until_take_profit():
+    setups, bars = _case({"high": 1.1021, "low": 1.0995, "close": 1.1018})
+    result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
+    trade = result.iloc[0]
+    assert trade["filled"] is True
+    assert trade["outcome"] == "WIN"
+    assert trade["exit_time"] == bars.index[1]
+    assert trade["R"] == 2.0
+
+
+def test_simulator_keeps_monitoring_after_fill_until_stop_loss():
+    setups, bars = _case({"high": 1.1005, "low": 1.0989, "close": 1.0992})
+    result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
+    trade = result.iloc[0]
+    assert trade["filled"] is True
+    assert trade["outcome"] == "LOSS"
+    assert trade["exit_time"] == bars.index[1]
+    assert trade["R"] == -1.0
+
+
+def test_simulator_marks_unresolved_filled_trade_as_censored():
+    setups, bars = _case({"high": 1.1005, "low": 1.0995, "close": 1.1002})
+    result = simulate_setups("EURUSD", setups, bars.iloc[:1], 100_000.0, Config())
+    trade = result.iloc[0]
+    assert trade["filled"] is True
+    assert trade["outcome"] == "OPEN_AT_DATA_END"
+    assert pd.isna(trade["R"])
