@@ -101,6 +101,7 @@ class Config:
     weekly_max_loss_percent: float = 10.0
     min_rr: float = 2.0
     min_fvg_atr_ratio: float = 0.0
+    max_adjacent_atr_multiplier: float = 0.5
     max_atr_multiplier: float = 3.0
     min_probability_threshold: float = 0.58
     broker_gmt_offset: int = 0
@@ -420,6 +421,69 @@ def _htf_context(exec_idx: pd.Timestamp, h1: pd.DataFrame, h4: pd.DataFrame, d1:
     valid = h1_sweep or np.isfinite(poi_lo)
     return valid, float(target), float(poi_lo), float(poi_hi), False
 
+def _find_cisd_displacement_fvg(
+    sequence: pd.DataFrame,
+    direction: int,
+    entry_price: float,
+    atr_value: float,
+    max_adjacent_atr_multiplier: float = 0.5,
+    min_fvg_atr_ratio: float = 0.0,
+) -> dict[str, float] | None:
+    """Find the nearest unmitigated three-candle FVG in a sweep-to-CISD leg."""
+    if direction not in (-1, 1):
+        raise ValueError("direction must be 1 (bullish) or -1 (bearish)")
+    values = (entry_price, atr_value, max_adjacent_atr_multiplier, min_fvg_atr_ratio)
+    if not all(np.isfinite(value) for value in values):
+        raise ValueError("FVG inputs must be finite")
+    if atr_value <= 0 or max_adjacent_atr_multiplier < 0 or min_fvg_atr_ratio < 0:
+        raise ValueError("ATR must be positive and FVG multipliers non-negative")
+    if not {"high", "low"}.issubset(sequence.columns):
+        raise ValueError("sequence must contain high and low columns")
+    if len(sequence) < 3:
+        return None
+
+    candidates: list[dict[str, float | int]] = []
+    max_distance = max_adjacent_atr_multiplier * atr_value
+    for start in range(len(sequence) - 2):
+        first, third = sequence.iloc[start], sequence.iloc[start + 2]
+        if direction > 0:
+            if float(third.low) <= float(first.high):
+                continue
+            fvg_low, fvg_high = float(first.high), float(third.low)
+        else:
+            if float(third.high) >= float(first.low):
+                continue
+            fvg_low, fvg_high = float(third.high), float(first.low)
+
+        later = sequence.iloc[start + 3:]
+        if not later.empty:
+            mitigated = ((later["low"] <= fvg_high) & (later["high"] >= fvg_low)).any()
+            if bool(mitigated):
+                continue
+        size = fvg_high - fvg_low
+        ratio = size / atr_value
+        if ratio < min_fvg_atr_ratio:
+            continue
+        if entry_price < fvg_low:
+            distance = fvg_low - entry_price
+        elif entry_price > fvg_high:
+            distance = entry_price - fvg_high
+        else:
+            distance = 0.0
+        if distance > max_distance:
+            continue
+        candidates.append({
+            "fvg_low": fvg_low, "fvg_high": fvg_high, "fvg_size": size,
+            "fvg_atr_ratio": ratio, "fvg_entry_distance": distance,
+            "fvg_formation_index": start,
+        })
+    if not candidates:
+        return None
+    return min(candidates, key=lambda item: (
+        item["fvg_entry_distance"], -item["fvg_formation_index"]
+    ))
+
+
 def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFrame,
                   d1: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     """
@@ -472,10 +536,6 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
                 prior_swing = prior["SwingLow"].dropna()
                 swept = not prior_swing.empty and sweep_extreme < float(prior_swing.iloc[-1])
                 cisd = float(bar.close) > float(first_manip.open)
-                fvg = float(bar.low) > float(x.iloc[i-2].high)
-                fvg_low, fvg_high = float(x.iloc[i-2].high), float(bar.low)
-                entry_mode = _entry_mode(symbol, cfg)
-                entry = float(first_manip.open) if entry_mode == "MODE_CISD_OPEN" else (float(first_manip.open) + sweep_extreme) / 2.0
                 sl = sweep_extreme - _buffer_points(symbol, cfg) * _point(symbol, cfg)
             else:
                 sweep_extreme = float(sweep_segment.high.max())
@@ -483,23 +543,25 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
                 prior_swing = prior["SwingHigh"].dropna()
                 swept = not prior_swing.empty and sweep_extreme > float(prior_swing.iloc[-1])
                 cisd = float(bar.close) < float(first_manip.open)
-                fvg = float(bar.high) < float(x.iloc[i-2].low)
-                fvg_low, fvg_high = float(bar.high), float(x.iloc[i-2].low)
-                entry_mode = _entry_mode(symbol, cfg)
-                entry = float(first_manip.open) if entry_mode == "MODE_CISD_OPEN" else (float(first_manip.open) + sweep_extreme) / 2.0
                 sl = sweep_extreme + _buffer_points(symbol, cfg) * _point(symbol, cfg)
-            if not (swept and cisd and fvg):
+
+            entry_mode = _entry_mode(symbol, cfg)
+            entry = (
+                float(first_manip.open)
+                if entry_mode == "MODE_CISD_OPEN"
+                else (float(first_manip.open) + sweep_extreme) / 2.0
+            )
+            if not (swept and cisd):
                 continue
-            # FVG size and single-use check on bars after CISD: no post-close retrace is allowed.
-            fvg_size = abs(fvg_high - fvg_low)
-            ratio = fvg_size / float(bar.ATR14)
-            if ratio < cfg.min_fvg_atr_ratio:
+            fvg = _find_cisd_displacement_fvg(
+                x.iloc[first_manip_idx:i + 1], direction, entry,
+                float(bar.ATR14), cfg.max_adjacent_atr_multiplier,
+                cfg.min_fvg_atr_ratio,
+            )
+            if fvg is None:
                 continue
-            later = x.iloc[i+1:min(len(x), i+2)]
-            if not later.empty:
-                mitigated = ((later.low <= fvg_high) & (later.high >= fvg_low)).any()
-                if mitigated:
-                    continue
+            fvg_low, fvg_high = fvg["fvg_low"], fvg["fvg_high"]
+            fvg_size, ratio = fvg["fvg_size"], fvg["fvg_atr_ratio"]
             valid, target, poi_lo, poi_hi, breaker = _htf_context(ts, h1, h4, d1, direction, cfg)
             if not valid or not np.isfinite(target):
                 continue
@@ -530,6 +592,8 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
                 "sweep_extreme": sweep_extreme, "entry": entry, "sl": sl, "tp": target,
                 "rr": rr, "fvg_low": fvg_low, "fvg_high": fvg_high,
                 "fvg_size": fvg_size, "atr": float(bar.ATR14), "FVG_ATR_Ratio": ratio,
+                "fvg_entry_distance": fvg["fvg_entry_distance"],
+                "fvg_formation_index": fvg["fvg_formation_index"],
                 "SweepWickBodyRatio": wick_body,
                 "TargetDistanceATR": abs(target - float(bar.close)) / float(bar.ATR14),
                 "MinutesToCutoff": minutes_left,
