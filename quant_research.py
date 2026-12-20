@@ -109,10 +109,10 @@ class Config:
     execution_timeframe: str = "M5"
     swing_left: int = 2
     swing_right: int = 2
-    h4_lookback_bars: int = 30
+    h4_sweep_lookback_bars: int = 1
+    h4_target_lookback_bars: int = 30
     h1_lookback_bars: int = 120
     h1_recent_sweep_bars: int = 6
-    bias_recent_h4_bars: int = 12
     execution_scan_bars: int = 24
     manipulation_min_bars: int = 1
     manipulation_max_bars: int = 3
@@ -382,41 +382,58 @@ def _closed_bars_asof(
     return frame.loc[source_close <= execution_close]
 
 
+def _h4_liquidity_context(
+    h4x: pd.DataFrame, pdh: float, pdl: float, direction: int, cfg: Config,
+) -> tuple[bool, float]:
+    """Mirror GetH4Target: recent D1 sweep confirmation, 30-bar directional swing draw."""
+    if direction not in (-1, 1):
+        raise ValueError("direction must be 1 (long) or -1 (short)")
+    if cfg.h4_sweep_lookback_bars < 1 or cfg.h4_target_lookback_bars < 1:
+        raise ValueError("H4 lookback values must be positive")
+    if len(h4x) < cfg.h4_target_lookback_bars:
+        return False, np.nan
+    sweep_window = h4x.tail(cfg.h4_sweep_lookback_bars)
+    h4_hi, h4_lo = confirmed_swings(h4x, cfg.swing_left, cfg.swing_right)
+    latest_close = float(h4x.iloc[-1]["close"])
+    if direction > 0:
+        # EA confirms only a sweep of the previous closed D1 low. It does not
+        # accept an H4 swing-low sweep as a substitute.
+        if not (sweep_window["low"] < pdl).any():
+            return False, np.nan
+        swings = h4_hi.dropna()
+        if swings.empty:
+            return False, np.nan
+        swing = float(swings.iloc[-1])
+        target = pdh if pdh > latest_close and pdh < swing else swing
+        if target <= latest_close:
+            target = max(pdh, swing)
+    else:
+        if not (sweep_window["high"] > pdh).any():
+            return False, np.nan
+        swings = h4_lo.dropna()
+        if swings.empty:
+            return False, np.nan
+        swing = float(swings.iloc[-1])
+        target = pdl if pdl < latest_close and pdl > swing else swing
+        if target >= latest_close:
+            target = min(pdl, swing)
+    return target > 0.0, float(target)
+
+
 def _htf_context(exec_idx: pd.Timestamp, h1: pd.DataFrame, h4: pd.DataFrame, d1: pd.DataFrame,
                  direction: int, cfg: Config) -> tuple[bool, float, float, float, bool]:
     """Past-only HTF filter; returns valid, target, H1 POI low/high, breaker overlap."""
     exec_minutes = TF_MINUTES.get(cfg.execution_timeframe, 5)
-    h4x = _closed_bars_asof(h4, exec_idx, 240, exec_minutes).tail(cfg.h4_lookback_bars)
+    h4x = _closed_bars_asof(h4, exec_idx, 240, exec_minutes).tail(cfg.h4_target_lookback_bars)
     h1x = _closed_bars_asof(h1, exec_idx, 60, exec_minutes).tail(cfg.h1_lookback_bars)
     d1x = _closed_bars_asof(d1, exec_idx, 1440, exec_minutes)
-    if len(h4x) < 5 or len(h1x) < 5 or d1x.empty:
+    if (len(h4x) < cfg.h4_target_lookback_bars
+            or len(h1x) < 5 or len(d1x) < 2):
         return False, np.nan, np.nan, np.nan, False
     pdh, pdl = float(d1x.iloc[-1]["high"]), float(d1x.iloc[-1]["low"])
-    h4_hi, h4_lo = confirmed_swings(h4x, cfg.swing_left, cfg.swing_right)
-    sh = h4_hi.dropna()
-    sl = h4_lo.dropna()
-    if sh.empty or sl.empty:
+    h4_valid, target = _h4_liquidity_context(h4x, pdh, pdl, direction, cfg)
+    if not h4_valid:
         return False, np.nan, np.nan, np.nan, False
-    # H4 draw on liquidity must be no older than 30 closed bars.
-    recent_h4 = h4x.tail(cfg.bias_recent_h4_bars)
-    if direction > 0:
-        sweep_mask = recent_h4["low"] < pdl
-        if not sweep_mask.any():
-            last_lo = float(sl.iloc[-1])
-            sweep_mask = recent_h4["low"] < last_lo
-        if not sweep_mask.any():
-            return False, np.nan, np.nan, np.nan, False
-        target_candidates = [x for x in (pdh, float(sh.iloc[-1])) if x > 0]
-        target = min(target_candidates, key=lambda x: abs(x - float(h4x.iloc[-1]["close"])))
-    else:
-        sweep_mask = recent_h4["high"] > pdh
-        if not sweep_mask.any():
-            last_hi = float(sh.iloc[-1])
-            sweep_mask = recent_h4["high"] > last_hi
-        if not sweep_mask.any():
-            return False, np.nan, np.nan, np.nan, False
-        target_candidates = [x for x in (pdl, float(sl.iloc[-1])) if x > 0]
-        target = min(target_candidates, key=lambda x: abs(x - float(h4x.iloc[-1]["close"])))
     # H1 liquidity sweep: a wick through a prior confirmed swing in latest six closed H1 bars.
     h1_hi, h1_lo = confirmed_swings(h1x, cfg.swing_left, cfg.swing_right)
     recent = h1x.tail(cfg.h1_recent_sweep_bars)
@@ -1201,6 +1218,8 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
         "EA_input_mapping": {
             "MinFVG_ATR_Ratio": "min_fvg_atr_ratio",
             "MaxAdjacentATRMultiplier": "max_adjacent_atr_multiplier",
+            "H4SweepLookbackBars": "h4_sweep_lookback_bars",
+            "H4TargetLookbackBars": "h4_target_lookback_bars",
             "MaxATR_Multiplier": "max_atr_multiplier",
             "EntryMode": "entry mode enum per symbol",
             "RiskPercent": "risk_percent",
@@ -1259,6 +1278,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--min-rr", type=float, default=2.0)
     p.add_argument("--min-fvg-atr-ratio", type=float, default=0.0)
     p.add_argument("--max-adjacent-atr-multiplier", type=float, default=0.5)
+    p.add_argument("--h4-sweep-lookback-bars", type=int, default=1)
+    p.add_argument("--h4-target-lookback-bars", type=int, default=30)
     p.add_argument("--max-atr-multiplier", type=float, default=3.0)
     p.add_argument("--min-probability-threshold", type=float, default=0.58)
     p.add_argument("--monte-carlo-runs", type=int, default=1000)
@@ -1281,6 +1302,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         min_rr=args.min_rr,
         min_fvg_atr_ratio=args.min_fvg_atr_ratio,
         max_adjacent_atr_multiplier=args.max_adjacent_atr_multiplier,
+        h4_sweep_lookback_bars=args.h4_sweep_lookback_bars,
+        h4_target_lookback_bars=args.h4_target_lookback_bars,
         max_atr_multiplier=args.max_atr_multiplier,
         min_probability_threshold=args.min_probability_threshold,
         monte_carlo_runs=args.monte_carlo_runs,
