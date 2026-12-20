@@ -104,6 +104,7 @@ class Config:
     max_atr_multiplier: float = 3.0
     min_probability_threshold: float = 0.58
     broker_gmt_offset: int = 0
+    enable_wat_session_filter: bool = False
     execution_timeframe: str = "M5"
     swing_left: int = 2
     swing_right: int = 2
@@ -279,6 +280,12 @@ def _bar_session(ts: pd.Timestamp) -> Optional[int]:
 def _is_weekday(ts: pd.Timestamp) -> bool:
     return ts.weekday() < 5
 
+def _session_allowed(ts: pd.Timestamp, cfg: Config) -> bool:
+    """Apply the optional legacy WAT weekday/session filter; default permits all timestamps."""
+    if not cfg.enable_wat_session_filter:
+        return True
+    return _is_weekday(ts) and _bar_session(ts) is not None
+
 def _buffer_points(symbol: str, cfg: Config) -> float:
     return {"EURUSD": cfg.eurusd_sl_buffer_points,
             "XAUUSD": cfg.xauusd_sl_buffer_points,
@@ -427,7 +434,7 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
         bar_close_ts = ts + pd.Timedelta(
             minutes=TF_MINUTES.get(cfg.execution_timeframe, 5)
         )
-        if not _is_weekday(bar_close_ts) or _bar_session(bar_close_ts) is None:
+        if not _session_allowed(bar_close_ts, cfg):
             continue
         # Last row i is a fully closed candle. No data after i is read for signal.
         hist = x.iloc[max(0, i - cfg.execution_scan_bars):i+1]
@@ -508,8 +515,14 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
             wick = (float(first_manip.open) - sweep_extreme) if direction > 0 else (sweep_extreme - float(first_manip.open))
             body = abs(float(first_manip.close) - float(first_manip.open))
             wick_body = wick / max(body, _point(symbol, cfg))
-            cutoff = pd.Timestamp(bar_close_ts.date(), tz=WAT) + pd.Timedelta(hours=21)
-            minutes_left = max(0.0, (cutoff - bar_close_ts).total_seconds() / 60.0)
+            if cfg.enable_wat_session_filter:
+                cutoff = pd.Timestamp(bar_close_ts.date(), tz=WAT) + pd.Timedelta(hours=21)
+                minutes_left = max(0.0, (cutoff - bar_close_ts).total_seconds() / 60.0)
+                session_code = _bar_session(bar_close_ts)
+            else:
+                # Match the EA's neutral 24/7-mode scoring input; 0 means no WAT bucket.
+                minutes_left = 240.0
+                session_code = 0
             records.append({
                 "time": ts, "symbol": symbol, "direction": direction,
                 "manipulation_bars": nmanip, "manipulation_open": float(first_manip.open),
@@ -520,7 +533,7 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
                 "TargetDistanceATR": abs(target - float(bar.close)) / float(bar.ATR14),
                 "MinutesToCutoff": minutes_left,
                 "ATR_Regime": atr_regime,
-                "SessionCode": _bar_session(bar_close_ts), "BreakerOverlap": int(breaker),
+                "SessionCode": session_code, "BreakerOverlap": int(breaker),
                 "FillDelayBars": np.nan, "poi_low": poi_lo, "poi_high": poi_hi,
                 "signal_index": i, "entry_mode": entry_mode,
             })
@@ -531,7 +544,7 @@ def _session_expiry(ts: pd.Timestamp) -> pd.Timestamp:
 
 def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
                     equity: float, cfg: Config) -> pd.DataFrame:
-    """Simulate limit fills and exits; pending orders expire at session end, filled trades do not."""
+    """Simulate limit fills and exits; pending orders are GTC by default and expire at WAT cutoff only when configured."""
     if setups.empty:
         return setups.copy()
     out = []
@@ -553,18 +566,26 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
             continue
 
         all_future = bars.loc[bars.index > s.time]
-        expiry = _session_expiry(s.time)
-        pending_future = all_future.loc[all_future.index <= expiry]
+        expiry = _session_expiry(s.time) if cfg.enable_wat_session_filter else None
+        pending_future = (
+            all_future.loc[all_future.index <= expiry]
+            if expiry is not None else all_future
+        )
         if pending_future.empty:
-            busy_until = expiry
-            out.append({**s.to_dict(), "filled": False, "outcome": "EXPIRED_NO_DATA",
+            if cfg.enable_wat_session_filter:
+                outcome = "EXPIRED_NO_DATA"
+                busy_until = expiry
+            else:
+                outcome = "PENDING_AT_DATA_END"
+                busy_until = bars.index[-1] if len(bars) else s.time
+            out.append({**s.to_dict(), "filled": False, "outcome": outcome,
                         "fill_time": pd.NaT, "exit_time": pd.NaT, "lots": lots,
                         "dollar_risk": dollar_risk, "R": np.nan, "FillDelayBars": np.nan})
             continue
 
         filled_at = None
         exit_at = None
-        outcome = "EXPIRED"
+        outcome = "EXPIRED" if cfg.enable_wat_session_filter else "PENDING_AT_DATA_END"
         for ts, bar in pending_future.iterrows():
             high, low = float(bar.high), float(bar.low)
             # If TP is touched before or in the same ambiguous bar as the limit
@@ -622,7 +643,11 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
             break
 
         if filled_at is None:
-            busy_until = exit_at if outcome == "CANCEL_TP_BEFORE_FILL" else expiry
+            busy_until = (
+                exit_at if outcome == "CANCEL_TP_BEFORE_FILL"
+                else expiry if cfg.enable_wat_session_filter
+                else (pending_future.index[-1] if len(pending_future) else s.time)
+            )
             out.append({**s.to_dict(), "filled": False, "outcome": outcome,
                         "fill_time": pd.NaT, "exit_time": exit_at, "lots": lots,
                         "dollar_risk": dollar_risk, "R": np.nan, "FillDelayBars": np.nan})
@@ -1076,6 +1101,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--trades-csv", type=Path)
     p.add_argument("--output-dir", type=Path, default=Path("cisd_research_output"))
     p.add_argument("--broker-gmt-offset", type=int, default=0)
+    p.add_argument(
+        "--enable-wat-session-filter", action="store_true",
+        help="Restrict setup detection and pending-order lifetime to weekdays 08:00-21:00 WAT (default: broker-permitted 24/7)",
+    )
     p.add_argument("--execution-timeframe", choices=("M5", "M15"), default="M5")
     p.add_argument("--starting-equity", type=float, default=100.0)
     p.add_argument("--risk-percent", type=float, default=1.5)
@@ -1096,6 +1125,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     cfg = Config(
         broker_gmt_offset=args.broker_gmt_offset,
+        enable_wat_session_filter=args.enable_wat_session_filter,
         execution_timeframe=args.execution_timeframe,
         starting_equity=args.starting_equity,
         risk_percent=args.risk_percent,
