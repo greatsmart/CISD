@@ -1,0 +1,8 @@
+# Python generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# MetaTrader compiled artifacts
+*.ex5
