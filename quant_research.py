@@ -83,6 +83,8 @@ FEATURES = (
 EA_INPUT_NAMES = (
     "MinFVG_ATR_Ratio",
     "MaxAdjacentATRMultiplier",
+    "H4SweepLookbackBars",
+    "H4TargetLookbackBars",
     "MaxATR_Multiplier",
     "EntryMode",
     "RiskPercent",
