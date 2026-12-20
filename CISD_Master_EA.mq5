@@ -29,6 +29,7 @@ input double             DailyMaxLossPercent=4.0;
 input double             WeeklyMaxLossPercent=10.0;
 input double             MinRR=2.0;
 input double             MinFVG_ATR_Ratio=0.0;
+input double             MaxAdjacentATRMultiplier=0.5; // max FVG-to-entry distance in ATR(14)
 input double             MaxATR_Multiplier=3.0;
 input double             MinProbabilityThreshold=0.58;
 input int                BrokerGMTOffset=0;
@@ -538,8 +539,53 @@ bool DetectSignal(const string symbol,SignalData &s)
       if(!cisd)
         { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].cisd_passes++;
-      bool fvg=(direction>0 ? m5[0].low>m5[2].high : m5[0].high<m5[2].low);
-      if(!fvg)
+      double manip_open=m5[first].open;
+      double entry=manip_open;
+      ENUM_CISD_ENTRY_MODE mode=EntryModeForSymbol(symbol);
+      if(mode==MODE_50_MIDPOINT)
+         entry=(manip_open+sweep)/2.0;
+
+      // Scan every triplet in the manipulation-to-CISD sequence.
+      // Series index 0 is the newest closed candle (CISD confirmation).
+      bool fvg_found=false;
+      double fvg_low=0.0,fvg_high=0.0,fvg_size=0.0,fvg_ratio=0.0;
+      double best_fvg_distance=DBL_MAX;
+      for(int start=0;start<=nmanip-2;start++)
+        {
+         int newest=start,oldest=start+2;
+         double candidate_low=0.0,candidate_high=0.0;
+         bool candidate_gap=(direction>0
+                             ? m5[newest].low>m5[oldest].high
+                             : m5[newest].high<m5[oldest].low);
+         if(!candidate_gap) continue;
+         if(direction>0)
+           { candidate_low=m5[oldest].high; candidate_high=m5[newest].low; }
+         else
+           { candidate_low=m5[newest].high; candidate_high=m5[oldest].low; }
+         // Reject gaps touched by any later candle before CISD confirmation.
+         bool mitigated=false;
+         for(int later=start-1;later>=0;later--)
+           {
+            if(m5[later].low<=candidate_high && m5[later].high>=candidate_low)
+              { mitigated=true; break; }
+           }
+         if(mitigated) continue;
+         double candidate_size=candidate_high-candidate_low;
+         double candidate_ratio=candidate_size/atr;
+         if(candidate_ratio<MinFVG_ATR_Ratio) continue;
+         double distance=0.0;
+         if(entry<candidate_low) distance=candidate_low-entry;
+         else if(entry>candidate_high) distance=entry-candidate_high;
+         if(distance>MaxAdjacentATRMultiplier*atr) continue;
+         // Newest-first iteration preserves the latest gap when distances tie.
+         if(!fvg_found || distance<best_fvg_distance)
+           {
+            fvg_found=true; best_fvg_distance=distance;
+            fvg_low=candidate_low; fvg_high=candidate_high;
+            fvg_size=candidate_size; fvg_ratio=candidate_ratio;
+           }
+        }
+      if(!fvg_found)
         {
          if(diag_slot>=0)
            {
@@ -548,37 +594,14 @@ bool DetectSignal(const string symbol,SignalData &s)
             if(g_diag[diag_slot].fvg_debug_samples<3)
               {
                g_diag[diag_slot].fvg_debug_samples++;
-               PrintFormat("CISD_FVG_PATTERN_REJECT symbol=%s dir=%s nmanip=%d first=%d prior_swing=%.8f sweep=%.8f c0_time=%s c0_o=%.8f c0_h=%.8f c0_l=%.8f c0_c=%.8f c1_time=%s c1_o=%.8f c1_h=%.8f c1_l=%.8f c1_c=%.8f c2_time=%s c2_o=%.8f c2_h=%.8f c2_l=%.8f c2_c=%.8f",
-                  symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,first,prior_swing,sweep,
-                  TimeToString(m5[0].time,TIME_DATE|TIME_MINUTES),m5[0].open,m5[0].high,m5[0].low,m5[0].close,
-                  TimeToString(m5[1].time,TIME_DATE|TIME_MINUTES),m5[1].open,m5[1].high,m5[1].low,m5[1].close,
-                  TimeToString(m5[2].time,TIME_DATE|TIME_MINUTES),m5[2].open,m5[2].high,m5[2].low,m5[2].close);
+               PrintFormat("CISD_FVG_SEQUENCE_REJECT symbol=%s dir=%s nmanip=%d entry=%.8f atr=%.8f max_adjacent_atr=%.4f",
+                           symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,entry,atr,MaxAdjacentATRMultiplier);
               }
            }
          continue;
         }
-      if(diag_slot>=0) g_diag[diag_slot].fvg_pattern_passes++;
-
-      double fvg_low=direction>0 ? m5[2].high : m5[0].high;
-      double fvg_high=direction>0 ? m5[0].low : m5[2].low;
-      double fvg_size=MathAbs(fvg_high-fvg_low);
-      double fvg_ratio=fvg_size/atr;
-      if(fvg_ratio<MinFVG_ATR_Ratio)
-        {
-         if(diag_slot>=0)
-           {
-            g_diag[diag_slot].fvg_rejects++;
-            g_diag[diag_slot].fvg_size_rejects++;
-           }
-         continue;
-        }
-      if(diag_slot>=0) g_diag[diag_slot].fvg_size_passes++;
-
-      // The FVG is confirmed by the most recently closed candle (m5[0]).
-      // m5[1] and m5[2] are formation candles, not post-formation mitigation.
-      // Do not test the three formation candles against their own FVG zone:
-      // m5[2] touches the boundary by definition and would reject valid FVGs.
-      // The resting limit order below waits for a later retracement into the zone.
+      if(diag_slot>=0)
+        { g_diag[diag_slot].fvg_pattern_passes++; g_diag[diag_slot].fvg_size_passes++; }
 
       double h1poi=0.0,target=0.0;
       if(!DetectH1Sweep(symbol,direction,h1poi))
@@ -588,11 +611,6 @@ bool DetectSignal(const string symbol,SignalData &s)
         { if(diag_slot>=0) g_diag[diag_slot].h4_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].h4_passes++;
 
-      double manip_open=m5[first].open;
-      double entry=manip_open;
-      ENUM_CISD_ENTRY_MODE mode=EntryModeForSymbol(symbol);
-      if(mode==MODE_50_MIDPOINT)
-         entry=(manip_open+sweep)/2.0;
       double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
       double buffer=SLBufferPoints(symbol)*point;
       double sl=(direction>0 ? sweep-buffer : sweep+buffer);
