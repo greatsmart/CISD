@@ -534,6 +534,25 @@ bool DetectSignal(const string symbol,SignalData &s)
       if(!cisd)
         { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].cisd_passes++;
+
+      // Preserve the complete active reversal sequence for independent review.
+      // Emit candles in chronological order: oldest manipulation -> CISD close.
+      if(diag_slot>=0)
+        {
+         string sequence_ohlc="";
+         for(int seq=first;seq>=0;seq--)
+           {
+            if(sequence_ohlc!="") sequence_ohlc+=";";
+            sequence_ohlc+=StringFormat("%s O=%.8f H=%.8f L=%.8f C=%.8f",
+                           TimeToString(m5[seq].time,TIME_DATE|TIME_MINUTES),
+                           m5[seq].open,m5[seq].high,m5[seq].low,m5[seq].close);
+           }
+         PrintFormat("CISD_SEQUENCE_AUDIT symbol=%s dir=%s nmanip=%d first_manip_index=%d first_manip_time=%s cisd_time=%s first_manip_open=%.8f cisd_open=%.8f cisd_close=%.8f sweep=%.8f prior_swing=%.8f sequence_ohlc=%s",
+                     symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,first,
+                     TimeToString(m5[first].time,TIME_DATE|TIME_MINUTES),
+                     TimeToString(m5[0].time,TIME_DATE|TIME_MINUTES),
+                     m5[first].open,m5[0].open,m5[0].close,sweep,prior_swing,sequence_ohlc);
+        }
       double manip_open=m5[first].open;
       double entry=manip_open;
       ENUM_CISD_ENTRY_MODE mode=EntryModeForSymbol(symbol);
@@ -554,9 +573,11 @@ bool DetectSignal(const string symbol,SignalData &s)
          bool candidate_gap=(direction>0
                              ? m5[newest].low>m5[oldest].high
                              : m5[newest].high<m5[oldest].low);
-         double gap_delta=(direction>0
-                           ? m5[newest].low-m5[oldest].high
-                           : m5[oldest].low-m5[newest].high);
+         // Evaluate both directional definitions independently on the same
+         // chronological triplet, then select only the active signal direction.
+         double bullish_gap_delta=m5[newest].low-m5[oldest].high;
+         double bearish_gap_delta=m5[oldest].low-m5[newest].high;
+         double gap_delta=(direction>0 ? bullish_gap_delta : bearish_gap_delta);
          if(diag_slot>=0 && gap_delta<0.0)
            {
             double shortfall=-gap_delta;
@@ -570,16 +591,17 @@ bool DetectSignal(const string symbol,SignalData &s)
          if(diag_slot>=0)
            {
             g_diag[diag_slot].fvg_triplet_debug_samples++;
-            PrintFormat("CISD_FVG_TRIPLET symbol=%s dir=%s nmanip=%d triplet_start=%d cisd_time=%s oldest_time=%s middle_time=%s newest_time=%s oldest_high=%.8f oldest_low=%.8f middle_high=%.8f middle_low=%.8f newest_high=%.8f newest_low=%.8f gap_delta=%.8f raw_gap=%s",
+            PrintFormat("CISD_FVG_TRIPLET symbol=%s dir=%s nmanip=%d triplet_start=%d cisd_time=%s oldest_time=%s middle_time=%s newest_time=%s oldest_open=%.8f oldest_high=%.8f oldest_low=%.8f oldest_close=%.8f middle_open=%.8f middle_high=%.8f middle_low=%.8f middle_close=%.8f newest_open=%.8f newest_high=%.8f newest_low=%.8f newest_close=%.8f bullish_gap_delta=%.8f bearish_gap_delta=%.8f selected_gap_delta=%.8f raw_gap=%s",
                         symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,start,
                         TimeToString(m5[0].time,TIME_DATE|TIME_MINUTES),
                         TimeToString(m5[oldest].time,TIME_DATE|TIME_MINUTES),
                         TimeToString(m5[oldest-1].time,TIME_DATE|TIME_MINUTES),
                         TimeToString(m5[newest].time,TIME_DATE|TIME_MINUTES),
-                        m5[oldest].high,m5[oldest].low,
-                        m5[oldest-1].high,m5[oldest-1].low,
-                        m5[newest].high,m5[newest].low,
-                        gap_delta,(candidate_gap ? "true" : "false"));
+                        m5[oldest].open,m5[oldest].high,m5[oldest].low,m5[oldest].close,
+                        m5[oldest-1].open,m5[oldest-1].high,m5[oldest-1].low,m5[oldest-1].close,
+                        m5[newest].open,m5[newest].high,m5[newest].low,m5[newest].close,
+                        bullish_gap_delta,bearish_gap_delta,gap_delta,
+                        (candidate_gap ? "true" : "false"));
            }
          if(!candidate_gap) continue;
          g_diag[diag_slot].fvg_raw_gap_candidates++;
