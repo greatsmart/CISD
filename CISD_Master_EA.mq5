@@ -72,6 +72,9 @@ long g_timer_calls=0;
 struct ScanDiagnostics
   {
    long bars_scanned,market_data_rejects,spread_rejects,range_rejects;
+   long long_attempts,short_attempts,long_manip_rejects,short_manip_rejects;
+   long spread_samples;
+   double spread_ratio_sum,spread_ratio_max;
    long manipulation_rejects,structure_rejects,sweep_rejects,cisd_rejects,fvg_rejects;
    long h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
    long valid_signals,risk_permission_rejects,existing_exposure_skips;
@@ -473,6 +476,14 @@ bool DetectSignal(const string symbol,SignalData &s)
    double atr=ATRValue(symbol,PERIOD_M5,14);
    if(atr<=0.0)
      { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; return false; }
+   MqlTick spread_tick;
+   if(diag_slot>=0 && SymbolInfoTick(symbol,spread_tick))
+     {
+      double spread_ratio=(spread_tick.ask-spread_tick.bid)/atr;
+      g_diag[diag_slot].spread_samples++;
+      g_diag[diag_slot].spread_ratio_sum+=spread_ratio;
+      g_diag[diag_slot].spread_ratio_max=MathMax(g_diag[diag_slot].spread_ratio_max,spread_ratio);
+     }
    if(!SpreadAllowed(symbol,atr))
      { if(diag_slot>=0) g_diag[diag_slot].spread_rejects++; return false; }
    double avg_range=AverageClosedRange(m5,20);
@@ -483,6 +494,11 @@ bool DetectSignal(const string symbol,SignalData &s)
    // CISD displacement is [0], FVG first candle is [2], with [1] middle.
    for(int direction=1;direction>=-1;direction-=2)
      {
+      if(diag_slot>=0)
+        {
+         if(direction>0) g_diag[diag_slot].long_attempts++;
+         else g_diag[diag_slot].short_attempts++;
+        }
       int nmanip=0;
       for(int n=1;n<=ManipulationMaxBars;n++)
         {
@@ -491,7 +507,15 @@ bool DetectSignal(const string symbol,SignalData &s)
          nmanip++;
         }
       if(nmanip<ManipulationMinBars)
-        { if(diag_slot>=0) g_diag[diag_slot].manipulation_rejects++; continue; }
+        {
+         if(diag_slot>=0)
+           {
+            g_diag[diag_slot].manipulation_rejects++;
+            if(direction>0) g_diag[diag_slot].long_manip_rejects++;
+            else g_diag[diag_slot].short_manip_rejects++;
+           }
+         continue;
+        }
       int first= nmanip;
       double sweep=direction>0 ? m5[1].low : m5[1].high;
       for(int k=1;k<=nmanip;k++)
@@ -786,9 +810,10 @@ void PrintScanDiagnostics(const string symbol,int slot)
   {
    if(slot<0 || slot>=MAX_TRACKED_SYMBOLS) return;
    ScanDiagnostics d=g_diag[slot];
-   PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread=%I64d range=%I64d manip=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
-      symbol,d.bars_scanned,d.market_data_rejects,d.spread_rejects,d.range_rejects,
-      d.manipulation_rejects,d.structure_rejects,d.sweep_rejects,d.cisd_rejects,
+   double spread_avg=(d.spread_samples>0 ? d.spread_ratio_sum/d.spread_samples : 0.0);
+   PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread_reject=%I64d spread_ratio_avg=%.4f spread_ratio_max=%.4f spread_limit=%.4f range=%I64d long_try=%I64d short_try=%I64d long_manip_reject=%I64d short_manip_reject=%I64d manip_total=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
+      symbol,d.bars_scanned,d.market_data_rejects,d.spread_rejects,spread_avg,d.spread_ratio_max,MaxSpreadToATR,d.range_rejects,
+      d.long_attempts,d.short_attempts,d.long_manip_rejects,d.short_manip_rejects,d.manipulation_rejects,d.structure_rejects,d.sweep_rejects,d.cisd_rejects,
       d.fvg_rejects,d.h1_rejects,d.h4_rejects,d.rr_rejects,d.entry_rejects,
       d.probability_rejects,d.valid_signals,d.risk_permission_rejects,
       d.existing_exposure_skips,d.risk_volume_rejects,d.broker_stop_rejects,
