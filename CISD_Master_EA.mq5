@@ -85,8 +85,9 @@ struct ScanDiagnostics
    bool fvg_has_active_shortfall;
    double fvg_closest_gap_shortfall,fvg_closest_gap_shortfall_atr;
    long fvg_mitigated_rejects,fvg_adjacency_rejects,fvg_eligible_candidates;
-   long full_run_extended_setups,full_run_triplets,full_run_active_gaps;
-   long full_run_mitigated,full_run_size_rejects,full_run_adjacency_rejects,full_run_eligible;
+   long full_run_extended_setups,full_run_structure_rejects,full_run_sweep_rejects,full_run_cisd_rejects;
+   long full_run_triplets,full_run_active_gaps,full_run_mitigated,full_run_size_rejects;
+   long full_run_adjacency_rejects,full_run_eligible;
    long h1_passes,h4_passes,h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
    long valid_signals,risk_permission_rejects,existing_exposure_skips;
    long risk_volume_rejects,broker_stop_rejects,order_send_rejects,orders_placed;
@@ -582,6 +583,26 @@ bool DetectSignal(const string symbol,SignalData &s)
             if(direction>0) full_sweep=MathMin(full_sweep,m5[k].low);
             else full_sweep=MathMax(full_sweep,m5[k].high);
            }
+         double full_prior_swing=0.0;
+         if(!FindLatestSwing(m5,RATES_M5,direction<0,full_prior_swing,observed_manip_run+2))
+           {
+            g_diag[diag_slot].full_run_structure_rejects++;
+            continue;
+           }
+         bool full_swept=(direction>0 ? full_sweep<full_prior_swing : full_sweep>full_prior_swing);
+         if(!full_swept)
+           {
+            g_diag[diag_slot].full_run_sweep_rejects++;
+            continue;
+           }
+         bool full_cisd=(direction>0
+                         ? m5[0].close>m5[observed_manip_run].open
+                         : m5[0].close<m5[observed_manip_run].open);
+         if(!full_cisd)
+           {
+            g_diag[diag_slot].full_run_cisd_rejects++;
+            continue;
+           }
          double full_entry=m5[observed_manip_run].open;
          if(EntryModeForSymbol(symbol)==MODE_50_MIDPOINT)
             full_entry=(full_entry+full_sweep)/2.0;
@@ -1038,8 +1059,9 @@ void PrintScanDiagnostics(const string symbol,int slot)
       (d.fvg_has_active_shortfall ? "true" : "false"),
       d.fvg_closest_gap_shortfall,d.fvg_closest_gap_shortfall_atr,
       d.fvg_mitigated_rejects,d.fvg_size_rejects,d.fvg_adjacency_rejects,d.fvg_eligible_candidates);
-   PrintFormat("CISD_FVG_FULLRUN_DIAG symbol=%s extended_setups=%I64d triplets=%I64d active_gaps=%I64d mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
-      symbol,d.full_run_extended_setups,d.full_run_triplets,d.full_run_active_gaps,
+   PrintFormat("CISD_FVG_FULLRUN_DIAG symbol=%s extended_setups=%I64d structure_reject=%I64d sweep_reject=%I64d cisd_reject=%I64d triplets=%I64d active_gaps=%I64d mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
+      symbol,d.full_run_extended_setups,d.full_run_structure_rejects,d.full_run_sweep_rejects,
+      d.full_run_cisd_rejects,d.full_run_triplets,d.full_run_active_gaps,
       d.full_run_mitigated,d.full_run_size_rejects,d.full_run_adjacency_rejects,d.full_run_eligible);
    PrintFormat("CISD_MANIP_CAP_DIAG symbol=%s configured_max=%d cap_hits=%I64d extra_bars=%I64d max_observed_run=%I64d",
       symbol,ManipulationMaxBars,d.manipulation_cap_hits,d.manipulation_extra_bars,
