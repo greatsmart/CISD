@@ -81,7 +81,8 @@ struct ScanDiagnostics
    long fvg_pattern_passes,fvg_size_passes,fvg_pattern_rejects,fvg_size_rejects,fvg_debug_samples;
    long fvg_insufficient_sequence,fvg_triplets_scanned,fvg_raw_gap_candidates;
    long fvg_bullish_gap_candidates,fvg_bearish_gap_candidates,fvg_opposite_direction_candidates;
-   long fvg_triplet_debug_samples;
+   long fvg_triplet_debug_samples,fvg_opposite_debug_samples;
+   bool fvg_has_active_shortfall;
    double fvg_closest_gap_shortfall,fvg_closest_gap_shortfall_atr;
    long fvg_mitigated_rejects,fvg_adjacency_rejects,fvg_eligible_candidates;
    long h1_passes,h4_passes,h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
