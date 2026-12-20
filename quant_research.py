@@ -418,7 +418,10 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
     records: list[dict[str, Any]] = []
     for i in range(max(10, cfg.execution_scan_bars), len(x) - 1):
         ts = x.index[i]
-        if not _is_weekday(ts) or _bar_session(ts) is None:
+        bar_close_ts = ts + pd.Timedelta(
+            minutes=TF_MINUTES.get(cfg.execution_timeframe, 5)
+        )
+        if not _is_weekday(bar_close_ts) or _bar_session(bar_close_ts) is None:
             continue
         # Last row i is a fully closed candle. No data after i is read for signal.
         hist = x.iloc[max(0, i - cfg.execution_scan_bars):i+1]
@@ -499,8 +502,8 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
             wick = (float(first_manip.open) - sweep_extreme) if direction > 0 else (sweep_extreme - float(first_manip.open))
             body = abs(float(first_manip.close) - float(first_manip.open))
             wick_body = wick / max(body, _point(symbol, cfg))
-            cutoff = pd.Timestamp(ts.date(), tz=WAT) + pd.Timedelta(hours=21)
-            minutes_left = max(0.0, (cutoff - ts).total_seconds() / 60.0)
+            cutoff = pd.Timestamp(bar_close_ts.date(), tz=WAT) + pd.Timedelta(hours=21)
+            minutes_left = max(0.0, (cutoff - bar_close_ts).total_seconds() / 60.0)
             records.append({
                 "time": ts, "symbol": symbol, "direction": direction,
                 "manipulation_bars": nmanip, "manipulation_open": float(first_manip.open),
@@ -511,7 +514,7 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
                 "TargetDistanceATR": abs(target - float(bar.close)) / float(bar.ATR14),
                 "MinutesToCutoff": minutes_left,
                 "ATR_Regime": atr_regime,
-                "SessionCode": _bar_session(ts), "BreakerOverlap": int(breaker),
+                "SessionCode": _bar_session(bar_close_ts), "BreakerOverlap": int(breaker),
                 "FillDelayBars": np.nan, "poi_low": poi_lo, "poi_high": poi_hi,
                 "signal_index": i, "entry_mode": entry_mode,
             })
