@@ -146,8 +146,9 @@ def simulate_portfolio(
             if distance <= 0:
                 continue
             direction = int(state.setup["direction"])
+            effective_risk_distance = distance + max(0.0, float(state.setup.get("spread_price", 0.0)))
             floating += (
-                direction * (last_close[symbol] - entry) / distance
+                direction * (last_close[symbol] - entry) / effective_risk_distance
                 * state.risk_money
             )
         return max(1e-9, balance + floating)
@@ -162,8 +163,11 @@ def simulate_portfolio(
             penalty_price = cfg.slippage_points * point
             penalty_price += max(0.0, state.fill_spread) * point
             risk_distance = abs(float(setup["entry"]) - float(setup["sl"]))
-            penalty_r = penalty_price / risk_distance if risk_distance > 0 else 0.0
-            net_r = gross_r - penalty_r
+            effective_risk_distance = risk_distance + max(0.0, float(setup.get("spread_price", 0.0)))
+            net_r = (
+                (gross_r * risk_distance - penalty_price) / effective_risk_distance
+                if effective_risk_distance > 0 else np.nan
+            )
             balance = max(1e-9, balance + state.risk_money * net_r)
         ledger.release(state.exposure_id)
         row = results[state.row_index]
@@ -284,8 +288,10 @@ def simulate_portfolio(
                 row["outcome"] = "SKIP_INVALID_SETUP"
                 row["risk_rejection_reason"] = "MISSING_REQUIRED_SETUP_FIELDS"
                 continue
+            spread_price = float(setup.get("spread_price", 0.0))
             lots, risk_money, size_ok = size_position(
-                symbol, float(setup["entry"]), float(setup["sl"]), equity, cfg
+                symbol, float(setup["entry"]), float(setup["sl"]), equity, cfg,
+                spread_price=spread_price,
             )
             if not size_ok:
                 row["outcome"] = "SKIP_MIN_LOT_RISK"
