@@ -508,6 +508,8 @@ bool DetectSignal(const string symbol,SignalData &s)
       int nmanip=0;
       for(int n=1;n<=ManipulationMaxBars;n++)
         {
+         // Do not bridge missing market-data bars when defining the active M5 reversal leg.
+         if((m5[n-1].time-m5[n].time)!=PeriodSeconds(PERIOD_M5)) break;
          bool opposing=(direction>0 ? m5[n].close<m5[n].open : m5[n].close>m5[n].open);
          if(!opposing) break;
          nmanip++;
