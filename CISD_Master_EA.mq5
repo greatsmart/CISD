@@ -76,7 +76,9 @@ struct ScanDiagnostics
    long spread_samples;
    double spread_ratio_sum,spread_ratio_max;
    long manipulation_rejects,structure_rejects,sweep_rejects,cisd_rejects,fvg_rejects;
-   long h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
+   long manipulation_passes,structure_passes,sweep_passes,cisd_passes;
+   long fvg_pattern_passes,fvg_size_passes,fvg_pattern_rejects,fvg_size_rejects,fvg_debug_samples;
+   long h1_passes,h4_passes,h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
    long valid_signals,risk_permission_rejects,existing_exposure_skips;
    long risk_volume_rejects,broker_stop_rejects,order_send_rejects,orders_placed;
   };
@@ -516,6 +518,7 @@ bool DetectSignal(const string symbol,SignalData &s)
            }
          continue;
         }
+      if(diag_slot>=0) g_diag[diag_slot].manipulation_passes++;
       int first= nmanip;
       double sweep=direction>0 ? m5[1].low : m5[1].high;
       for(int k=1;k<=nmanip;k++)
@@ -526,22 +529,50 @@ bool DetectSignal(const string symbol,SignalData &s)
       double prior_swing=0.0;
       if(!FindLatestSwing(m5,RATES_M5,direction<0,prior_swing,nmanip+2))
         { if(diag_slot>=0) g_diag[diag_slot].structure_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].structure_passes++;
       bool swept=(direction>0 ? sweep<prior_swing : sweep>prior_swing);
       if(!swept)
         { if(diag_slot>=0) g_diag[diag_slot].sweep_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].sweep_passes++;
       bool cisd=(direction>0 ? m5[0].close>m5[first].open : m5[0].close<m5[first].open);
       if(!cisd)
         { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].cisd_passes++;
       bool fvg=(direction>0 ? m5[0].low>m5[2].high : m5[0].high<m5[2].low);
       if(!fvg)
-        { if(diag_slot>=0) g_diag[diag_slot].fvg_rejects++; continue; }
+        {
+         if(diag_slot>=0)
+           {
+            g_diag[diag_slot].fvg_rejects++;
+            g_diag[diag_slot].fvg_pattern_rejects++;
+            if(g_diag[diag_slot].fvg_debug_samples<3)
+              {
+               g_diag[diag_slot].fvg_debug_samples++;
+               PrintFormat("CISD_FVG_PATTERN_REJECT symbol=%s dir=%s nmanip=%d first=%d prior_swing=%.8f sweep=%.8f c0_time=%s c0_o=%.8f c0_h=%.8f c0_l=%.8f c0_c=%.8f c1_time=%s c1_o=%.8f c1_h=%.8f c1_l=%.8f c1_c=%.8f c2_time=%s c2_o=%.8f c2_h=%.8f c2_l=%.8f c2_c=%.8f",
+                  symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,first,prior_swing,sweep,
+                  TimeToString(m5[0].time,TIME_DATE|TIME_MINUTES),m5[0].open,m5[0].high,m5[0].low,m5[0].close,
+                  TimeToString(m5[1].time,TIME_DATE|TIME_MINUTES),m5[1].open,m5[1].high,m5[1].low,m5[1].close,
+                  TimeToString(m5[2].time,TIME_DATE|TIME_MINUTES),m5[2].open,m5[2].high,m5[2].low,m5[2].close);
+              }
+           }
+         continue;
+        }
+      if(diag_slot>=0) g_diag[diag_slot].fvg_pattern_passes++;
 
       double fvg_low=direction>0 ? m5[2].high : m5[0].high;
       double fvg_high=direction>0 ? m5[0].low : m5[2].low;
       double fvg_size=MathAbs(fvg_high-fvg_low);
       double fvg_ratio=fvg_size/atr;
       if(fvg_ratio<MinFVG_ATR_Ratio)
-        { if(diag_slot>=0) g_diag[diag_slot].fvg_rejects++; continue; }
+        {
+         if(diag_slot>=0)
+           {
+            g_diag[diag_slot].fvg_rejects++;
+            g_diag[diag_slot].fvg_size_rejects++;
+           }
+         continue;
+        }
+      if(diag_slot>=0) g_diag[diag_slot].fvg_size_passes++;
 
       // The FVG is confirmed by the most recently closed candle (m5[0]).
       // m5[1] and m5[2] are formation candles, not post-formation mitigation.
@@ -552,8 +583,10 @@ bool DetectSignal(const string symbol,SignalData &s)
       double h1poi=0.0,target=0.0;
       if(!DetectH1Sweep(symbol,direction,h1poi))
         { if(diag_slot>=0) g_diag[diag_slot].h1_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].h1_passes++;
       if(!GetH4Target(symbol,direction,target))
         { if(diag_slot>=0) g_diag[diag_slot].h4_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].h4_passes++;
 
       double manip_open=m5[first].open;
       double entry=manip_open;
@@ -811,6 +844,9 @@ void PrintScanDiagnostics(const string symbol,int slot)
    if(slot<0 || slot>=MAX_TRACKED_SYMBOLS) return;
    ScanDiagnostics d=g_diag[slot];
    double spread_avg=(d.spread_samples>0 ? d.spread_ratio_sum/d.spread_samples : 0.0);
+   PrintFormat("CISD_SCAN_STAGES symbol=%s manip_pass=%I64d structure_pass=%I64d sweep_pass=%I64d cisd_pass=%I64d fvg_pattern_reject=%I64d fvg_pattern_pass=%I64d fvg_size_reject=%I64d fvg_size_pass=%I64d h1_reject=%I64d h1_pass=%I64d h4_reject=%I64d h4_pass=%I64d",
+      symbol,d.manipulation_passes,d.structure_passes,d.sweep_passes,d.cisd_passes,d.fvg_pattern_rejects,d.fvg_pattern_passes,
+      d.fvg_size_rejects,d.fvg_size_passes,d.h1_rejects,d.h1_passes,d.h4_rejects,d.h4_passes);
    PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread_reject=%I64d spread_ratio_avg=%.4f spread_ratio_max=%.4f spread_limit=%.4f range=%I64d long_try=%I64d short_try=%I64d long_manip_reject=%I64d short_manip_reject=%I64d manip_total=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
       symbol,d.bars_scanned,d.market_data_rejects,d.spread_rejects,spread_avg,d.spread_ratio_max,MaxSpreadToATR,d.range_rejects,
       d.long_attempts,d.short_attempts,d.long_manip_rejects,d.short_manip_rejects,d.manipulation_rejects,d.structure_rejects,d.sweep_rejects,d.cisd_rejects,
