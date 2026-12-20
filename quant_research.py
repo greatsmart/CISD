@@ -104,7 +104,6 @@ class Config:
     max_atr_multiplier: float = 3.0
     min_probability_threshold: float = 0.58
     broker_gmt_offset: int = 0
-    enable_wat_session_filter: bool = False
     execution_timeframe: str = "M5"
     swing_left: int = 2
     swing_right: int = 2
@@ -144,6 +143,8 @@ class Config:
     embargo_bars: int = 24
     n_splits: int = 5
     random_state: int = 42
+    # Appended to preserve positional compatibility for existing Config callers.
+    enable_wat_session_filter: bool = False
 
 def _first_existing(columns: Iterable[str], candidates: Iterable[str]) -> Optional[str]:
     lower = {str(c).strip().lower(): c for c in columns}
