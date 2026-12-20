@@ -89,7 +89,11 @@ def test_equity_compounds_across_symbols_on_shared_exit_timeline():
     xau = result.loc[result["symbol"] == "XAUUSD"].iloc[0]
     assert eur["outcome"] == "WIN"
     assert eur["equity_after_trade"] == pytest.approx(103_000.0)
-    assert xau["dollar_risk"] == pytest.approx(1_545.0)
+    # XAUUSD sizing floors 1.545 raw lots to the configured 0.01 lot step.
+    # The actual reserved risk is therefore $1,540, never above the $1,545 target.
+    assert xau["lots"] == pytest.approx(1.54)
+    assert xau["dollar_risk"] == pytest.approx(1_540.0)
+    assert xau["dollar_risk"] <= 103_000.0 * Config().risk_percent / 100.0
     assert xau["outcome"] == "PENDING_AT_DATA_END"
 
 
