@@ -322,3 +322,85 @@ def test_compounding_uses_actual_minimum_lot_risk_not_target_percent():
     assert bool(result.iloc[0]["filled"]) is True
     assert bool(result.iloc[1]["filled"]) is True
     assert result.iloc[1]["equity_after_trade"] == pytest.approx(44.0)
+
+
+
+def test_default_session_policy_allows_weekends_and_out_of_wat_hours():
+    from quant_research import _session_allowed
+
+    cfg = Config()
+    assert _session_allowed(pd.Timestamp("2026-01-10 02:00", tz="Africa/Lagos"), cfg)
+    assert _session_allowed(pd.Timestamp("2026-01-05 23:30", tz="Africa/Lagos"), cfg)
+
+
+def test_optional_wat_session_policy_preserves_legacy_weekday_window():
+    from quant_research import _session_allowed
+
+    cfg = Config(enable_wat_session_filter=True)
+    assert _session_allowed(pd.Timestamp("2026-01-05 12:00", tz="Africa/Lagos"), cfg)
+    assert not _session_allowed(pd.Timestamp("2026-01-10 12:00", tz="Africa/Lagos"), cfg)
+    assert not _session_allowed(pd.Timestamp("2026-01-05 23:30", tz="Africa/Lagos"), cfg)
+
+
+def test_default_gtc_pending_order_can_fill_on_weekend_after_wat_cutoff():
+    tz = "Africa/Lagos"
+    signal_time = pd.Timestamp("2026-01-09 20:50", tz=tz)  # Friday
+    index = pd.DatetimeIndex([
+        pd.Timestamp("2026-01-09 20:55", tz=tz),
+        pd.Timestamp("2026-01-10 09:00", tz=tz),  # Saturday broker data
+        pd.Timestamp("2026-01-10 09:05", tz=tz),
+    ])
+    bars = pd.DataFrame(
+        {
+            "open": [1.1005, 1.1002, 1.1010],
+            "high": [1.1008, 1.1005, 1.1021],
+            "low": [1.1002, 1.0999, 1.1005],
+            "close": [1.1005, 1.1002, 1.1018],
+            "volume": [100] * 3,
+            "spread": [0.0] * 3,
+        },
+        index=index,
+    )
+    setups = pd.DataFrame([{
+        "time": signal_time, "symbol": "EURUSD", "direction": 1,
+        "entry": 1.1000, "sl": 1.0990, "tp": 1.1020, "rr": 2.0,
+    }])
+
+    result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
+    trade = result.iloc[0]
+    assert bool(trade["filled"]) is True
+    assert trade["fill_time"] == index[1]
+    assert trade["outcome"] == "WIN"
+    assert trade["exit_time"] == index[2]
+
+
+def test_optional_wat_filter_expires_unfilled_pending_order_at_2100():
+    tz = "Africa/Lagos"
+    signal_time = pd.Timestamp("2026-01-05 20:50", tz=tz)
+    index = pd.DatetimeIndex([
+        pd.Timestamp("2026-01-05 20:55", tz=tz),
+        pd.Timestamp("2026-01-06 09:00", tz=tz),
+    ])
+    bars = pd.DataFrame(
+        {
+            "open": [1.1005, 1.1000],
+            "high": [1.1008, 1.1005],
+            "low": [1.1002, 1.0999],
+            "close": [1.1005, 1.1002],
+            "volume": [100] * 2,
+            "spread": [0.0] * 2,
+        },
+        index=index,
+    )
+    setups = pd.DataFrame([{
+        "time": signal_time, "symbol": "EURUSD", "direction": 1,
+        "entry": 1.1000, "sl": 1.0990, "tp": 1.1020, "rr": 2.0,
+    }])
+
+    result = simulate_setups(
+        "EURUSD", setups, bars, 100_000.0,
+        Config(enable_wat_session_filter=True),
+    )
+    trade = result.iloc[0]
+    assert bool(trade["filled"]) is False
+    assert trade["outcome"] == "EXPIRED"
