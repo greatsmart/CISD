@@ -85,6 +85,8 @@ struct ScanDiagnostics
    bool fvg_has_active_shortfall;
    double fvg_closest_gap_shortfall,fvg_closest_gap_shortfall_atr;
    long fvg_mitigated_rejects,fvg_adjacency_rejects,fvg_eligible_candidates;
+   long full_run_extended_setups,full_run_triplets,full_run_active_gaps;
+   long full_run_mitigated,full_run_size_rejects,full_run_adjacency_rejects,full_run_eligible;
    long h1_passes,h4_passes,h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
    long valid_signals,risk_permission_rejects,existing_exposure_skips;
    long risk_volume_rejects,broker_stop_rejects,order_send_rejects,orders_placed;
@@ -568,6 +570,56 @@ bool DetectSignal(const string symbol,SignalData &s)
         { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].cisd_passes++;
 
+      // Diagnostic-only counterfactual: scan the entire contiguous opposing run,
+      // even when it exceeds ManipulationMaxBars. Trading logic remains capped.
+      if(diag_slot>=0 && observed_manip_run>=2)
+        {
+         if(observed_manip_run>ManipulationMaxBars)
+            g_diag[diag_slot].full_run_extended_setups++;
+         double full_sweep=(direction>0 ? m5[1].low : m5[1].high);
+         for(int k=1;k<=observed_manip_run;k++)
+           {
+            if(direction>0) full_sweep=MathMin(full_sweep,m5[k].low);
+            else full_sweep=MathMax(full_sweep,m5[k].high);
+           }
+         double full_entry=m5[observed_manip_run].open;
+         if(EntryModeForSymbol(symbol)==MODE_50_MIDPOINT)
+            full_entry=(full_entry+full_sweep)/2.0;
+         for(int full_start=0;full_start<=observed_manip_run-2;full_start++)
+           {
+            g_diag[diag_slot].full_run_triplets++;
+            int full_newest=full_start,full_oldest=full_start+2;
+            double full_low=0.0,full_high=0.0;
+            bool full_gap=(direction>0
+                           ? m5[full_newest].low>m5[full_oldest].high
+                           : m5[full_newest].high<m5[full_oldest].low);
+            if(!full_gap) continue;
+            g_diag[diag_slot].full_run_active_gaps++;
+            if(direction>0)
+              { full_low=m5[full_oldest].high; full_high=m5[full_newest].low; }
+            else
+              { full_low=m5[full_newest].high; full_high=m5[full_oldest].low; }
+            bool full_mitigated=false;
+            for(int full_later=full_start-1;full_later>=0;full_later--)
+              {
+               if(m5[full_later].low<=full_high && m5[full_later].high>=full_low)
+                 { full_mitigated=true; break; }
+              }
+            if(full_mitigated)
+              { g_diag[diag_slot].full_run_mitigated++; continue; }
+            double full_size_ratio=(full_high-full_low)/atr;
+            if(full_size_ratio<MinFVG_ATR_Ratio)
+              { g_diag[diag_slot].full_run_size_rejects++; continue; }
+            double full_distance=0.0;
+            if(full_entry<full_low) full_distance=full_low-full_entry;
+            else if(full_entry>full_high) full_distance=full_entry-full_high;
+            double full_tolerance=1e-12*MathMax(1.0,MathMax(MathAbs(full_entry),atr));
+            if(full_distance>MaxAdjacentATRMultiplier*atr+full_tolerance)
+              { g_diag[diag_slot].full_run_adjacency_rejects++; continue; }
+            g_diag[diag_slot].full_run_eligible++;
+           }
+        }
+
       // Preserve each candle separately; terminal log lines can truncate long sequences.
       if(diag_slot>=0)
         {
@@ -986,6 +1038,9 @@ void PrintScanDiagnostics(const string symbol,int slot)
       (d.fvg_has_active_shortfall ? "true" : "false"),
       d.fvg_closest_gap_shortfall,d.fvg_closest_gap_shortfall_atr,
       d.fvg_mitigated_rejects,d.fvg_size_rejects,d.fvg_adjacency_rejects,d.fvg_eligible_candidates);
+   PrintFormat("CISD_FVG_FULLRUN_DIAG symbol=%s extended_setups=%I64d triplets=%I64d active_gaps=%I64d mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
+      symbol,d.full_run_extended_setups,d.full_run_triplets,d.full_run_active_gaps,
+      d.full_run_mitigated,d.full_run_size_rejects,d.full_run_adjacency_rejects,d.full_run_eligible);
    PrintFormat("CISD_MANIP_CAP_DIAG symbol=%s configured_max=%d cap_hits=%I64d extra_bars=%I64d max_observed_run=%I64d",
       symbol,ManipulationMaxBars,d.manipulation_cap_hits,d.manipulation_extra_bars,
       d.manipulation_max_observed_run);
