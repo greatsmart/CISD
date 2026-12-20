@@ -621,10 +621,6 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
 
         R = float(s.rr) if outcome == "WIN" else (-1.0 if outcome == "LOSS" else np.nan)
         busy_until = exit_at if exit_at is not None else (bars.index[-1] if len(bars) else s.time)
-        if np.isfinite(R):
-            current_equity = max(
-                0.0, current_equity * (1.0 + cfg.risk_percent / 100.0 * R)
-            )
         spread = bars.loc[filled_at, "spread"] if "spread" in bars.columns else np.nan
         penalty_price = cfg.slippage_points * point
         if pd.notna(spread) and np.isfinite(float(spread)):
@@ -633,6 +629,9 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
         penalty_R = penalty_price / risk_distance if risk_distance > 0 else 0.0
         if np.isfinite(R):
             R -= penalty_R
+            current_equity = max(
+                0.0, current_equity * (1.0 + cfg.risk_percent / 100.0 * R)
+            )
 
         delay = int(np.searchsorted(
             bars.index.values,
