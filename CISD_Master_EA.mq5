@@ -965,11 +965,11 @@ void ProcessSymbol(const string symbol)
    if(IsNewClosedBar(symbol,PERIOD_H4,g_last_h4[slot]))
      {
       MqlRates h4[];
-      if(CopySeries(symbol,PERIOD_H4,RATES_H4,h4))
+      if(CopySeries(symbol,PERIOD_H4,H4TargetLookbackBars,h4))
         {
          double hi=0.0,lo=0.0;
-         if(FindLatestSwing(h4,RATES_H4,true,hi)) DrawHLine("H4_SWING_HIGH",hi,clrOrange,"H4 swing high");
-         if(FindLatestSwing(h4,RATES_H4,false,lo)) DrawHLine("H4_SWING_LOW",lo,clrAqua,"H4 swing low");
+         if(FindLatestSwing(h4,H4TargetLookbackBars,true,hi)) DrawHLine("H4_SWING_HIGH",hi,clrOrange,"H4 swing high");
+         if(FindLatestSwing(h4,H4TargetLookbackBars,false,lo)) DrawHLine("H4_SWING_LOW",lo,clrAqua,"H4 swing low");
         }
      }
    if(IsNewClosedBar(symbol,PERIOD_H1,g_last_h1[slot]))
