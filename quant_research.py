@@ -508,7 +508,7 @@ def _session_expiry(ts: pd.Timestamp) -> pd.Timestamp:
 
 def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
                     equity: float, cfg: Config) -> pd.DataFrame:
-    """Simulate limit fills and exits using future bars only; SL wins ambiguous OHLC bars."""
+    """Simulate limit fills and exits; pending orders expire at session end, filled trades do not."""
     if setups.empty:
         return setups.copy()
     out = []
@@ -520,9 +520,10 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
                         "lots": 0.0, "dollar_risk": dollar_risk, "R": np.nan})
             continue
 
+        all_future = bars.loc[bars.index > s.time]
         expiry = _session_expiry(s.time)
-        future = bars.loc[(bars.index > s.time) & (bars.index <= expiry)]
-        if future.empty:
+        pending_future = all_future.loc[all_future.index <= expiry]
+        if pending_future.empty:
             out.append({**s.to_dict(), "filled": False, "outcome": "EXPIRED_NO_DATA",
                         "fill_time": pd.NaT, "exit_time": pd.NaT, "lots": lots,
                         "dollar_risk": dollar_risk, "R": np.nan, "FillDelayBars": np.nan})
@@ -531,39 +532,46 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
         filled_at = None
         exit_at = None
         outcome = "EXPIRED"
-        for ts, bar in future.iterrows():
+        for ts, bar in pending_future.iterrows():
             high, low = float(bar.high), float(bar.low)
+            # If TP is touched before or in the same ambiguous bar as the limit
+            # entry, cancel rather than assume a favorable intrabar sequence.
+            target_touched = high >= float(s.tp) if int(s.direction) > 0 else low <= float(s.tp)
+            if target_touched:
+                outcome, exit_at = "CANCEL_TP_BEFORE_FILL", ts
+                break
+            if not (low <= float(s.entry) <= high):
+                continue
 
-            if filled_at is None:
-                # A target reached before a limit fill invalidates the pending setup.
-                # If target and entry are both inside this OHLC bar, their order is
-                # unknowable; cancel rather than assume a favorable path.
-                target_before_or_ambiguous_fill = (
-                    high >= float(s.tp) if int(s.direction) > 0
-                    else low <= float(s.tp)
-                )
-                if target_before_or_ambiguous_fill:
-                    outcome, exit_at = "CANCEL_TP_BEFORE_FILL", ts
-                    break
-
-                touched = low <= float(s.entry) <= high
-                if not touched:
-                    continue
-                filled_at = ts
-
-            # From the fill bar onward, inspect every remaining bar. OHLC cannot
-            # establish the sequence when both exits are touched, so SL is first.
+            filled_at = ts
+            # Resolve the fill candle conservatively. If neither exit is reached,
+            # continue checking every later candle, including after session close.
             if int(s.direction) > 0:
                 sl_hit, tp_hit = low <= float(s.sl), high >= float(s.tp)
             else:
                 sl_hit, tp_hit = high >= float(s.sl), low <= float(s.tp)
-
             if sl_hit:
                 outcome, exit_at = "LOSS", ts
-                break
-            if tp_hit:
+            elif tp_hit:
                 outcome, exit_at = "WIN", ts
-                break
+            else:
+                for exit_ts, exit_bar in all_future.loc[all_future.index > ts].iterrows():
+                    exit_high, exit_low = float(exit_bar.high), float(exit_bar.low)
+                    if int(s.direction) > 0:
+                        sl_hit = exit_low <= float(s.sl)
+                        tp_hit = exit_high >= float(s.tp)
+                    else:
+                        sl_hit = exit_high >= float(s.sl)
+                        tp_hit = exit_low <= float(s.tp)
+                    if sl_hit:
+                        outcome, exit_at = "LOSS", exit_ts
+                        break
+                    if tp_hit:
+                        outcome, exit_at = "WIN", exit_ts
+                        break
+                if outcome == "EXPIRED":
+                    outcome = "OPEN_AT_DATA_END"
+            break
 
         if filled_at is None:
             out.append({**s.to_dict(), "filled": False, "outcome": outcome,
@@ -571,10 +579,7 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
                         "dollar_risk": dollar_risk, "R": np.nan, "FillDelayBars": np.nan})
             continue
 
-        # A trade that remains open after the final available bar is explicitly
-        # censored; it is not silently treated as a completed loss or win.
         R = float(s.rr) if outcome == "WIN" else (-1.0 if outcome == "LOSS" else np.nan)
-
         spread = bars.loc[filled_at, "spread"] if "spread" in bars.columns else np.nan
         penalty_price = cfg.slippage_points * point
         if pd.notna(spread) and np.isfinite(float(spread)):
