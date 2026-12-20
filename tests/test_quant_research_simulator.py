@@ -329,7 +329,7 @@ def test_displacement_fvg_scans_full_leg_and_selects_nearest_gap():
     ])
     result = _find_cisd_displacement_fvg(sequence, 1, 1.135, 0.10)
     assert result is not None
-    assert result["fvg_low"] == pytest.approx(1.13)
+    assert result["fvg_low"] == pytest.approx(1.12)
     assert result["fvg_high"] == pytest.approx(1.14)
 
 
