@@ -101,3 +101,32 @@ def test_return_correlation_aligns_on_timestamps_not_row_number():
     # Only Jan 6 and Jan 7 are shared. With fewer than 30 aligned observations,
     # pandas must not report a statistically unsupported correlation.
     assert pd.isna(result.loc["A", "B"])
+
+
+def test_filled_position_remains_managed_after_pending_order_session_expiry():
+    tz = "Africa/Lagos"
+    signal_time = pd.Timestamp("2026-01-05 20:50", tz=tz)
+    index = pd.DatetimeIndex([
+        pd.Timestamp("2026-01-05 20:55", tz=tz),
+        pd.Timestamp("2026-01-05 21:05", tz=tz),
+    ])
+    bars = pd.DataFrame(
+        {
+            "open": [1.1000, 1.1010],
+            "high": [1.1002, 1.1021],
+            "low": [1.0998, 1.1005],
+            "close": [1.1001, 1.1018],
+            "volume": [100, 100],
+            "spread": [0.0, 0.0],
+        },
+        index=index,
+    )
+    setups = pd.DataFrame([{
+        "time": signal_time, "symbol": "EURUSD", "direction": 1,
+        "entry": 1.1000, "sl": 1.0990, "tp": 1.1020, "rr": 2.0,
+    }])
+    result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
+    trade = result.iloc[0]
+    assert trade["filled"] is True
+    assert trade["outcome"] == "WIN"
+    assert trade["exit_time"] == index[1]
