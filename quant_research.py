@@ -314,18 +314,20 @@ def _tick_value_size(symbol: str, cfg: Config) -> tuple[float, float]:
         "BTCUSD": (cfg.tick_value_btcusd, cfg.tick_size_btcusd),
     }.get(symbol, (1.0, _point(symbol, cfg)))
 
-def _risk_per_lot(symbol: str, entry: float, sl: float, cfg: Config) -> float:
+def _risk_per_lot(symbol: str, entry: float, sl: float, cfg: Config,
+                  spread_price: float = 0.0) -> float:
     tv, ts = _tick_value_size(symbol, cfg)
-    if ts <= 0 or tv <= 0:
+    if ts <= 0 or tv <= 0 or not np.isfinite(spread_price) or spread_price < 0:
         return math.inf
-    return abs(entry - sl) / ts * tv
+    return (abs(entry - sl) + spread_price) / ts * tv
 
-def size_position(symbol: str, entry: float, sl: float, equity: float, cfg: Config) -> tuple[float, float, bool]:
-    """Return lots, modeled dollar risk, and whether the trade is permitted."""
-    if equity <= 0 or not np.isfinite(entry + sl) or entry == sl:
+def size_position(symbol: str, entry: float, sl: float, equity: float, cfg: Config,
+                  spread_price: float = 0.0) -> tuple[float, float, bool]:
+    """Return lots, spread-inclusive modeled dollar risk, and permission."""
+    if equity <= 0 or not np.isfinite(entry + sl + spread_price) or entry == sl or spread_price < 0:
         return 0.0, 0.0, False
     desired = equity * cfg.risk_percent / 100.0
-    risk_one_lot = _risk_per_lot(symbol, entry, sl, cfg)
+    risk_one_lot = _risk_per_lot(symbol, entry, sl, cfg, spread_price)
     if not np.isfinite(risk_one_lot) or risk_one_lot <= 0:
         return 0.0, 0.0, False
     raw = desired / risk_one_lot
@@ -573,10 +575,17 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
             valid, target, poi_lo, poi_hi, breaker = _htf_context(ts, h1, h4, d1, direction, cfg)
             if not valid or not np.isfinite(target):
                 continue
+            spread_points = float(bar.get("spread", np.nan))
+            if not np.isfinite(spread_points) or spread_points < 0:
+                # Missing spread metadata is unknown, not zero-cost execution.
+                continue
+            spread_price = spread_points * _point(symbol, cfg)
             risk = abs(entry - sl)
             reward = abs(target - entry)
-            rr = reward / risk if risk > 0 else 0.0
-            if rr < cfg.min_rr:
+            net_risk = risk + spread_price
+            net_reward = reward - spread_price
+            rr = net_reward / net_risk if net_risk > 0 else 0.0
+            if net_reward <= 0 or rr < cfg.min_rr:
                 continue
             # Price must be on the correct side for a limit order; actual stops level is broker-specific.
             if direction > 0 and entry >= float(bar.close):
@@ -598,7 +607,9 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
                 "time": ts, "symbol": symbol, "direction": direction,
                 "manipulation_bars": nmanip, "manipulation_open": float(first_manip.open),
                 "sweep_extreme": sweep_extreme, "entry": entry, "sl": sl, "tp": target,
-                "rr": rr, "fvg_low": fvg_low, "fvg_high": fvg_high,
+                "rr": rr, "gross_rr": reward / risk if risk > 0 else 0.0,
+                "spread_points": spread_points, "spread_price": spread_price,
+                "fvg_low": fvg_low, "fvg_high": fvg_high,
                 "fvg_size": fvg_size, "atr": float(bar.ATR14), "FVG_ATR_Ratio": ratio,
                 "fvg_entry_distance": fvg["fvg_entry_distance"],
                 "fvg_formation_index": fvg["fvg_formation_index"],
