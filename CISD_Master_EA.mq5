@@ -406,7 +406,7 @@ bool GetH4Target(const string symbol,int direction,double &target)
    if(!CopySeries(symbol,PERIOD_H4,H4TargetLookbackBars,h4)) return false;
    if(!CopySeries(symbol,PERIOD_D1,2,d1)) return false;
    bool d1_sweep=false;
-   int sweep_count=MathMin(H4SweepLookbackBars,ArraySize(h4));
+   int sweep_count=(int)MathMin(H4SweepLookbackBars,ArraySize(h4));
    if(direction>0)
      {
       for(int i=0;i<sweep_count;i++)
