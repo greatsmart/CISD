@@ -1,6 +1,7 @@
 """Regression tests for the CISD OHLCV execution simulator."""
 
 import pandas as pd
+import pytest
 
 from quant_research import Config, simulate_setups
 
@@ -39,7 +40,7 @@ def test_simulator_keeps_monitoring_after_fill_until_take_profit():
     setups, bars = _case({"high": 1.1021, "low": 1.0995, "close": 1.1018})
     result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
     trade = result.iloc[0]
-    assert trade["filled"] is True
+    assert bool(trade["filled"]) is True
     assert trade["outcome"] == "WIN"
     assert trade["exit_time"] == bars.index[1]
     assert trade["R"] == 2.0
@@ -49,7 +50,7 @@ def test_simulator_keeps_monitoring_after_fill_until_stop_loss():
     setups, bars = _case({"high": 1.1005, "low": 1.0989, "close": 1.0992})
     result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
     trade = result.iloc[0]
-    assert trade["filled"] is True
+    assert bool(trade["filled"]) is True
     assert trade["outcome"] == "LOSS"
     assert trade["exit_time"] == bars.index[1]
     assert trade["R"] == -1.0
@@ -59,7 +60,7 @@ def test_simulator_marks_unresolved_filled_trade_as_censored():
     setups, bars = _case({"high": 1.1005, "low": 1.0995, "close": 1.1002})
     result = simulate_setups("EURUSD", setups, bars.iloc[:1], 100_000.0, Config())
     trade = result.iloc[0]
-    assert trade["filled"] is True
+    assert bool(trade["filled"]) is True
     assert trade["outcome"] == "OPEN_AT_DATA_END"
     assert pd.isna(trade["R"])
 
@@ -127,7 +128,7 @@ def test_filled_position_remains_managed_after_pending_order_session_expiry():
     }])
     result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
     trade = result.iloc[0]
-    assert trade["filled"] is True
+    assert bool(trade["filled"]) is True
     assert trade["outcome"] == "WIN"
     assert trade["exit_time"] == index[1]
 
@@ -258,7 +259,7 @@ def test_ambiguous_entry_target_and_stop_bar_is_scored_as_loss():
     setups, bars = _single_bar_trade(low=1.0989, high=1.1021)
     result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
     trade = result.iloc[0]
-    assert trade["filled"] is True
+    assert bool(trade["filled"]) is True
     assert trade["outcome"] == "LOSS"
     assert trade["R"] == -1.0
 
@@ -267,7 +268,7 @@ def test_ambiguous_entry_and_target_without_stop_cancels_pending_order():
     setups, bars = _single_bar_trade(low=1.0995, high=1.1021)
     result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
     trade = result.iloc[0]
-    assert trade["filled"] is False
+    assert bool(trade["filled"]) is False
     assert trade["outcome"] == "CANCEL_TP_BEFORE_FILL"
 
 
@@ -287,21 +288,25 @@ def test_timestamp_parser_handles_mixed_naive_and_aware_offsets():
 def test_compounding_uses_actual_minimum_lot_risk_not_target_percent():
     tz = "Africa/Lagos"
     first_time = pd.Timestamp("2026-01-05 09:00", tz=tz)
-    second_time = pd.Timestamp("2026-01-05 09:10", tz=tz)
+    second_time = pd.Timestamp("2026-01-05 09:25", tz=tz)
     index = pd.DatetimeIndex([
         pd.Timestamp("2026-01-05 09:05", tz=tz),
         pd.Timestamp("2026-01-05 09:10", tz=tz),
         pd.Timestamp("2026-01-05 09:15", tz=tz),
         pd.Timestamp("2026-01-05 09:20", tz=tz),
+        pd.Timestamp("2026-01-05 09:30", tz=tz),
+        pd.Timestamp("2026-01-05 09:35", tz=tz),
+        pd.Timestamp("2026-01-05 09:40", tz=tz),
+        pd.Timestamp("2026-01-05 09:45", tz=tz),
     ])
     bars = pd.DataFrame(
         {
-            "open": [1.1000, 1.1010, 1.1000, 1.1010],
-            "high": [1.1002, 1.1021, 1.1002, 1.1021],
-            "low": [1.0998, 1.1005, 1.0998, 1.1005],
-            "close": [1.1001, 1.1018, 1.1001, 1.1018],
-            "volume": [100] * 4,
-            "spread": [0.0] * 4,
+            "open": [1.1000, 1.1010, 1.1000, 1.1010, 1.1010, 1.1000, 1.1010, 1.1010],
+            "high": [1.1002, 1.1021, 1.1002, 1.1021, 1.1002, 1.1002, 1.1002, 1.1021],
+            "low": [1.0998, 1.1005, 1.0998, 1.1005, 1.1005, 1.0998, 1.1005, 1.1005],
+            "close": [1.1001, 1.1018, 1.1001, 1.1018, 1.1001, 1.1001, 1.1001, 1.1018],
+            "volume": [100] * 8,
+            "spread": [0.0] * 8,
         },
         index=index,
     )
@@ -312,6 +317,8 @@ def test_compounding_uses_actual_minimum_lot_risk_not_target_percent():
          "entry": 1.1000, "sl": 1.0990, "tp": 1.1020, "rr": 2.0},
     ])
     result = simulate_setups("EURUSD", setups, bars, 40.0, Config())
-    assert result.iloc[0]["dollar_risk"] == 1.0
-    assert result.iloc[1]["dollar_risk"] == 1.0
-    assert result.iloc[1]["equity_after_trade"] == 44.0
+    assert result.iloc[0]["dollar_risk"] == pytest.approx(1.0)
+    assert result.iloc[1]["dollar_risk"] == pytest.approx(1.0)
+    assert bool(result.iloc[0]["filled"]) is True
+    assert bool(result.iloc[1]["filled"]) is True
+    assert result.iloc[1]["equity_after_trade"] == pytest.approx(44.0)
