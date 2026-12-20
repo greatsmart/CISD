@@ -34,6 +34,7 @@ input double             MinProbabilityThreshold=0.58;
 input int                BrokerGMTOffset=0;
 input int                SessionStartHourWAT=8;
 input int                SessionEndHourWAT=21;
+input bool               EnableWATSessionFilter=false; // false = scan/trade whenever broker permits (24/7 mode)
 input int                MaxLookbackTradingDays=5;
 input int                ExecutionScanBars=24;
 input int                SwingLeft=2;
@@ -112,6 +113,7 @@ int WATWeekKey(datetime t)
 
 bool InSession()
   {
+   if(!EnableWATSessionFilter) return true;
    datetime now=WATTime();
    MqlDateTime d;
    TimeToStruct(now,d);
@@ -314,7 +316,7 @@ bool RiskPermission()
    RefreshCircuitBreakers();
    if(g_day_halted) { g_status="HALTED: daily loss limit"; return false; }
    if(g_week_halted) { g_status="HALTED: weekly loss limit"; return false; }
-   if(!InSession()) { g_status="WAIT: outside WAT session"; return false; }
+   if(!InSession()) { g_status="WAIT: outside configured WAT session"; return false; }
    return true;
   }
 
@@ -514,10 +516,14 @@ bool DetectSignal(const string symbol,SignalData &s)
       if(direction>0 && entry>=tick.ask) continue;
       if(direction<0 && entry<=tick.bid) continue;
 
-      datetime now=WATTime();
-      MqlDateTime dt;
-      TimeToStruct(now,dt);
-      double minutes_left=(SessionEndHourWAT-dt.hour)*60.0-dt.min;
+      double minutes_left=240.0;
+      if(EnableWATSessionFilter)
+        {
+         datetime now=WATTime();
+         MqlDateTime dt;
+         TimeToStruct(now,dt);
+         minutes_left=(SessionEndHourWAT-dt.hour)*60.0-dt.min;
+        }
       double wick=MathAbs(manip_open-sweep);
       double body=MathMax(MathAbs(m5[first].close-m5[first].open),point);
       double probability=EstimateProbability(fvg_ratio,wick/body,
@@ -581,7 +587,8 @@ void CancelExpiredOrInvalidOrders()
       bool tp_pre_hit=false;
       if(type==ORDER_TYPE_BUY_LIMIT && tp>0.0 && tick.bid>=tp) tp_pre_hit=true;
       if(type==ORDER_TYPE_SELL_LIMIT && tp>0.0 && tick.ask<=tp) tp_pre_hit=true;
-      bool expired=(dt.hour>=SessionEndHourWAT || dt.day_of_week==0 || dt.day_of_week==6);
+      bool expired=(EnableWATSessionFilter &&
+                    (dt.hour>=SessionEndHourWAT || dt.day_of_week==0 || dt.day_of_week==6));
       if(tp_pre_hit || expired)
         {
          if(!trade.OrderDelete(ticket))
@@ -618,14 +625,21 @@ bool PlaceLimitOrder(const string symbol,const SignalData &s)
    else
       trade.SetTypeFilling(ORDER_FILLING_RETURN);
 
-   // Expiration is expressed in broker/server time. WAT cutoff converted back.
-   datetime cutoff_wat=(datetime)((long)(WATTime()/86400)*86400+SessionEndHourWAT*3600);
-   datetime expiry_server=cutoff_wat-3600+BrokerGMTOffset*3600;
+   // In 24/7 mode, keep pending orders GTC; broker sessions still govern fills.
+   // Optional WAT-filter mode retains the legacy session-end expiry.
+   datetime expiry_server=0;
+   ENUM_ORDER_TYPE_TIME order_time=ORDER_TIME_GTC;
+   if(EnableWATSessionFilter)
+     {
+      datetime cutoff_wat=(datetime)((long)(WATTime()/86400)*86400+SessionEndHourWAT*3600);
+      expiry_server=cutoff_wat-3600+BrokerGMTOffset*3600;
+      order_time=ORDER_TIME_SPECIFIED;
+     }
    bool ok=false;
    if(s.direction>0)
-      ok=trade.BuyLimit(lots,s.entry,symbol,s.sl,s.tp,ORDER_TIME_SPECIFIED,expiry_server,"CISD BUY");
+      ok=trade.BuyLimit(lots,s.entry,symbol,s.sl,s.tp,order_time,expiry_server,"CISD BUY");
    else
-      ok=trade.SellLimit(lots,s.entry,symbol,s.sl,s.tp,ORDER_TIME_SPECIFIED,expiry_server,"CISD SELL");
+      ok=trade.SellLimit(lots,s.entry,symbol,s.sl,s.tp,order_time,expiry_server,"CISD SELL");
    if(!ok)
      {
       PrintFormat("CISD pending order failed %s retcode=%u (%s) error=%d",
@@ -681,13 +695,15 @@ void DrawDashboard()
    if(!EnableDashboard) return;
    double eq=AccountInfoDouble(ACCOUNT_EQUITY);
    double dd=(g_day_start_equity>0.0 ? 100.0*(g_day_start_equity-eq)/g_day_start_equity : 0.0);
-   string session=(InSession() ? "ACTIVE" : "CLOSED");
+   string session=(EnableWATSessionFilter ?
+                   (InSession() ? "WAT FILTER ACTIVE" : "OUTSIDE WAT WINDOW") :
+                   "24/7 MODE (BROKER HOURS)");
    string text="CISD MASTER EA\n"+
       "Equity: $"+DoubleToString(eq,2)+"\n"+
       "Dynamic lot: "+DoubleToString(g_last_lots,2)+"\n"+
       "Dollar risk: $"+DoubleToString(g_last_risk_money,2)+
       " ("+DoubleToString(g_last_risk_pct,2)+"%)\n"+
-      "WAT session: "+session+"\n"+
+      "Trading window: "+session+"\n"+
       "Daily DD: "+DoubleToString(dd,2)+"%\n"+
       "Status: "+g_status;
    string name=OBJ_PREFIX+"DASHBOARD";
