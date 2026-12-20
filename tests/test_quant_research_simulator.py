@@ -236,3 +236,36 @@ def test_wat_session_is_continuous_from_0800_to_2100():
     assert _bar_session(pd.Timestamp("2026-01-05 13:00", tz=tz)) == 2
     assert _bar_session(pd.Timestamp("2026-01-05 20:55", tz=tz)) == 3
     assert _bar_session(pd.Timestamp("2026-01-05 21:00", tz=tz)) is None
+
+
+def _single_bar_trade(low, high):
+    tz = "Africa/Lagos"
+    signal_time = pd.Timestamp("2026-01-05 09:00", tz=tz)
+    index = pd.DatetimeIndex([pd.Timestamp("2026-01-05 09:05", tz=tz)])
+    bars = pd.DataFrame(
+        {"open": [1.1000], "high": [high], "low": [low], "close": [1.1000],
+         "volume": [100], "spread": [0.0]},
+        index=index,
+    )
+    setups = pd.DataFrame([{
+        "time": signal_time, "symbol": "EURUSD", "direction": 1,
+        "entry": 1.1000, "sl": 1.0990, "tp": 1.1020, "rr": 2.0,
+    }])
+    return setups, bars
+
+
+def test_ambiguous_entry_target_and_stop_bar_is_scored_as_loss():
+    setups, bars = _single_bar_trade(low=1.0989, high=1.1021)
+    result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
+    trade = result.iloc[0]
+    assert trade["filled"] is True
+    assert trade["outcome"] == "LOSS"
+    assert trade["R"] == -1.0
+
+
+def test_ambiguous_entry_and_target_without_stop_cancels_pending_order():
+    setups, bars = _single_bar_trade(low=1.0995, high=1.1021)
+    result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
+    trade = result.iloc[0]
+    assert trade["filled"] is False
+    assert trade["outcome"] == "CANCEL_TP_BEFORE_FILL"
