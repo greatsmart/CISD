@@ -584,8 +584,9 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
             reward = abs(target - entry)
             net_risk = risk + spread_price
             net_reward = reward - spread_price
-            rr = net_reward / net_risk if net_risk > 0 else 0.0
-            if net_reward <= 0 or rr < cfg.min_rr:
+            net_rr = net_reward / net_risk if net_risk > 0 else 0.0
+            rr = reward / risk if risk > 0 else 0.0
+            if net_reward <= 0 or net_rr < cfg.min_rr:
                 continue
             # Price must be on the correct side for a limit order; actual stops level is broker-specific.
             if direction > 0 and entry >= float(bar.close):
@@ -607,7 +608,7 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
                 "time": ts, "symbol": symbol, "direction": direction,
                 "manipulation_bars": nmanip, "manipulation_open": float(first_manip.open),
                 "sweep_extreme": sweep_extreme, "entry": entry, "sl": sl, "tp": target,
-                "rr": rr, "gross_rr": reward / risk if risk > 0 else 0.0,
+                "rr": rr, "gross_rr": rr, "net_rr": net_rr,
                 "spread_points": spread_points, "spread_price": spread_price,
                 "fvg_low": fvg_low, "fvg_high": fvg_high,
                 "fvg_size": fvg_size, "atr": float(bar.ATR14), "FVG_ATR_Ratio": ratio,
