@@ -153,15 +153,21 @@ def _first_existing(columns: Iterable[str], candidates: Iterable[str]) -> Option
 
 def parse_timestamp(series: pd.Series, broker_gmt_offset: int) -> pd.DatetimeIndex:
     parsed = pd.to_datetime(series, errors="coerce")
-    if parsed.isna().any():
-        bad = int(parsed.isna().sum())
+    if pd.isna(parsed).any():
+        bad = int(pd.isna(parsed).sum())
         raise ValueError(f"{bad} timestamps could not be parsed")
-    # pandas may return object dtype for mixed offsets. Normalize explicitly.
-    if getattr(parsed.dt, "tz", None) is None:
-        parsed = parsed.dt.tz_localize("UTC") - pd.Timedelta(hours=broker_gmt_offset)
-    else:
-        parsed = parsed.dt.tz_convert("UTC")
-    return pd.DatetimeIndex(parsed.dt.tz_convert(WAT))
+
+    # Normalize element-by-element so mixed naive/aware timestamps and mixed
+    # UTC offsets do not trigger pandas' object-dtype .dt failure.
+    normalized = []
+    for value in parsed:
+        ts = pd.Timestamp(value)
+        if ts.tzinfo is None:
+            ts = ts.tz_localize("UTC") - pd.Timedelta(hours=broker_gmt_offset)
+        else:
+            ts = ts.tz_convert("UTC")
+        normalized.append(ts)
+    return pd.DatetimeIndex(normalized).tz_convert(WAT)
 
 def load_ohlcv(path: Path, broker_gmt_offset: int = 0) -> pd.DataFrame:
     raw = pd.read_csv(path)
@@ -201,7 +207,7 @@ def load_ohlcv(path: Path, broker_gmt_offset: int = 0) -> pd.DataFrame:
         df["spread"] = np.nan
     return df[["open", "high", "low", "close", "volume", "spread"]]
 
-def load_trade_export(path: Path) -> pd.DataFrame:
+def load_trade_export(path: Path, broker_gmt_offset: int = 0) -> pd.DataFrame:
     raw = pd.read_csv(path)
     cols = {str(c).lower().strip(): c for c in raw.columns}
     def find(*names: str) -> Optional[str]:
@@ -212,7 +218,7 @@ def load_trade_export(path: Path) -> pd.DataFrame:
     if time_col is None or profit_col is None:
         raise ValueError("Trade export requires recognizable time and profit columns")
     out = pd.DataFrame()
-    out["time"] = pd.to_datetime(raw[time_col], errors="coerce", utc=True).dt.tz_convert(WAT)
+    out["time"] = pd.Series(parse_timestamp(raw[time_col], broker_gmt_offset), index=raw.index)
     out["profit"] = pd.to_numeric(raw[profit_col], errors="coerce")
     out["symbol"] = raw[symbol_col].astype(str) if symbol_col else "UNKNOWN"
     for name, aliases in {
@@ -931,7 +937,7 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
     outdir.mkdir(parents=True, exist_ok=True)
     all_trades, returns_by_symbol, setup_counts = [], {}, {}
     if trade_export:
-        imported = load_trade_export(trade_export)
+        imported = load_trade_export(trade_export, cfg.broker_gmt_offset)
         imported.to_csv(outdir / "imported_mt5_trades.csv", index=False)
         pnl = imported["profit"].to_numpy(dtype=float)
         # Trade-export mode audits actual realized P/L. Convert to R only if risk is provided.
