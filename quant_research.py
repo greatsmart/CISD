@@ -82,6 +82,7 @@ FEATURES = (
 )
 EA_INPUT_NAMES = (
     "MinFVG_ATR_Ratio",
+    "MaxAdjacentATRMultiplier",
     "MaxATR_Multiplier",
     "EntryMode",
     "RiskPercent",
@@ -470,7 +471,7 @@ def _find_cisd_displacement_fvg(
             distance = entry_price - fvg_high
         else:
             distance = 0.0
-        if distance > max_distance:
+        if distance > max_distance + 1e-12 * max(1.0, abs(entry_price), atr_value):
             continue
         candidates.append({
             "fvg_low": fvg_low, "fvg_high": fvg_high, "fvg_size": size,
@@ -1163,6 +1164,7 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
         "config": asdict(cfg),
         "EA_input_mapping": {
             "MinFVG_ATR_Ratio": "min_fvg_atr_ratio",
+            "MaxAdjacentATRMultiplier": "max_adjacent_atr_multiplier",
             "MaxATR_Multiplier": "max_atr_multiplier",
             "EntryMode": "entry mode enum per symbol",
             "RiskPercent": "risk_percent",
@@ -1184,6 +1186,7 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
     save_json(outdir / "research_audit.json", audit)
     save_json(outdir / "calibrated_ea_inputs.json", {
         "MinFVG_ATR_Ratio": ml_result.get("MinFVG_ATR_Ratio", cfg.min_fvg_atr_ratio),
+        "MaxAdjacentATRMultiplier": cfg.max_adjacent_atr_multiplier,
         "MaxATR_Multiplier": ml_result.get("MaxATR_Multiplier", cfg.max_atr_multiplier),
         "MinProbabilityThreshold": ml_result.get("MinProbabilityThreshold", cfg.min_probability_threshold),
         "EntryMode": {
@@ -1219,6 +1222,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--weekly-max-loss-percent", type=float, default=10.0)
     p.add_argument("--min-rr", type=float, default=2.0)
     p.add_argument("--min-fvg-atr-ratio", type=float, default=0.0)
+    p.add_argument("--max-adjacent-atr-multiplier", type=float, default=0.5)
     p.add_argument("--max-atr-multiplier", type=float, default=3.0)
     p.add_argument("--min-probability-threshold", type=float, default=0.58)
     p.add_argument("--monte-carlo-runs", type=int, default=1000)
@@ -1240,6 +1244,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         weekly_max_loss_percent=args.weekly_max_loss_percent,
         min_rr=args.min_rr,
         min_fvg_atr_ratio=args.min_fvg_atr_ratio,
+        max_adjacent_atr_multiplier=args.max_adjacent_atr_multiplier,
         max_atr_multiplier=args.max_atr_multiplier,
         min_probability_threshold=args.min_probability_threshold,
         monte_carlo_runs=args.monte_carlo_runs,
