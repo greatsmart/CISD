@@ -317,6 +317,12 @@ def simulate_portfolio(
             row["dollar_risk"] = risk_money
             row["risk_reserved_at_end"] = True
 
+        # Include reservations created by signals at this timestamp in the curve.
+        if equity_curve:
+            post_signal_snapshot = ledger.snapshot()
+            equity_curve[-1]["reserved_risk_money"] = post_signal_snapshot["reserved_risk_money"]
+            equity_curve[-1]["exposure_count"] = post_signal_snapshot["exposure_count"]
+
     # Any still-active order is censored at the end of available data, not assumed closed.
     for state in list(active.values()):
         row = results[state.row_index]
