@@ -37,12 +37,14 @@ class PortfolioRiskLedger:
         self,
         starting_equity: float,
         max_correlated_usd_risk_percent: float = 3.0,
+        max_single_trade_risk_percent: float = 2.5,
         daily_max_loss_percent: float = 4.0,
         weekly_max_loss_percent: float = 10.0,
     ) -> None:
         values = (
             starting_equity,
             max_correlated_usd_risk_percent,
+            max_single_trade_risk_percent,
             daily_max_loss_percent,
             weekly_max_loss_percent,
         )
@@ -52,6 +54,8 @@ class PortfolioRiskLedger:
             raise ValueError("starting_equity must be positive")
         if not 0 < max_correlated_usd_risk_percent <= 100:
             raise ValueError("correlated risk limit must be in (0, 100]")
+        if not 0 < max_single_trade_risk_percent <= 100:
+            raise ValueError("single-trade risk limit must be in (0, 100]")
         if not 0 < daily_max_loss_percent <= 100:
             raise ValueError("daily loss limit must be in (0, 100]")
         if not 0 < weekly_max_loss_percent <= 100:
@@ -59,6 +63,7 @@ class PortfolioRiskLedger:
 
         self.starting_equity = float(starting_equity)
         self.max_correlated_usd_risk_percent = float(max_correlated_usd_risk_percent)
+        self.max_single_trade_risk_percent = float(max_single_trade_risk_percent)
         self.daily_max_loss_percent = float(daily_max_loss_percent)
         self.weekly_max_loss_percent = float(weekly_max_loss_percent)
         self.exposures: dict[str, Exposure] = {}
@@ -140,6 +145,9 @@ class PortfolioRiskLedger:
         if self.week_halted:
             return False, "WEEKLY_CIRCUIT_BREAKER"
 
+        single_limit = float(equity) * self.max_single_trade_risk_percent / 100.0
+        if risk > single_limit + 1e-9:
+            return False, "SINGLE_TRADE_RISK_LIMIT"
         limit = float(equity) * self.max_correlated_usd_risk_percent / 100.0
         if self.reserved_risk_money + risk > limit + 1e-9:
             return False, "CORRELATED_RISK_LIMIT"
