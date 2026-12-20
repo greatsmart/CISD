@@ -494,7 +494,7 @@ def _session_expiry(ts: pd.Timestamp) -> pd.Timestamp:
 
 def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
                     equity: float, cfg: Config) -> pd.DataFrame:
-    """Simulate limit fills and exits using future bars only; SL-first on ambiguous bars."""
+    """Simulate limit fills and exits using future bars only; SL wins ambiguous OHLC bars."""
     if setups.empty:
         return setups.copy()
     out = []
@@ -505,62 +505,78 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
             out.append({**s.to_dict(), "filled": False, "outcome": "SKIP_MIN_LOT_RISK",
                         "lots": 0.0, "dollar_risk": dollar_risk, "R": np.nan})
             continue
-        future = bars.loc[bars.index > s.time]
+
         expiry = _session_expiry(s.time)
-        future = future.loc[future.index <= expiry]
+        future = bars.loc[(bars.index > s.time) & (bars.index <= expiry)]
         if future.empty:
             out.append({**s.to_dict(), "filled": False, "outcome": "EXPIRED_NO_DATA",
-                        "lots": lots, "dollar_risk": dollar_risk, "R": np.nan})
+                        "fill_time": pd.NaT, "exit_time": pd.NaT, "lots": lots,
+                        "dollar_risk": dollar_risk, "R": np.nan, "FillDelayBars": np.nan})
             continue
+
         filled_at = None
         exit_at = None
         outcome = "EXPIRED"
-        for ts, b in future.iterrows():
-            # Pending invalidation: TP reached before entry cancels the order.
-            if int(s.direction) > 0 and float(b.high) >= float(s.tp):
-                outcome = "CANCEL_TP_BEFORE_FILL"
-                exit_at = ts
-                break
-            if int(s.direction) < 0 and float(b.low) <= float(s.tp):
-                outcome = "CANCEL_TP_BEFORE_FILL"
-                exit_at = ts
-                break
-            touched = float(b.low) <= float(s.entry) <= float(b.high)
-            if not touched:
-                continue
-            filled_at = ts
-            # After fill, inspect same bar conservatively; if SL and TP both touched, SL wins.
+        for ts, bar in future.iterrows():
+            high, low = float(bar.high), float(bar.low)
+
+            if filled_at is None:
+                # A target reached before a limit fill invalidates the pending setup.
+                # If target and entry are both inside this OHLC bar, their order is
+                # unknowable; cancel rather than assume a favorable path.
+                target_before_or_ambiguous_fill = (
+                    high >= float(s.tp) if int(s.direction) > 0
+                    else low <= float(s.tp)
+                )
+                if target_before_or_ambiguous_fill:
+                    outcome, exit_at = "CANCEL_TP_BEFORE_FILL", ts
+                    break
+
+                touched = low <= float(s.entry) <= high
+                if not touched:
+                    continue
+                filled_at = ts
+
+            # From the fill bar onward, inspect every remaining bar. OHLC cannot
+            # establish the sequence when both exits are touched, so SL is first.
             if int(s.direction) > 0:
-                sl_hit, tp_hit = float(b.low) <= float(s.sl), float(b.high) >= float(s.tp)
+                sl_hit, tp_hit = low <= float(s.sl), high >= float(s.tp)
             else:
-                sl_hit, tp_hit = float(b.high) >= float(s.sl), float(b.low) <= float(s.tp)
+                sl_hit, tp_hit = high >= float(s.sl), low <= float(s.tp)
+
             if sl_hit:
                 outcome, exit_at = "LOSS", ts
-            elif tp_hit:
+                break
+            if tp_hit:
                 outcome, exit_at = "WIN", ts
-            else:
-                outcome = "OPEN_AT_DATA_END"
-            break
+                break
+
         if filled_at is None:
             out.append({**s.to_dict(), "filled": False, "outcome": outcome,
                         "fill_time": pd.NaT, "exit_time": exit_at, "lots": lots,
                         "dollar_risk": dollar_risk, "R": np.nan, "FillDelayBars": np.nan})
             continue
-        if outcome == "OPEN_AT_DATA_END":
-            R = np.nan
-        else:
-            R = float(s.rr) if outcome == "WIN" else -1.0
-        # Spread/slippage are applied as a conservative R penalty. Missing spread is not fabricated.
+
+        # A trade that remains open after the final available bar is explicitly
+        # censored; it is not silently treated as a completed loss or win.
+        R = float(s.rr) if outcome == "WIN" else (-1.0 if outcome == "LOSS" else np.nan)
+
         spread = bars.loc[filled_at, "spread"] if "spread" in bars.columns else np.nan
         penalty_price = cfg.slippage_points * point
-        if np.isfinite(spread):
+        if pd.notna(spread) and np.isfinite(float(spread)):
             penalty_price += max(0.0, float(spread)) * point
         risk_distance = abs(float(s.entry) - float(s.sl))
         penalty_R = penalty_price / risk_distance if risk_distance > 0 else 0.0
         if np.isfinite(R):
             R -= penalty_R
-        delay = int(np.searchsorted(bars.index.values, np.datetime64(filled_at.tz_convert("UTC").tz_localize(None))) -
-                    np.searchsorted(bars.index.values, np.datetime64(s.time.tz_convert("UTC").tz_localize(None))))
+
+        delay = int(np.searchsorted(
+            bars.index.values,
+            np.datetime64(filled_at.tz_convert("UTC").tz_localize(None))
+        ) - np.searchsorted(
+            bars.index.values,
+            np.datetime64(s.time.tz_convert("UTC").tz_localize(None))
+        ))
         out.append({**s.to_dict(), "filled": True, "outcome": outcome,
                     "fill_time": filled_at, "exit_time": exit_at, "lots": lots,
                     "dollar_risk": dollar_risk, "R": R, "FillDelayBars": max(0, delay)})
