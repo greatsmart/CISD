@@ -212,3 +212,15 @@ def test_walk_forward_purge_uses_realized_exit_times():
     trained_exits = pd.to_datetime(data.iloc[train]["exit_time"], utc=True)
     assert (trained_exits < validation_start).all()
     assert not set(range(10)).intersection(set(train))
+
+
+def test_risk_of_ruin_uses_practical_capital_loss_threshold():
+    from quant_research import risk_of_ruin
+
+    result = risk_of_ruin(
+        win_rate=0.0, payoff_R=2.0, risk_fraction=0.015,
+        n_trades=100, runs=500, seed=7,
+    )
+    assert result["probability_of_50pct_capital_loss"] == 1.0
+    assert result["ruin_threshold_equity_multiple"] == 0.5
+    assert "finite_horizon_ruin_probability" not in result
