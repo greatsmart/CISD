@@ -654,8 +654,10 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
                         "fill_time": pd.NaT, "exit_time": pd.NaT, "lots": 0.0,
                         "dollar_risk": 0.0, "R": np.nan, "FillDelayBars": np.nan})
             continue
+        signal_spread_price = float(s.get("spread_price", 0.0))
         lots, dollar_risk, allowed = size_position(
-            symbol, float(s.entry), float(s.sl), current_equity, cfg
+            symbol, float(s.entry), float(s.sl), current_equity, cfg,
+            spread_price=signal_spread_price,
         )
         if not allowed:
             out.append({**s.to_dict(), "filled": False, "outcome": "SKIP_MIN_LOT_RISK",
@@ -757,9 +759,12 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
         if pd.notna(spread) and np.isfinite(float(spread)):
             penalty_price += max(0.0, float(spread)) * point
         risk_distance = abs(float(s.entry) - float(s.sl))
-        penalty_R = penalty_price / risk_distance if risk_distance > 0 else 0.0
+        effective_risk_distance = risk_distance + signal_spread_price
         if np.isfinite(R):
-            R -= penalty_R
+            R = (
+                (R * risk_distance - penalty_price) / effective_risk_distance
+                if effective_risk_distance > 0 else np.nan
+            )
             current_equity = max(0.0, current_equity + dollar_risk * R)
 
         delay = int(np.searchsorted(
