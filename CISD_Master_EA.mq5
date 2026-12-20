@@ -265,6 +265,8 @@ double CurrentCorrelatedRiskMoney()
       ulong ticket=PositionGetTicket(i);
       if(ticket==0) continue;
       string sym=PositionGetString(POSITION_SYMBOL);
+      // Correlated-risk budget is reserved for this CISD EA instance only.
+      if((ulong)PositionGetInteger(POSITION_MAGIC)!=MagicNumber) continue;
       if(!SymbolAllowed(sym)) continue;
       double vol=PositionGetDouble(POSITION_VOLUME);
       double open=PositionGetDouble(POSITION_PRICE_OPEN);
@@ -276,6 +278,8 @@ double CurrentCorrelatedRiskMoney()
       ulong ticket=OrderGetTicket(j);
       if(ticket==0) continue;
       string sym=OrderGetString(ORDER_SYMBOL);
+      // Ignore manual orders and orders submitted by other EAs.
+      if((ulong)OrderGetInteger(ORDER_MAGIC)!=MagicNumber) continue;
       if(!SymbolAllowed(sym)) continue;
       double vol=OrderGetDouble(ORDER_VOLUME_CURRENT);
       double entry=OrderGetDouble(ORDER_PRICE_OPEN);
