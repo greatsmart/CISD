@@ -78,3 +78,26 @@ def test_higher_timeframe_filter_excludes_forming_candles():
 
     visible = _closed_bars_asof(h1, exec_open, 60, 5)
     assert list(visible["close"]) == [1.0, 2.0]
+
+
+def test_return_correlation_aligns_on_timestamps_not_row_number():
+    from quant_research import correlation_matrix
+
+    tz = "Africa/Lagos"
+    first_dates = pd.DatetimeIndex([
+        pd.Timestamp("2026-01-05", tz=tz),
+        pd.Timestamp("2026-01-06", tz=tz),
+        pd.Timestamp("2026-01-07", tz=tz),
+    ])
+    second_dates = pd.DatetimeIndex([
+        pd.Timestamp("2026-01-06", tz=tz),
+        pd.Timestamp("2026-01-07", tz=tz),
+        pd.Timestamp("2026-01-08", tz=tz),
+    ])
+    result = correlation_matrix({
+        "A": pd.Series([1.0, 2.0, 3.0], index=first_dates),
+        "B": pd.Series([2.0, 3.0, 4.0], index=second_dates),
+    })
+    # Only Jan 6 and Jan 7 are shared. With fewer than 30 aligned observations,
+    # pandas must not report a statistically unsupported correlation.
+    assert pd.isna(result.loc["A", "B"])
