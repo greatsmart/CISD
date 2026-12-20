@@ -752,20 +752,31 @@ def monte_carlo(r: Iterable[float], cfg: Config) -> dict[str, float]:
             "median_max_drawdown_pct": float(np.median(max_dd) * 100),
             "p95_max_drawdown_pct": float(np.quantile(max_dd, 0.95) * 100)}
 
-def _purged_splits(n: int, n_splits: int, embargo: int):
-    """Expanding walk-forward splits; purge training labels whose horizon reaches validation."""
-    indices = np.arange(n)
+def _purged_splits(
+    data: pd.DataFrame, n_splits: int, embargo: int, bar_minutes: int
+):
+    """Expanding walk-forward folds purged by each training trade's actual exit time."""
+    if not {"time", "exit_time"}.issubset(data.columns):
+        raise ValueError("Purged validation requires signal time and realized exit_time")
+    indices = np.arange(len(data))
     blocks = np.array_split(indices, n_splits + 1)
+    signal_times = pd.to_datetime(data["time"], utc=True)
+    exit_times = pd.to_datetime(data["exit_time"], utc=True)
     for k in range(1, len(blocks)):
         val = blocks[k]
         if len(val) == 0:
             continue
-        val_start = int(val[0])
-        train_end = max(0, val_start - embargo)
-        train = indices[:train_end]
+        val_start = signal_times.iloc[int(val[0])]
+        purge_cutoff = val_start - pd.Timedelta(minutes=embargo * bar_minutes)
+        candidates = indices[:int(val[0])]
+        train = candidates[
+            exit_times.iloc[candidates].notna().to_numpy()
+            & (exit_times.iloc[candidates] < purge_cutoff).to_numpy()
+        ]
         if len(train) < 20:
             continue
         yield train, val
+
 
 def train_meta_labeler(setups: pd.DataFrame, cfg: Config) -> tuple[dict[str, Any], Optional[Any]]:
     if setups.empty or "R" not in setups:
@@ -790,7 +801,7 @@ def train_meta_labeler(setups: pd.DataFrame, cfg: Config) -> tuple[dict[str, Any
     ])
     oof_prob = np.full(len(data), np.nan)
     aucs, precisions, briers = [], [], []
-    for tr, va in _purged_splits(len(data), cfg.n_splits, cfg.embargo_bars):
+    for tr, va in _purged_splits(data, cfg.n_splits, cfg.embargo_bars, TF_MINUTES[cfg.execution_timeframe]):
         if y.iloc[tr].nunique() < 2 or y.iloc[va].nunique() < 2:
             continue
         fold_model = Pipeline([
