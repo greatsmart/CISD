@@ -79,6 +79,7 @@ struct ScanDiagnostics
    long fvg_pattern_passes,fvg_size_passes,fvg_pattern_rejects,fvg_size_rejects,fvg_debug_samples;
    long fvg_insufficient_sequence,fvg_triplets_scanned,fvg_raw_gap_candidates;
    long fvg_triplet_debug_samples;
+   double fvg_closest_gap_shortfall,fvg_closest_gap_shortfall_atr;
    long fvg_mitigated_rejects,fvg_adjacency_rejects,fvg_eligible_candidates;
    long h1_passes,h4_passes,h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
    long valid_signals,risk_permission_rejects,existing_exposure_skips;
@@ -556,6 +557,16 @@ bool DetectSignal(const string symbol,SignalData &s)
          double gap_delta=(direction>0
                            ? m5[newest].low-m5[oldest].high
                            : m5[oldest].low-m5[newest].high);
+         if(diag_slot>=0 && gap_delta<0.0)
+           {
+            double shortfall=-gap_delta;
+            if(g_diag[diag_slot].fvg_closest_gap_shortfall<=0.0 ||
+               shortfall<g_diag[diag_slot].fvg_closest_gap_shortfall)
+              {
+               g_diag[diag_slot].fvg_closest_gap_shortfall=shortfall;
+               g_diag[diag_slot].fvg_closest_gap_shortfall_atr=(atr>0.0 ? shortfall/atr : 0.0);
+              }
+           }
          if(diag_slot>=0)
            {
             g_diag[diag_slot].fvg_triplet_debug_samples++;
@@ -898,8 +909,9 @@ void PrintScanDiagnostics(const string symbol,int slot)
    PrintFormat("CISD_SCAN_STAGES symbol=%s manip_pass=%I64d structure_pass=%I64d sweep_pass=%I64d cisd_pass=%I64d fvg_pattern_reject=%I64d fvg_pattern_pass=%I64d fvg_size_reject=%I64d fvg_size_pass=%I64d h1_reject=%I64d h1_pass=%I64d h4_reject=%I64d h4_pass=%I64d",
       symbol,d.manipulation_passes,d.structure_passes,d.sweep_passes,d.cisd_passes,d.fvg_pattern_rejects,d.fvg_pattern_passes,
       d.fvg_size_rejects,d.fvg_size_passes,d.h1_rejects,d.h1_passes,d.h4_rejects,d.h4_passes);
-   PrintFormat("CISD_FVG_DIAG symbol=%s insufficient_sequence=%I64d triplets=%I64d raw_gaps=%I64d mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
+   PrintFormat("CISD_FVG_DIAG symbol=%s insufficient_sequence=%I64d triplets=%I64d raw_gaps=%I64d closest_gap_shortfall=%.8f closest_gap_shortfall_atr=%.4f mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
       symbol,d.fvg_insufficient_sequence,d.fvg_triplets_scanned,d.fvg_raw_gap_candidates,
+      d.fvg_closest_gap_shortfall,d.fvg_closest_gap_shortfall_atr,
       d.fvg_mitigated_rejects,d.fvg_size_rejects,d.fvg_adjacency_rejects,d.fvg_eligible_candidates);
    PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread_samples=%I64d spread_ratio_avg=%.4f spread_ratio_max=%.4f range=%I64d long_try=%I64d short_try=%I64d long_manip_reject=%I64d short_manip_reject=%I64d manip_total=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
       symbol,d.bars_scanned,d.market_data_rejects,d.spread_samples,spread_avg,d.spread_ratio_max,d.range_rejects,
