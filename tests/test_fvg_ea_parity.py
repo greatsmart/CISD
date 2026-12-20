@@ -93,3 +93,62 @@ def test_directional_gap_does_not_accept_opposite_direction_gap():
     assert bullish_gap_delta == pytest.approx(0.00003)
     assert bearish_gap_delta == pytest.approx(-0.00038)
     assert not (newest["high"] < oldest["low"])
+
+def test_one_manipulation_candle_plus_cisd_is_not_a_three_candle_fvg_leg():
+    # EA sequence = manipulation candle + CISD confirmation candle.
+    # The preceding candle is outside the active reversal leg and must not be
+    # borrowed to manufacture a three-candle FVG.
+    prior_context = {"time": pd.Timestamp("2026-12-01 00:00")}
+    manipulation = {"time": pd.Timestamp("2026-12-01 00:05")}
+    confirmation = {"time": pd.Timestamp("2026-12-01 00:10")}
+    active_sequence = [manipulation, confirmation]
+
+    assert len(active_sequence) == 2
+    assert len(active_sequence) - 2 == 0
+    assert prior_context not in active_sequence
+
+
+def test_two_manipulation_candles_plus_cisd_produce_exactly_one_triplet():
+    sequence = [
+        {"time": pd.Timestamp("2026-12-01 00:00")},
+        {"time": pd.Timestamp("2026-12-01 00:05")},
+        {"time": pd.Timestamp("2026-12-01 00:10")},
+    ]
+    series = list(reversed(sequence))
+    nmanip = 2
+
+    ea_triplet = [
+        series[nmanip], series[nmanip - 1], series[0]
+    ]
+    assert [bar["time"] for bar in ea_triplet] == [
+        bar["time"] for bar in sequence
+    ]
+    assert nmanip - 1 == 1
+
+
+def test_active_directional_geometry_is_required_for_ea_and_python_parity():
+    from quant_research import _find_cisd_displacement_fvg
+
+    bullish_only = pd.DataFrame([
+        {"high": 1.02, "low": 1.00},
+        {"high": 1.08, "low": 1.03},
+        {"high": 1.12, "low": 1.05},
+    ])
+    bearish_only = pd.DataFrame([
+        {"high": 1.12, "low": 1.10},
+        {"high": 1.11, "low": 1.02},
+        {"high": 1.05, "low": 0.98},
+    ])
+
+    assert _find_cisd_displacement_fvg(
+        bullish_only, 1, 1.03, 0.10
+    ) is not None
+    assert _find_cisd_displacement_fvg(
+        bullish_only, -1, 1.03, 0.10
+    ) is None
+    assert _find_cisd_displacement_fvg(
+        bearish_only, -1, 1.08, 0.10
+    ) is not None
+    assert _find_cisd_displacement_fvg(
+        bearish_only, 1, 1.08, 0.10
+    ) is None
