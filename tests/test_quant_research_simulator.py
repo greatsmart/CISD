@@ -341,6 +341,15 @@ def test_displacement_fvg_rejects_sequences_shorter_than_three_candles():
     assert _find_cisd_displacement_fvg(sequence, 1, 1.03, 0.10) is None
 
 
+
+def test_execution_sequence_breaks_across_missing_m5_bar():
+    from quant_research import _is_consecutive_execution_bar, Config
+    cfg = Config(execution_timeframe="M5")
+    older = pd.Timestamp("2026-12-08 22:00:00")
+    assert _is_consecutive_execution_bar(older, pd.Timestamp("2026-12-08 22:05:00"), cfg)
+    assert not _is_consecutive_execution_bar(older, pd.Timestamp("2026-12-08 22:15:00"), cfg)
+    assert not _is_consecutive_execution_bar(older, pd.Timestamp("2026-12-08 23:05:00"), cfg)
+
 def test_timestamp_parser_handles_mixed_naive_and_aware_offsets():
     from quant_research import parse_timestamp
 
