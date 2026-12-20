@@ -272,6 +272,75 @@ def test_ambiguous_entry_and_target_without_stop_cancels_pending_order():
     assert trade["outcome"] == "CANCEL_TP_BEFORE_FILL"
 
 
+def _fvg_sequence(rows):
+    return pd.DataFrame(rows, columns=["open", "high", "low", "close"])
+
+
+def test_bullish_displacement_fvg_accepts_entry_inside_zone():
+    from quant_research import _find_cisd_displacement_fvg
+    sequence = _fvg_sequence([
+        (1.00, 1.02, 0.98, 1.00), (1.00, 1.08, 0.99, 1.07),
+        (1.07, 1.12, 1.05, 1.10),
+    ])
+    result = _find_cisd_displacement_fvg(sequence, 1, 1.03, 0.10)
+    assert result is not None
+    assert result["fvg_low"] == pytest.approx(1.02)
+    assert result["fvg_high"] == pytest.approx(1.05)
+    assert result["fvg_entry_distance"] == 0.0
+
+
+def test_bearish_displacement_fvg_accepts_entry_at_half_atr_outside_zone():
+    from quant_research import _find_cisd_displacement_fvg
+    sequence = _fvg_sequence([
+        (1.10, 1.12, 1.08, 1.10), (1.10, 1.11, 1.02, 1.03),
+        (1.03, 1.05, 0.98, 1.00),
+    ])
+    result = _find_cisd_displacement_fvg(sequence, -1, 1.13, 0.10, 0.5)
+    assert result is not None
+    assert result["fvg_low"] == pytest.approx(1.05)
+    assert result["fvg_high"] == pytest.approx(1.08)
+    assert result["fvg_entry_distance"] == pytest.approx(0.05)
+
+
+def test_displacement_fvg_rejects_distance_greater_than_half_atr():
+    from quant_research import _find_cisd_displacement_fvg
+    sequence = _fvg_sequence([
+        (1.00, 1.02, 0.98, 1.00), (1.00, 1.08, 0.99, 1.07),
+        (1.07, 1.12, 1.05, 1.10),
+    ])
+    assert _find_cisd_displacement_fvg(sequence, 1, 1.08, 0.10, 0.5) is None
+
+
+def test_displacement_fvg_rejects_gap_mitigated_before_cisd_close():
+    from quant_research import _find_cisd_displacement_fvg
+    sequence = _fvg_sequence([
+        (1.00, 1.02, 0.98, 1.00), (1.00, 1.08, 0.99, 1.07),
+        (1.07, 1.12, 1.05, 1.10), (1.08, 1.09, 1.03, 1.04),
+    ])
+    assert _find_cisd_displacement_fvg(sequence, 1, 1.04, 0.10) is None
+
+
+def test_displacement_fvg_scans_full_leg_and_selects_nearest_gap():
+    from quant_research import _find_cisd_displacement_fvg
+    sequence = _fvg_sequence([
+        (1.00, 1.02, 0.98, 1.00), (1.00, 1.08, 0.99, 1.07),
+        (1.07, 1.12, 1.05, 1.10), (1.10, 1.13, 1.09, 1.12),
+        (1.12, 1.16, 1.14, 1.15),
+    ])
+    result = _find_cisd_displacement_fvg(sequence, 1, 1.135, 0.10)
+    assert result is not None
+    assert result["fvg_low"] == pytest.approx(1.13)
+    assert result["fvg_high"] == pytest.approx(1.14)
+
+
+def test_displacement_fvg_rejects_sequences_shorter_than_three_candles():
+    from quant_research import _find_cisd_displacement_fvg
+    sequence = _fvg_sequence([
+        (1.00, 1.02, 0.98, 1.00), (1.00, 1.08, 0.99, 1.07),
+    ])
+    assert _find_cisd_displacement_fvg(sequence, 1, 1.03, 0.10) is None
+
+
 def test_timestamp_parser_handles_mixed_naive_and_aware_offsets():
     from quant_research import parse_timestamp
 
