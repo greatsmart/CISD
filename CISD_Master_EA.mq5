@@ -552,26 +552,6 @@ bool DetectSignal(const string symbol,SignalData &s)
          continue;
         }
       if(diag_slot>=0) g_diag[diag_slot].manipulation_passes++;
-      int first= nmanip;
-      double sweep=direction>0 ? m5[1].low : m5[1].high;
-      for(int k=1;k<=nmanip;k++)
-        {
-         if(direction>0) sweep=MathMin(sweep,m5[k].low);
-         else sweep=MathMax(sweep,m5[k].high);
-        }
-      double prior_swing=0.0;
-      if(!FindLatestSwing(m5,RATES_M5,direction<0,prior_swing,nmanip+2))
-        { if(diag_slot>=0) g_diag[diag_slot].structure_rejects++; continue; }
-      if(diag_slot>=0) g_diag[diag_slot].structure_passes++;
-      bool swept=(direction>0 ? sweep<prior_swing : sweep>prior_swing);
-      if(!swept)
-        { if(diag_slot>=0) g_diag[diag_slot].sweep_rejects++; continue; }
-      if(diag_slot>=0) g_diag[diag_slot].sweep_passes++;
-      bool cisd=(direction>0 ? m5[0].close>m5[first].open : m5[0].close<m5[first].open);
-      if(!cisd)
-        { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
-      if(diag_slot>=0) g_diag[diag_slot].cisd_passes++;
-
       // Diagnostic-only counterfactual: scan the entire contiguous opposing run,
       // even when it exceeds ManipulationMaxBars. Trading logic remains capped.
       if(diag_slot>=0 && observed_manip_run>=2)
@@ -649,6 +629,26 @@ bool DetectSignal(const string symbol,SignalData &s)
            }
            }
         }
+
+      int first= nmanip;
+      double sweep=direction>0 ? m5[1].low : m5[1].high;
+      for(int k=1;k<=nmanip;k++)
+        {
+         if(direction>0) sweep=MathMin(sweep,m5[k].low);
+         else sweep=MathMax(sweep,m5[k].high);
+        }
+      double prior_swing=0.0;
+      if(!FindLatestSwing(m5,RATES_M5,direction<0,prior_swing,nmanip+2))
+        { if(diag_slot>=0) g_diag[diag_slot].structure_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].structure_passes++;
+      bool swept=(direction>0 ? sweep<prior_swing : sweep>prior_swing);
+      if(!swept)
+        { if(diag_slot>=0) g_diag[diag_slot].sweep_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].sweep_passes++;
+      bool cisd=(direction>0 ? m5[0].close>m5[first].open : m5[0].close<m5[first].open);
+      if(!cisd)
+        { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].cisd_passes++;
 
       // Preserve each candle separately; terminal log lines can truncate long sequences.
       if(diag_slot>=0)
