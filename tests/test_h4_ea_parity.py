@@ -82,6 +82,25 @@ def test_h4_short_target_selection_matches_ea_d1_extreme_precedence():
     assert target == pytest.approx(92.0)
 
 
+def test_h4_swing_target_respects_ea_two_bar_start_shift_delay():
+    cfg = Config(h4_sweep_lookback_bars=1, h4_target_lookback_bars=30)
+    frame = _h4_frame(long_sweep=True)
+    # This later pivot has its two right-side confirmation bars, so the
+    # ordinary Python swing helper would accept it. EA start_shift=2 does not.
+    frame.loc[25, "high"] = 104.0
+    frame.loc[26, "high"] = 105.0
+    frame.loc[27, "high"] = 120.0
+    frame.loc[28, "high"] = 104.0
+    frame.loc[29, "high"] = 103.0
+    valid, target = _h4_liquidity_context(
+        frame, pdh=115.0, pdl=90.0, direction=1, cfg=cfg
+    )
+    assert valid
+    # The older 110 swing is the latest swing eligible under the EA's
+    # additional two-closed-bar delay; using the 120 pivot would choose 115.
+    assert target == pytest.approx(110.0)
+
+
 def test_h4_target_requires_only_the_directional_swing():
     cfg = Config(h4_sweep_lookback_bars=1, h4_target_lookback_bars=30)
     frame = _h4_frame(long_sweep=True)
