@@ -194,3 +194,53 @@ def test_timezone_naive_bar_index_is_rejected():
             100_000.0,
             Config(),
         )
+
+
+def test_spread_adjusted_portfolio_size_and_realized_r_are_consistent():
+    setup = _setup(
+        "EURUSD", "2026-01-05 09:00",
+        entry=1.1000, sl=1.0990, tp=1.1026, rr=2.6,
+    )
+    setup["spread_price"] = 0.0002
+    setups = {"EURUSD": pd.DataFrame([setup])}
+    bars = {
+        "EURUSD": _bars(
+            ["2026-01-05 09:05", "2026-01-05 09:10"],
+            [1.1002, 1.1010], [1.1005, 1.1027], [1.0999, 1.1005],
+            [1.1001, 1.1025], spread=[20.0, 20.0],
+        )
+    }
+
+    result = simulate_portfolio(setups, bars, 100_000.0, Config())
+    trade = result.iloc[0]
+
+    # $0.0010 structural risk + $0.0002 spread = $120 per lot.
+    # $1,500 risk budget therefore sizes 12.50 lots rather than 15.00.
+    assert trade["lots"] == pytest.approx(12.50)
+    assert trade["dollar_risk"] == pytest.approx(1_500.0)
+    assert bool(trade["filled"])
+    assert trade["outcome"] == "WIN"
+    # Net R = (2.6 * 0.0010 - 0.0002) / (0.0010 + 0.0002) = 2.0.
+    assert trade["R"] == pytest.approx(2.0)
+    assert trade["equity_after_trade"] == pytest.approx(103_000.0)
+
+
+def test_minimum_volume_is_rejected_when_spread_pushes_risk_over_single_trade_cap():
+    setup = _setup(
+        "EURUSD", "2026-01-05 09:00",
+        entry=1.1000, sl=1.0990, tp=1.1020, rr=2.0,
+    )
+    setup["spread_price"] = 0.0020
+    setups = {"EURUSD": pd.DataFrame([setup])}
+    bars = {
+        "EURUSD": _bars(
+            ["2026-01-05 09:05"],
+            [1.1005], [1.1008], [1.1002], [1.1005], spread=[200.0],
+        )
+    }
+
+    result = simulate_portfolio(setups, bars, 100.0, Config())
+    trade = result.iloc[0]
+    assert trade["outcome"] == "SKIP_MIN_LOT_RISK"
+    assert trade["dollar_risk"] == pytest.approx(3.0)
+    assert trade["lots"] == 0.0
