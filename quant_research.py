@@ -513,8 +513,17 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
         return setups.copy()
     out = []
     point = _point(symbol, cfg)
+    current_equity = float(equity)
+    busy_until = None
     for _, s in setups.sort_values("time").iterrows():
-        lots, dollar_risk, allowed = size_position(symbol, float(s.entry), float(s.sl), equity, cfg)
+        if busy_until is not None and s.time < busy_until:
+            out.append({**s.to_dict(), "filled": False, "outcome": "SKIP_EXISTING_EXPOSURE",
+                        "fill_time": pd.NaT, "exit_time": pd.NaT, "lots": 0.0,
+                        "dollar_risk": 0.0, "R": np.nan, "FillDelayBars": np.nan})
+            continue
+        lots, dollar_risk, allowed = size_position(
+            symbol, float(s.entry), float(s.sl), current_equity, cfg
+        )
         if not allowed:
             out.append({**s.to_dict(), "filled": False, "outcome": "SKIP_MIN_LOT_RISK",
                         "lots": 0.0, "dollar_risk": dollar_risk, "R": np.nan})
@@ -524,6 +533,7 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
         expiry = _session_expiry(s.time)
         pending_future = all_future.loc[all_future.index <= expiry]
         if pending_future.empty:
+            busy_until = expiry
             out.append({**s.to_dict(), "filled": False, "outcome": "EXPIRED_NO_DATA",
                         "fill_time": pd.NaT, "exit_time": pd.NaT, "lots": lots,
                         "dollar_risk": dollar_risk, "R": np.nan, "FillDelayBars": np.nan})
@@ -574,12 +584,18 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
             break
 
         if filled_at is None:
+            busy_until = exit_at if outcome == "CANCEL_TP_BEFORE_FILL" else expiry
             out.append({**s.to_dict(), "filled": False, "outcome": outcome,
                         "fill_time": pd.NaT, "exit_time": exit_at, "lots": lots,
                         "dollar_risk": dollar_risk, "R": np.nan, "FillDelayBars": np.nan})
             continue
 
         R = float(s.rr) if outcome == "WIN" else (-1.0 if outcome == "LOSS" else np.nan)
+        busy_until = exit_at if exit_at is not None else (bars.index[-1] if len(bars) else s.time)
+        if np.isfinite(R):
+            current_equity = max(
+                0.0, current_equity * (1.0 + cfg.risk_percent / 100.0 * R)
+            )
         spread = bars.loc[filled_at, "spread"] if "spread" in bars.columns else np.nan
         penalty_price = cfg.slippage_points * point
         if pd.notna(spread) and np.isfinite(float(spread)):
