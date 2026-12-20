@@ -935,6 +935,7 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
                  trade_export: Optional[Path] = None) -> dict[str, Any]:
     outdir.mkdir(parents=True, exist_ok=True)
     all_trades, returns_by_symbol, setup_counts = [], {}, {}
+    per_symbol_performance: dict[str, dict[str, Any]] = {}
     if trade_export:
         imported = load_trade_export(trade_export, cfg.broker_gmt_offset)
         imported.to_csv(outdir / "imported_mt5_trades.csv", index=False)
@@ -962,6 +963,24 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
         if not simulated.empty:
             simulated.to_csv(outdir / f"{symbol}_setups_and_fills.csv", index=False)
             all_trades.append(simulated)
+            symbol_completed = simulated.loc[simulated["R"].notna()].copy()
+            if "exit_time" in symbol_completed:
+                symbol_completed = symbol_completed.sort_values("exit_time")
+            symbol_r = symbol_completed["R"].to_numpy(dtype=float)
+            if len(symbol_r):
+                symbol_equity = cfg.starting_equity * np.cumprod(
+                    1.0 + cfg.risk_percent / 100.0 * symbol_r
+                )
+                symbol_peak = np.maximum.accumulate(
+                    np.r_[cfg.starting_equity, symbol_equity]
+                )[1:]
+                per_symbol_performance[symbol] = {
+                    "completed_trades": int(len(symbol_r)),
+                    "ending_balance_independent_account": float(symbol_equity[-1]),
+                    "max_drawdown_pct_independent_account": float(
+                        np.max((symbol_peak - symbol_equity) / symbol_peak) * 100
+                    ),
+                }
             valid_rows = simulated.loc[
                 simulated["R"].notna() & simulated["exit_time"].notna(),
                 ["exit_time", "R"],
@@ -987,12 +1006,15 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
     summary["total_setups"] = int(len(combined))
     summary["filled_trades"] = int(combined["filled"].sum()) if "filled" in combined else 0
     summary["fill_rate_pct"] = (100 * summary["filled_trades"] / summary["total_setups"]) if summary["total_setups"] else np.nan
-    summary["ending_balance_fixed_risk"] = float(cfg.starting_equity * np.prod(1 + cfg.risk_percent / 100 * r)) if len(r) else cfg.starting_equity
-    summary["max_drawdown_pct"] = np.nan
-    if len(r):
-        eq = cfg.starting_equity * np.cumprod(1 + cfg.risk_percent / 100 * r)
-        peak = np.maximum.accumulate(np.r_[cfg.starting_equity, eq])[1:]
-        summary["max_drawdown_pct"] = float(np.max((peak - eq) / peak) * 100)
+    # A pooled portfolio equity curve is not valid until simultaneous cross-symbol
+    # positions, correlated risk, and daily/weekly circuit breakers are simulated.
+    summary["ending_balance_fixed_risk"] = None
+    summary["max_drawdown_pct"] = None
+    summary["portfolio_equity_curve_status"] = (
+        "NOT_COMPUTED: cross-symbol overlap, correlated exposure, and circuit breakers "
+        "are not yet modeled by a single portfolio event engine."
+    )
+    summary["per_symbol_performance"] = per_symbol_performance
     summary["per_symbol_setups"] = setup_counts
     audit = {
         "summary": summary,
