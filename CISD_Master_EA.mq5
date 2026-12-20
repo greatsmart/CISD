@@ -583,26 +583,29 @@ bool DetectSignal(const string symbol,SignalData &s)
             if(direction>0) full_sweep=MathMin(full_sweep,m5[k].low);
             else full_sweep=MathMax(full_sweep,m5[k].high);
            }
+         bool full_run_valid=true;
          double full_prior_swing=0.0;
          if(!FindLatestSwing(m5,RATES_M5,direction<0,full_prior_swing,observed_manip_run+2))
            {
             g_diag[diag_slot].full_run_structure_rejects++;
-            continue;
+            full_run_valid=false;
            }
          bool full_swept=(direction>0 ? full_sweep<full_prior_swing : full_sweep>full_prior_swing);
-         if(!full_swept)
+         if(full_run_valid && !full_swept)
            {
             g_diag[diag_slot].full_run_sweep_rejects++;
-            continue;
+            full_run_valid=false;
            }
          bool full_cisd=(direction>0
                          ? m5[0].close>m5[observed_manip_run].open
                          : m5[0].close<m5[observed_manip_run].open);
-         if(!full_cisd)
+         if(full_run_valid && !full_cisd)
            {
             g_diag[diag_slot].full_run_cisd_rejects++;
-            continue;
+            full_run_valid=false;
            }
+         if(full_run_valid)
+           {
          double full_entry=m5[observed_manip_run].open;
          if(EntryModeForSymbol(symbol)==MODE_50_MIDPOINT)
             full_entry=(full_entry+full_sweep)/2.0;
@@ -638,6 +641,7 @@ bool DetectSignal(const string symbol,SignalData &s)
             if(full_distance>MaxAdjacentATRMultiplier*atr+full_tolerance)
               { g_diag[diag_slot].full_run_adjacency_rejects++; continue; }
             g_diag[diag_slot].full_run_eligible++;
+           }
            }
         }
 
