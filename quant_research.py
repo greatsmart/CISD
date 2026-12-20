@@ -152,21 +152,26 @@ def _first_existing(columns: Iterable[str], candidates: Iterable[str]) -> Option
     return None
 
 def parse_timestamp(series: pd.Series, broker_gmt_offset: int) -> pd.DatetimeIndex:
-    parsed = pd.to_datetime(series, errors="coerce")
-    if pd.isna(parsed).any():
-        bad = int(pd.isna(parsed).sum())
-        raise ValueError(f"{bad} timestamps could not be parsed")
-
-    # Normalize element-by-element so mixed naive/aware timestamps and mixed
-    # UTC offsets do not trigger pandas' object-dtype .dt failure.
+    # Parse values individually: pandas can reject arrays mixing naive and
+    # timezone-aware values, even when format="mixed" is requested.
     normalized = []
-    for value in parsed:
-        ts = pd.Timestamp(value)
+    bad = 0
+    for value in series:
+        try:
+            ts = pd.Timestamp(value)
+        except (TypeError, ValueError, OverflowError):
+            bad += 1
+            continue
+        if pd.isna(ts):
+            bad += 1
+            continue
         if ts.tzinfo is None:
             ts = ts.tz_localize("UTC") - pd.Timedelta(hours=broker_gmt_offset)
         else:
             ts = ts.tz_convert("UTC")
         normalized.append(ts)
+    if bad:
+        raise ValueError(f"{bad} timestamps could not be parsed")
     return pd.DatetimeIndex(normalized).tz_convert(WAT)
 
 def load_ohlcv(path: Path, broker_gmt_offset: int = 0) -> pd.DataFrame:
@@ -310,14 +315,15 @@ def size_position(symbol: str, entry: float, sl: float, equity: float, cfg: Conf
         return 0.0, 0.0, False
     raw = desired / risk_one_lot
     step = cfg.lot_step
-    lots = math.floor((raw + 1e-12) / step) * step
+    lots = math.floor((raw + 1e-9) / step) * step
     if lots < cfg.min_lot:
         min_risk = risk_one_lot * cfg.min_lot
-        if min_risk > equity * cfg.max_single_trade_risk_percent / 100.0:
+        risk_ceiling = equity * cfg.max_single_trade_risk_percent / 100.0
+        if min_risk > risk_ceiling + 1e-8:
             return 0.0, min_risk, False
         lots = cfg.min_lot
     lots = min(lots, cfg.max_lot)
-    lots = math.floor((lots + 1e-12) / step) * step
+    lots = math.floor((lots + 1e-9) / step) * step
     actual = risk_one_lot * lots
     allowed = actual <= equity * cfg.max_single_trade_risk_percent / 100.0 + 1e-8
     return (lots if allowed else 0.0), actual, allowed
