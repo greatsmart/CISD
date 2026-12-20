@@ -548,7 +548,7 @@ bool DetectSignal(const string symbol,SignalData &s)
       // Scan every triplet in the manipulation-to-CISD sequence.
       // Series index 0 is the newest closed candle (CISD confirmation).
       bool fvg_found=false;
-      double fvg_low=0.0,fvg_high=0.0,fvg_size=0.0,fvg_ratio=0.0;
+      double fvg_low=0.0,fvg_high=0.0,fvg_ratio=0.0;
       double best_fvg_distance=DBL_MAX;
       for(int start=0;start<=nmanip-2;start++)
         {
@@ -583,7 +583,7 @@ bool DetectSignal(const string symbol,SignalData &s)
            {
             fvg_found=true; best_fvg_distance=distance;
             fvg_low=candidate_low; fvg_high=candidate_high;
-            fvg_size=candidate_size; fvg_ratio=candidate_ratio;
+            fvg_ratio=candidate_ratio;
            }
         }
       if(!fvg_found)
