@@ -30,6 +30,8 @@ input double             WeeklyMaxLossPercent=10.0;
 input double             MinRR=2.0;
 input double             MinFVG_ATR_Ratio=0.0;
 input double             MaxAdjacentATRMultiplier=0.5; // max FVG-to-entry distance in ATR(14)
+input int                H4SweepLookbackBars=1; // closed H4 bars checked for D1 liquidity sweep
+input int                H4TargetLookbackBars=30; // closed H4 bars searched for directional swing target
 input double             MaxATR_Multiplier=3.0;
 input double             MinProbabilityThreshold=0.58;
 input int                BrokerGMTOffset=0;
@@ -51,7 +53,6 @@ input int                TimerSeconds=1;
 input bool               EnableDashboard=true;
 input bool               EnableChartObjects=true;
 
-#define RATES_H4 30
 #define RATES_H1 120
 #define RATES_M5 32
 #define OBJ_PREFIX "CISD_"
@@ -401,20 +402,28 @@ double ATRValue(const string symbol,ENUM_TIMEFRAMES tf,int period=14)
 bool GetH4Target(const string symbol,int direction,double &target)
   {
    MqlRates h4[],d1[];
-   if(!CopySeries(symbol,PERIOD_H4,RATES_H4,h4)) return false;
+   if(H4SweepLookbackBars<1 || H4TargetLookbackBars<1) return false;
+   if(!CopySeries(symbol,PERIOD_H4,H4TargetLookbackBars,h4)) return false;
    if(!CopySeries(symbol,PERIOD_D1,2,d1)) return false;
-   double swing=0.0;
+   bool d1_sweep=false;
+   int sweep_count=MathMin(H4SweepLookbackBars,ArraySize(h4));
    if(direction>0)
      {
-      if(h4[0].low>=d1[0].low) return false;
-      if(!FindLatestSwing(h4,RATES_H4,true,swing)) return false;
+      for(int i=0;i<sweep_count;i++)
+         if(h4[i].low<d1[0].low) { d1_sweep=true; break; }
+      if(!d1_sweep) return false;
+      double swing=0.0;
+      if(!FindLatestSwing(h4,H4TargetLookbackBars,true,swing)) return false;
       target=(d1[0].high>h4[0].close && d1[0].high<swing) ? d1[0].high : swing;
       if(target<=h4[0].close) target=MathMax(d1[0].high,swing);
      }
    else
      {
-      if(h4[0].high<=d1[0].high) return false;
-      if(!FindLatestSwing(h4,RATES_H4,false,swing)) return false;
+      for(int i=0;i<sweep_count;i++)
+         if(h4[i].high>d1[0].high) { d1_sweep=true; break; }
+      if(!d1_sweep) return false;
+      double swing=0.0;
+      if(!FindLatestSwing(h4,H4TargetLookbackBars,false,swing)) return false;
       target=(d1[0].low<h4[0].close && d1[0].low>swing) ? d1[0].low : swing;
       if(target>=h4[0].close) target=MathMin(d1[0].low,swing);
      }
