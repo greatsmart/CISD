@@ -113,6 +113,11 @@ def simulate_portfolio(
     last_close: dict[str, float] = {}
     active: dict[str, _OrderState] = {}
     results: list[dict[str, Any]] = []
+    equity_curve: list[dict[str, Any]] = [{
+        "time": None, "balance": balance, "equity": balance,
+        "floating_pnl": 0.0, "reserved_risk_money": 0.0,
+        "exposure_count": 0, "daily_breaker": False, "weekly_breaker": False,
+    }]
     setup_events: dict[pd.Timestamp, list[tuple[str, int, dict[str, Any]]]] = {}
     for symbol in symbols:
         frame = setups_map[symbol]
@@ -238,6 +243,15 @@ def simulate_portfolio(
         # 3. Mark combined balance plus open-position floating P/L before new signals.
         equity = mark_to_market()
         ledger.mark_equity(timestamp.to_pydatetime(), equity)
+        snapshot = ledger.snapshot()
+        equity_curve.append({
+            "time": timestamp, "balance": balance, "equity": equity,
+            "floating_pnl": equity - balance,
+            "reserved_risk_money": snapshot["reserved_risk_money"],
+            "exposure_count": snapshot["exposure_count"],
+            "daily_breaker": snapshot["daily_breaker"],
+            "weekly_breaker": snapshot["weekly_breaker"],
+        })
 
         # 4. Consider new signals in deterministic alphabetical order.
         for symbol, sequence, setup in sorted(
@@ -323,4 +337,5 @@ def simulate_portfolio(
     output.attrs["portfolio_snapshot"] = ledger.snapshot()
     output.attrs["ending_balance"] = balance
     output.attrs["marked_equity_at_data_end"] = mark_to_market()
+    output.attrs["equity_curve"] = pd.DataFrame(equity_curve)
     return output
