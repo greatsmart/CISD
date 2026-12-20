@@ -45,8 +45,6 @@ input int                ManipulationMaxBars=3;
 input int                EurUsdSLBufferPoints=40;
 input int                XauUsdSLBufferPoints=200;
 input int                BtcUsdSLBufferPoints=20000;
-input double             MaxSpreadPoints=0.0; // 0 = use broker's current spread only
-input double             MaxSpreadToATR=0.15;
 input ulong              MagicNumber=20261220;
 input int                DeviationPoints=20;
 input int                TimerSeconds=1;
@@ -259,12 +257,12 @@ void RefreshCircuitBreakers()
    PersistRiskState();
   }
 
-double MoneyRiskPerLot(const string symbol,double entry,double sl)
+double MoneyRiskPerLot(const string symbol,double entry,double sl,double spread_price=0.0)
   {
    double tick_size=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
    double tick_value=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE_LOSS);
-   if(tick_size<=0.0 || tick_value<=0.0) return 0.0;
-   return MathAbs(entry-sl)/tick_size*tick_value;
+   if(tick_size<=0.0 || tick_value<=0.0 || spread_price<0.0) return 0.0;
+   return (MathAbs(entry-sl)+spread_price)/tick_size*tick_value;
   }
 
 double OrderRiskMoney(const string symbol,double volume,double entry,double sl)
@@ -308,11 +306,11 @@ double CurrentCorrelatedRiskMoney()
    return total;
   }
 
-double CalculateLots(const string symbol,double entry,double sl,double &risk_money)
+double CalculateLots(const string symbol,double entry,double sl,double spread_price,double &risk_money)
   {
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    double risk_budget=equity*RiskPercent/100.0;
-   double per_lot=MoneyRiskPerLot(symbol,entry,sl);
+   double per_lot=MoneyRiskPerLot(symbol,entry,sl,spread_price);
    double vmin=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN);
    double step=SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
    if(equity<=0.0 || per_lot<=0.0 || step<=0.0)
@@ -460,18 +458,6 @@ double EstimateProbability(double fvg_atr,double wick_body,double target_atr,dou
    return MathMax(0.0,MathMin(0.95,score));
   }
 
-bool SpreadAllowed(const string symbol,double atr)
-  {
-   MqlTick tick;
-   if(!SymbolInfoTick(symbol,tick)) return false;
-   double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
-   if(point<=0.0) return false;
-   double spread=(tick.ask-tick.bid)/point;
-   if(MaxSpreadPoints>0.0 && spread>MaxSpreadPoints) return false;
-   if(atr>0.0 && (tick.ask-tick.bid)>atr*MaxSpreadToATR) return false;
-   return true;
-  }
-
 bool DetectSignal(const string symbol,SignalData &s)
   {
    s.valid=false;
@@ -490,8 +476,6 @@ bool DetectSignal(const string symbol,SignalData &s)
       g_diag[diag_slot].spread_ratio_sum+=spread_ratio;
       g_diag[diag_slot].spread_ratio_max=MathMax(g_diag[diag_slot].spread_ratio_max,spread_ratio);
      }
-   if(!SpreadAllowed(symbol,atr))
-     { if(diag_slot>=0) g_diag[diag_slot].spread_rejects++; return false; }
    double avg_range=AverageClosedRange(m5,20);
    if(avg_range<=0.0 || atr/avg_range>MaxATR_Multiplier)
      { if(diag_slot>=0) g_diag[diag_slot].range_rejects++; return false; }
@@ -644,12 +628,16 @@ bool DetectSignal(const string symbol,SignalData &s)
       double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
       double buffer=SLBufferPoints(symbol)*point;
       double sl=(direction>0 ? sweep-buffer : sweep+buffer);
-      double rr=MathAbs(target-entry)/MathAbs(entry-sl);
-      if(rr<MinRR)
-        { if(diag_slot>=0) g_diag[diag_slot].rr_rejects++; continue; }
       MqlTick tick;
-      if(!SymbolInfoTick(symbol,tick))
+      if(!SymbolInfoTick(symbol,tick) || tick.ask<=tick.bid)
         { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; continue; }
+      double spread_price=tick.ask-tick.bid;
+      double structural_risk=MathAbs(entry-sl);
+      double net_reward=MathAbs(target-entry)-spread_price;
+      double net_risk=structural_risk+spread_price;
+      double rr=(net_risk>0.0 ? net_reward/net_risk : 0.0);
+      if(net_reward<=0.0 || rr<MinRR)
+        { if(diag_slot>=0) g_diag[diag_slot].rr_rejects++; continue; }
       if((direction>0 && entry>=tick.ask) || (direction<0 && entry<=tick.bid))
         { if(diag_slot>=0) g_diag[diag_slot].entry_rejects++; continue; }
 
@@ -739,21 +727,22 @@ void CancelExpiredOrInvalidOrders()
 
 bool PlaceLimitOrder(const string symbol,const SignalData &s)
   {
+   int diag_slot=SymbolSlot(symbol);
+   MqlTick tick;
+   if(!SymbolInfoTick(symbol,tick) || tick.ask<=tick.bid)
+     { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; return false; }
+   double spread_price=tick.ask-tick.bid;
    double risk_money=0.0;
-   double lots=CalculateLots(symbol,s.entry,s.sl,risk_money);
+   double lots=CalculateLots(symbol,s.entry,s.sl,spread_price,risk_money);
    g_last_lots=lots;
    g_last_risk_money=risk_money;
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    g_last_risk_pct=(equity>0.0 ? 100.0*risk_money/equity : 0.0);
-   int diag_slot=SymbolSlot(symbol);
    if(lots<=0.0)
      { if(diag_slot>=0) g_diag[diag_slot].risk_volume_rejects++; g_status="SKIP: risk/volume/portfolio cap"; return false; }
 
    int stops=(int)SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL);
    double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
-   MqlTick tick;
-   if(!SymbolInfoTick(symbol,tick))
-     { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; return false; }
    if(MathAbs(s.entry-s.sl)<stops*point || MathAbs(s.tp-s.entry)<stops*point)
      { if(diag_slot>=0) g_diag[diag_slot].broker_stop_rejects++; g_status="SKIP: broker stops level"; return false; }
 
@@ -898,8 +887,8 @@ void PrintScanDiagnostics(const string symbol,int slot)
    PrintFormat("CISD_FVG_DIAG symbol=%s insufficient_sequence=%I64d triplets=%I64d raw_gaps=%I64d mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
       symbol,d.fvg_insufficient_sequence,d.fvg_triplets_scanned,d.fvg_raw_gap_candidates,
       d.fvg_mitigated_rejects,d.fvg_size_rejects,d.fvg_adjacency_rejects,d.fvg_eligible_candidates);
-   PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread_reject=%I64d spread_ratio_avg=%.4f spread_ratio_max=%.4f spread_limit=%.4f range=%I64d long_try=%I64d short_try=%I64d long_manip_reject=%I64d short_manip_reject=%I64d manip_total=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
-      symbol,d.bars_scanned,d.market_data_rejects,d.spread_rejects,spread_avg,d.spread_ratio_max,MaxSpreadToATR,d.range_rejects,
+   PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread_gate_reject=%I64d spread_ratio_avg=%.4f spread_ratio_max=%.4f range=%I64d long_try=%I64d short_try=%I64d long_manip_reject=%I64d short_manip_reject=%I64d manip_total=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
+      symbol,d.bars_scanned,d.market_data_rejects,d.spread_rejects,spread_avg,d.spread_ratio_max,d.range_rejects,
       d.long_attempts,d.short_attempts,d.long_manip_rejects,d.short_manip_rejects,d.manipulation_rejects,d.structure_rejects,d.sweep_rejects,d.cisd_rejects,
       d.fvg_rejects,d.h1_rejects,d.h4_rejects,d.rr_rejects,d.entry_rejects,
       d.probability_rejects,d.valid_signals,d.risk_permission_rejects,
