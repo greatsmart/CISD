@@ -118,6 +118,12 @@ class Config:
     execution_scan_bars: int = 24
     manipulation_min_bars: int = 1
     manipulation_max_bars: int = 3
+
+    def __post_init__(self) -> None:
+        if self.manipulation_min_bars < 1:
+            raise ValueError("manipulation_min_bars must be at least 1")
+        if self.manipulation_max_bars < self.manipulation_min_bars:
+            raise ValueError("manipulation_max_bars must be >= manipulation_min_bars")
     eurusd_sl_buffer_points: float = 40.0
     xauusd_sl_buffer_points: float = 200.0
     btcusd_sl_buffer_points: float = 20000.0
@@ -561,7 +567,7 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
         if atr_regime > cfg.max_atr_multiplier:
             continue
         for direction in (1, -1):
-            # Find 1..3 consecutive manipulation candles immediately before CISD bar.
+            # Find the configured number of consecutive manipulation candles immediately before CISD.
             nmanip = 0
             for n in range(1, cfg.manipulation_max_bars + 1):
                 k = i - n
@@ -1225,6 +1231,8 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
         "EA_input_mapping": {
             "MinFVG_ATR_Ratio": "min_fvg_atr_ratio",
             "MaxAdjacentATRMultiplier": "max_adjacent_atr_multiplier",
+            "ManipulationMinBars": "manipulation_min_bars",
+            "ManipulationMaxBars": "manipulation_max_bars",
             "H4SweepLookbackBars": "h4_sweep_lookback_bars",
             "H4TargetLookbackBars": "h4_target_lookback_bars",
             "MaxATR_Multiplier": "max_atr_multiplier",
@@ -1249,6 +1257,8 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
     save_json(outdir / "calibrated_ea_inputs.json", {
         "MinFVG_ATR_Ratio": ml_result.get("MinFVG_ATR_Ratio", cfg.min_fvg_atr_ratio),
         "MaxAdjacentATRMultiplier": cfg.max_adjacent_atr_multiplier,
+        "ManipulationMinBars": cfg.manipulation_min_bars,
+        "ManipulationMaxBars": cfg.manipulation_max_bars,
         "H4SweepLookbackBars": cfg.h4_sweep_lookback_bars,
         "H4TargetLookbackBars": cfg.h4_target_lookback_bars,
         "MaxATR_Multiplier": ml_result.get("MaxATR_Multiplier", cfg.max_atr_multiplier),
@@ -1287,6 +1297,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--min-rr", type=float, default=2.0)
     p.add_argument("--min-fvg-atr-ratio", type=float, default=0.0)
     p.add_argument("--max-adjacent-atr-multiplier", type=float, default=0.5)
+    p.add_argument("--manipulation-min-bars", type=int, default=1)
+    p.add_argument("--manipulation-max-bars", type=int, default=3)
     p.add_argument("--h4-sweep-lookback-bars", type=int, default=1)
     p.add_argument("--h4-target-lookback-bars", type=int, default=30)
     p.add_argument("--max-atr-multiplier", type=float, default=3.0)
@@ -1311,6 +1323,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         min_rr=args.min_rr,
         min_fvg_atr_ratio=args.min_fvg_atr_ratio,
         max_adjacent_atr_multiplier=args.max_adjacent_atr_multiplier,
+        manipulation_min_bars=args.manipulation_min_bars,
+        manipulation_max_bars=args.manipulation_max_bars,
         h4_sweep_lookback_bars=args.h4_sweep_lookback_bars,
         h4_target_lookback_bars=args.h4_target_lookback_bars,
         max_atr_multiplier=args.max_atr_multiplier,
