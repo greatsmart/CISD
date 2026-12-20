@@ -565,11 +565,12 @@ bool DetectSignal(const string symbol,SignalData &s)
          double gap_delta=(direction>0
                            ? m5[newest].low-m5[oldest].high
                            : m5[oldest].low-m5[newest].high);
-         if(diag_slot>=0 && g_diag[diag_slot].fvg_triplet_debug_samples<8)
+         if(diag_slot>=0)
            {
             g_diag[diag_slot].fvg_triplet_debug_samples++;
-            PrintFormat("CISD_FVG_TRIPLET symbol=%s dir=%s nmanip=%d oldest_time=%s middle_time=%s newest_time=%s oldest_high=%.8f oldest_low=%.8f middle_high=%.8f middle_low=%.8f newest_high=%.8f newest_low=%.8f gap_delta=%.8f raw_gap=%s",
-                        symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,
+            PrintFormat("CISD_FVG_TRIPLET symbol=%s dir=%s nmanip=%d triplet_start=%d cisd_time=%s oldest_time=%s middle_time=%s newest_time=%s oldest_high=%.8f oldest_low=%.8f middle_high=%.8f middle_low=%.8f newest_high=%.8f newest_low=%.8f gap_delta=%.8f raw_gap=%s",
+                        symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,start,
+                        TimeToString(m5[0].time,TIME_DATE|TIME_MINUTES),
                         TimeToString(m5[oldest].time,TIME_DATE|TIME_MINUTES),
                         TimeToString(m5[oldest-1].time,TIME_DATE|TIME_MINUTES),
                         TimeToString(m5[newest].time,TIME_DATE|TIME_MINUTES),
