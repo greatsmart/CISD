@@ -308,7 +308,7 @@ def test_displacement_fvg_rejects_distance_greater_than_half_atr():
         (1.00, 1.02, 0.98, 1.00), (1.00, 1.08, 0.99, 1.07),
         (1.07, 1.12, 1.05, 1.10),
     ])
-    assert _find_cisd_displacement_fvg(sequence, 1, 1.08, 0.10, 0.5) is None
+    assert _find_cisd_displacement_fvg(sequence, 1, 1.11, 0.10, 0.5) is None
 
 
 def test_displacement_fvg_rejects_gap_mitigated_before_cisd_close():
