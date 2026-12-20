@@ -193,3 +193,22 @@ def test_simulator_compounds_equity_between_sequential_trades():
     assert result.iloc[0]["outcome"] == "WIN"
     assert result.iloc[1]["outcome"] == "WIN"
     assert abs(result.iloc[1]["dollar_risk"] - 1_545.0) < 0.01
+
+
+def test_walk_forward_purge_uses_realized_exit_times():
+    from quant_research import _purged_splits
+
+    tz = "Africa/Lagos"
+    signal_times = pd.date_range("2026-01-05 08:00", periods=80, freq="5min", tz=tz)
+    exit_times = signal_times + pd.Timedelta(minutes=5)
+    exit_times = exit_times.to_series(index=range(80))
+    exit_times.iloc[:10] = signal_times[:10] + pd.Timedelta(hours=4)
+    data = pd.DataFrame({"time": signal_times, "exit_time": exit_times.values})
+
+    folds = list(_purged_splits(data, n_splits=3, embargo=0, bar_minutes=5))
+    assert folds
+    train, validation = folds[0]
+    validation_start = signal_times[validation[0]].tz_convert("UTC")
+    trained_exits = pd.to_datetime(data.iloc[train]["exit_time"], utc=True)
+    assert (trained_exits < validation_start).all()
+    assert not set(range(10)).intersection(set(train))
