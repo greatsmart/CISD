@@ -612,8 +612,22 @@ bool DetectSignal(const string symbol,SignalData &s)
            {
             if(bullish_gap_delta>0.0) g_diag[diag_slot].fvg_bullish_gap_candidates++;
             if(bearish_gap_delta>0.0) g_diag[diag_slot].fvg_bearish_gap_candidates++;
-            if(!candidate_gap && (direction>0 ? bearish_gap_delta>0.0 : bullish_gap_delta>0.0))
-               g_diag[diag_slot].fvg_opposite_direction_candidates++;
+            bool opposite_gap=(!candidate_gap &&
+                               (direction>0 ? bearish_gap_delta>0.0 : bullish_gap_delta>0.0));
+            if(opposite_gap) g_diag[diag_slot].fvg_opposite_direction_candidates++;
+            // Track the smallest active-direction geometry deficit among triplets
+            // that do not form a gap. A true active gap has no geometry deficit.
+            if(gap_delta<=0.0)
+              {
+               double active_shortfall=-gap_delta;
+               if(!g_diag[diag_slot].fvg_has_active_shortfall ||
+                  active_shortfall<g_diag[diag_slot].fvg_closest_gap_shortfall)
+                 {
+                  g_diag[diag_slot].fvg_has_active_shortfall=true;
+                  g_diag[diag_slot].fvg_closest_gap_shortfall=active_shortfall;
+                  g_diag[diag_slot].fvg_closest_gap_shortfall_atr=active_shortfall/atr;
+                 }
+              }
             g_diag[diag_slot].fvg_triplet_debug_samples++;
             PrintFormat("CISD_FVG_TRIPLET symbol=%s dir=%s nmanip=%d start=%d oldest=%s newest=%s bull_delta=%.8f bear_delta=%.8f active_delta=%.8f active_gap=%s",
                         symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,start,
@@ -621,6 +635,21 @@ bool DetectSignal(const string symbol,SignalData &s)
                         TimeToString(m5[newest].time,TIME_DATE|TIME_MINUTES),
                         bullish_gap_delta,bearish_gap_delta,gap_delta,
                         (candidate_gap ? "true" : "false"));
+            // Preserve exact candle geometry for opposite-direction examples.
+            if(opposite_gap && g_diag[diag_slot].fvg_opposite_debug_samples<12)
+              {
+               g_diag[diag_slot].fvg_opposite_debug_samples++;
+               int middle=start+1;
+               PrintFormat("CISD_FVG_OPPOSITE_AUDIT symbol=%s active_dir=%s nmanip=%d oldest_time=%s oldest_o=%.8f oldest_h=%.8f oldest_l=%.8f oldest_c=%.8f middle_time=%s middle_o=%.8f middle_h=%.8f middle_l=%.8f middle_c=%.8f newest_time=%s newest_o=%.8f newest_h=%.8f newest_l=%.8f newest_c=%.8f bull_delta=%.8f bear_delta=%.8f",
+                           symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,
+                           TimeToString(m5[oldest].time,TIME_DATE|TIME_MINUTES),
+                           m5[oldest].open,m5[oldest].high,m5[oldest].low,m5[oldest].close,
+                           TimeToString(m5[middle].time,TIME_DATE|TIME_MINUTES),
+                           m5[middle].open,m5[middle].high,m5[middle].low,m5[middle].close,
+                           TimeToString(m5[newest].time,TIME_DATE|TIME_MINUTES),
+                           m5[newest].open,m5[newest].high,m5[newest].low,m5[newest].close,
+                           bullish_gap_delta,bearish_gap_delta);
+              }
            }
          if(!candidate_gap) continue;
          g_diag[diag_slot].fvg_raw_gap_candidates++;
@@ -950,9 +979,10 @@ void PrintScanDiagnostics(const string symbol,int slot)
    PrintFormat("CISD_SCAN_STAGES symbol=%s manip_pass=%I64d structure_pass=%I64d sweep_pass=%I64d cisd_pass=%I64d fvg_pattern_reject=%I64d fvg_pattern_pass=%I64d fvg_size_reject=%I64d fvg_size_pass=%I64d h1_reject=%I64d h1_pass=%I64d h4_reject=%I64d h4_pass=%I64d",
       symbol,d.manipulation_passes,d.structure_passes,d.sweep_passes,d.cisd_passes,d.fvg_pattern_rejects,d.fvg_pattern_passes,
       d.fvg_size_rejects,d.fvg_size_passes,d.h1_rejects,d.h1_passes,d.h4_rejects,d.h4_passes);
-   PrintFormat("CISD_FVG_DIAG symbol=%s insufficient_sequence=%I64d triplets=%I64d active_raw_gaps=%I64d bullish_gaps=%I64d bearish_gaps=%I64d opposite_direction_gaps=%I64d closest_active_shortfall=%.8f closest_active_shortfall_atr=%.4f mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
+   PrintFormat("CISD_FVG_DIAG symbol=%s insufficient_sequence=%I64d triplets=%I64d active_raw_gaps=%I64d bullish_gaps=%I64d bearish_gaps=%I64d opposite_direction_gaps=%I64d closest_active_shortfall_found=%s closest_active_shortfall=%.8f closest_active_shortfall_atr=%.4f mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
       symbol,d.fvg_insufficient_sequence,d.fvg_triplets_scanned,d.fvg_raw_gap_candidates,
       d.fvg_bullish_gap_candidates,d.fvg_bearish_gap_candidates,d.fvg_opposite_direction_candidates,
+      (d.fvg_has_active_shortfall ? "true" : "false"),
       d.fvg_closest_gap_shortfall,d.fvg_closest_gap_shortfall_atr,
       d.fvg_mitigated_rejects,d.fvg_size_rejects,d.fvg_adjacency_rejects,d.fvg_eligible_candidates);
    PrintFormat("CISD_MANIP_CAP_DIAG symbol=%s configured_max=%d cap_hits=%I64d extra_bars=%I64d max_observed_run=%I64d",
