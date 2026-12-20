@@ -302,6 +302,11 @@ def _entry_mode(symbol: str, cfg: Config) -> str:
     return {"EURUSD": cfg.eurusd_entry_mode, "XAUUSD": cfg.xauusd_entry_mode,
             "BTCUSD": cfg.btcusd_entry_mode}.get(symbol, "MODE_CISD_OPEN")
 
+def _is_consecutive_execution_bar(older_timestamp: Any, newer_timestamp: Any, cfg: Config) -> bool:
+    """Return whether two indexed bars are adjacent on the configured execution timeframe."""
+    minutes = TF_MINUTES.get(cfg.execution_timeframe, 5)
+    return pd.Timestamp(newer_timestamp) - pd.Timestamp(older_timestamp) == pd.Timedelta(minutes=minutes)
+
 def _tick_value_size(symbol: str, cfg: Config) -> tuple[float, float]:
     return {
         "EURUSD": (cfg.tick_value_eurusd, cfg.tick_size_eurusd),
@@ -520,6 +525,8 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
             for n in range(1, cfg.manipulation_max_bars + 1):
                 k = i - n
                 if k < 2:
+                    break
+                if not _is_consecutive_execution_bar(x.index[k], x.index[k + 1], cfg):
                     break
                 candle = x.iloc[k]
                 is_manip = candle.close < candle.open if direction > 0 else candle.close > candle.open
