@@ -249,8 +249,8 @@ def simulate_portfolio(
             "floating_pnl": equity - balance,
             "reserved_risk_money": snapshot["reserved_risk_money"],
             "exposure_count": snapshot["exposure_count"],
-            "daily_breaker": snapshot["daily_breaker"],
-            "weekly_breaker": snapshot["weekly_breaker"],
+            "daily_breaker": snapshot["day_halted"],
+            "weekly_breaker": snapshot["week_halted"],
         })
 
         # 4. Consider new signals in deterministic alphabetical order.
