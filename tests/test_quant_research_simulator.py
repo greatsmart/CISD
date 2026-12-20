@@ -224,3 +224,15 @@ def test_risk_of_ruin_uses_practical_capital_loss_threshold():
     assert result["probability_of_50pct_capital_loss"] == 1.0
     assert result["ruin_threshold_equity_multiple"] == 0.5
     assert "finite_horizon_ruin_probability" not in result
+
+
+def test_wat_session_is_continuous_from_0800_to_2100():
+    from quant_research import _bar_session
+
+    tz = "Africa/Lagos"
+    assert _bar_session(pd.Timestamp("2026-01-05 07:55", tz=tz)) is None
+    assert _bar_session(pd.Timestamp("2026-01-05 11:30", tz=tz)) == 1
+    assert _bar_session(pd.Timestamp("2026-01-05 12:59", tz=tz)) == 1
+    assert _bar_session(pd.Timestamp("2026-01-05 13:00", tz=tz)) == 2
+    assert _bar_session(pd.Timestamp("2026-01-05 20:55", tz=tz)) == 3
+    assert _bar_session(pd.Timestamp("2026-01-05 21:00", tz=tz)) is None
