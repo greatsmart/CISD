@@ -638,7 +638,7 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
                     if tp_hit:
                         outcome, exit_at = "WIN", exit_ts
                         break
-                if outcome == "EXPIRED":
+                if outcome in ("EXPIRED", "PENDING_AT_DATA_END"):
                     outcome = "OPEN_AT_DATA_END"
             break
 
