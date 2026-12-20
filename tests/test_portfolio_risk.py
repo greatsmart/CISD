@@ -96,3 +96,25 @@ def test_out_of_order_events_and_naive_timestamps_are_rejected():
         ledger.mark_equity(ts("2026-01-05T07:59:00"), 10_000)
     with pytest.raises(ValueError, match="timezone-aware"):
         ledger.mark_equity(datetime(2026, 1, 5, 8, 0), 10_000)
+
+
+
+def test_single_trade_risk_ceiling_is_enforced():
+    ledger = PortfolioRiskLedger(10_000.0)
+    approved, reason = ledger.reserve(
+        "oversized", "EURUSD", 251, ts("2026-01-05T08:00:00"), 10_000
+    )
+    assert not approved
+    assert reason == "SINGLE_TRADE_RISK_LIMIT"
+
+
+def test_weekly_breaker_blocks_new_reservations_after_daily_reset():
+    ledger = PortfolioRiskLedger(10_000.0)
+    ledger.mark_equity(ts("2026-01-05T08:00:00"), 10_000)
+    ledger.mark_equity(ts("2026-01-07T08:00:00"), 9_000)
+    # New WAT day resets daily breaker but weekly breaker remains latched.
+    approved, reason = ledger.reserve(
+        "blocked-week", "BTCUSD", 100, ts("2026-01-08T08:00:00"), 9_000
+    )
+    assert not approved
+    assert reason == "WEEKLY_CIRCUIT_BREAKER"
