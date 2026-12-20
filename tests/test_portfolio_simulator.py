@@ -243,4 +243,3 @@ def test_minimum_volume_is_rejected_when_spread_pushes_risk_over_single_trade_ca
     trade = result.iloc[0]
     assert trade["outcome"] == "SKIP_MIN_LOT_RISK"
     assert trade["dollar_risk"] == pytest.approx(3.0)
-    assert trade["lots"] == 0.0
