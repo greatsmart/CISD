@@ -255,8 +255,9 @@ def confirmed_swings(df: pd.DataFrame, left: int = 2, right: int = 2) -> tuple[p
     return swing_hi, swing_lo
 
 def _bar_session(ts: pd.Timestamp) -> Optional[int]:
+    """Return a session bucket across the full permitted 08:00-21:00 WAT window."""
     minute = ts.hour * 60 + ts.minute
-    if 8 * 60 <= minute < 11 * 60:
+    if 8 * 60 <= minute < 13 * 60:
         return 1
     if 13 * 60 <= minute < 17 * 60:
         return 2
@@ -418,6 +419,13 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
         bar = x.iloc[i]
         if not np.isfinite(bar.ATR14) or bar.ATR14 <= 0:
             continue
+        # Match the EA's ATR / mean closed-candle range regime calculation.
+        avg_range = float((hist["high"] - hist["low"]).tail(20).mean())
+        if not np.isfinite(avg_range) or avg_range <= 0:
+            continue
+        atr_regime = float(bar.ATR14 / avg_range)
+        if atr_regime > cfg.max_atr_multiplier:
+            continue
         for direction in (1, -1):
             # Find 1..3 consecutive manipulation candles immediately before CISD bar.
             nmanip = 0
@@ -496,7 +504,7 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
                 "SweepWickBodyRatio": wick_body,
                 "TargetDistanceATR": abs(target - float(bar.close)) / float(bar.ATR14),
                 "MinutesToCutoff": minutes_left,
-                "ATR_Regime": float(bar.ATR14 / x["ATR14"].rolling(20, min_periods=10).median().iloc[i]),
+                "ATR_Regime": atr_regime,
                 "SessionCode": _bar_session(ts), "BreakerOverlap": int(breaker),
                 "FillDelayBars": np.nan, "poi_low": poi_lo, "poi_high": poi_hi,
                 "signal_index": i, "entry_mode": entry_mode,
