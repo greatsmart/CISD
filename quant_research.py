@@ -314,6 +314,21 @@ def _tick_value_size(symbol: str, cfg: Config) -> tuple[float, float]:
         "BTCUSD": (cfg.tick_value_btcusd, cfg.tick_size_btcusd),
     }.get(symbol, (1.0, _point(symbol, cfg)))
 
+def _spread_adjusted_reward_risk(entry: float, sl: float, target: float,
+                                 spread_price: float) -> tuple[float, float]:
+    """Return gross and spread-adjusted RR without moving structural SL/TP."""
+    values = (entry, sl, target, spread_price)
+    if not all(np.isfinite(value) for value in values) or spread_price < 0:
+        return 0.0, 0.0
+    risk = abs(entry - sl)
+    reward = abs(target - entry)
+    net_risk = risk + spread_price
+    net_reward = reward - spread_price
+    gross_rr = reward / risk if risk > 0 else 0.0
+    net_rr = net_reward / net_risk if net_risk > 0 and net_reward > 0 else 0.0
+    return gross_rr, net_rr
+
+
 def _risk_per_lot(symbol: str, entry: float, sl: float, cfg: Config,
                   spread_price: float = 0.0) -> float:
     tv, ts = _tick_value_size(symbol, cfg)
@@ -580,13 +595,10 @@ def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFr
                 # Missing spread metadata is unknown, not zero-cost execution.
                 continue
             spread_price = spread_points * _point(symbol, cfg)
-            risk = abs(entry - sl)
-            reward = abs(target - entry)
-            net_risk = risk + spread_price
-            net_reward = reward - spread_price
-            net_rr = net_reward / net_risk if net_risk > 0 else 0.0
-            rr = reward / risk if risk > 0 else 0.0
-            if net_reward <= 0 or net_rr < cfg.min_rr:
+            rr, net_rr = _spread_adjusted_reward_risk(
+                entry, sl, target, spread_price
+            )
+            if net_rr < cfg.min_rr:
                 continue
             # Price must be on the correct side for a limit order; actual stops level is broker-specific.
             if direction > 0 and entry >= float(bar.close):
