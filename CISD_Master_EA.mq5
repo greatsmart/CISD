@@ -79,6 +79,8 @@ struct ScanDiagnostics
    long manipulation_rejects,structure_rejects,sweep_rejects,cisd_rejects,fvg_rejects;
    long manipulation_passes,structure_passes,sweep_passes,cisd_passes;
    long fvg_pattern_passes,fvg_size_passes,fvg_pattern_rejects,fvg_size_rejects,fvg_debug_samples;
+   long fvg_insufficient_sequence,fvg_triplets_scanned,fvg_raw_gap_candidates;
+   long fvg_mitigated_rejects,fvg_adjacency_rejects,fvg_eligible_candidates;
    long h1_passes,h4_passes,h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
    long valid_signals,risk_permission_rejects,existing_exposure_skips;
    long risk_volume_rejects,broker_stop_rejects,order_send_rejects,orders_placed;
@@ -547,6 +549,8 @@ bool DetectSignal(const string symbol,SignalData &s)
 
       // Scan every triplet in the manipulation-to-CISD sequence.
       // Series index 0 is the newest closed candle (CISD confirmation).
+      if(nmanip<2) g_diag[diag_slot].fvg_insufficient_sequence++;
+      else g_diag[diag_slot].fvg_triplets_scanned+=(nmanip-1);
       bool fvg_found=false;
       double fvg_low=0.0,fvg_high=0.0,fvg_ratio=0.0;
       double best_fvg_distance=DBL_MAX;
@@ -558,6 +562,7 @@ bool DetectSignal(const string symbol,SignalData &s)
                              ? m5[newest].low>m5[oldest].high
                              : m5[newest].high<m5[oldest].low);
          if(!candidate_gap) continue;
+         g_diag[diag_slot].fvg_raw_gap_candidates++;
          if(direction>0)
            { candidate_low=m5[oldest].high; candidate_high=m5[newest].low; }
          else
@@ -569,15 +574,19 @@ bool DetectSignal(const string symbol,SignalData &s)
             if(m5[later].low<=candidate_high && m5[later].high>=candidate_low)
               { mitigated=true; break; }
            }
-         if(mitigated) continue;
+         if(mitigated)
+           { g_diag[diag_slot].fvg_mitigated_rejects++; continue; }
          double candidate_size=candidate_high-candidate_low;
          double candidate_ratio=candidate_size/atr;
-         if(candidate_ratio<MinFVG_ATR_Ratio) continue;
+         if(candidate_ratio<MinFVG_ATR_Ratio)
+           { g_diag[diag_slot].fvg_size_rejects++; continue; }
          double distance=0.0;
          if(entry<candidate_low) distance=candidate_low-entry;
          else if(entry>candidate_high) distance=entry-candidate_high;
          double distance_tolerance=1e-12*MathMax(1.0,MathMax(MathAbs(entry),atr));
-         if(distance>MaxAdjacentATRMultiplier*atr+distance_tolerance) continue;
+         if(distance>MaxAdjacentATRMultiplier*atr+distance_tolerance)
+           { g_diag[diag_slot].fvg_adjacency_rejects++; continue; }
+         g_diag[diag_slot].fvg_eligible_candidates++;
          // Newest-first iteration preserves the latest gap when distances tie.
          if(!fvg_found || distance<best_fvg_distance)
            {
@@ -866,6 +875,9 @@ void PrintScanDiagnostics(const string symbol,int slot)
    PrintFormat("CISD_SCAN_STAGES symbol=%s manip_pass=%I64d structure_pass=%I64d sweep_pass=%I64d cisd_pass=%I64d fvg_pattern_reject=%I64d fvg_pattern_pass=%I64d fvg_size_reject=%I64d fvg_size_pass=%I64d h1_reject=%I64d h1_pass=%I64d h4_reject=%I64d h4_pass=%I64d",
       symbol,d.manipulation_passes,d.structure_passes,d.sweep_passes,d.cisd_passes,d.fvg_pattern_rejects,d.fvg_pattern_passes,
       d.fvg_size_rejects,d.fvg_size_passes,d.h1_rejects,d.h1_passes,d.h4_rejects,d.h4_passes);
+   PrintFormat("CISD_FVG_DIAG symbol=%s insufficient_sequence=%I64d triplets=%I64d raw_gaps=%I64d mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
+      symbol,d.fvg_insufficient_sequence,d.fvg_triplets_scanned,d.fvg_raw_gap_candidates,
+      d.fvg_mitigated_rejects,d.fvg_size_rejects,d.fvg_adjacency_rejects,d.fvg_eligible_candidates);
    PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread_reject=%I64d spread_ratio_avg=%.4f spread_ratio_max=%.4f spread_limit=%.4f range=%I64d long_try=%I64d short_try=%I64d long_manip_reject=%I64d short_manip_reject=%I64d manip_total=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
       symbol,d.bars_scanned,d.market_data_rejects,d.spread_rejects,spread_avg,d.spread_ratio_max,MaxSpreadToATR,d.range_rejects,
       d.long_attempts,d.short_attempts,d.long_manip_rejects,d.short_manip_rejects,d.manipulation_rejects,d.structure_rejects,d.sweep_rejects,d.cisd_rejects,
