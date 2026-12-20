@@ -971,7 +971,13 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
     combined = pd.concat(all_trades, ignore_index=True) if all_trades else pd.DataFrame()
     if not combined.empty:
         combined.sort_values("time").to_csv(outdir / "all_setups_and_fills.csv", index=False)
-    r = combined["R"].dropna().to_numpy() if "R" in combined else np.array([])
+    if "R" in combined:
+        completed = combined.loc[combined["R"].notna()].copy()
+        if "exit_time" in completed:
+            completed = completed.sort_values("exit_time")
+        r = completed["R"].to_numpy(dtype=float)
+    else:
+        r = np.array([])
     summary = expectancy(r)
     summary["total_setups"] = int(len(combined))
     summary["filled_trades"] = int(combined["filled"].sum()) if "filled" in combined else 0
