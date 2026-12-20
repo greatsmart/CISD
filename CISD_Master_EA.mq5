@@ -248,7 +248,11 @@ double MoneyRiskPerLot(const string symbol,double entry,double sl)
 
 double OrderRiskMoney(const string symbol,double volume,double entry,double sl)
   {
-   return MoneyRiskPerLot(symbol,entry,sl)*volume;
+   // Unknown stop or broker tick metadata means exposure cannot be bounded.
+   if(sl<=0.0 || volume<=0.0) return 1.0e100;
+   double per_lot=MoneyRiskPerLot(symbol,entry,sl);
+   if(per_lot<=0.0) return 1.0e100;
+   return per_lot*volume;
   }
 
 double CurrentCorrelatedRiskMoney()
@@ -263,7 +267,7 @@ double CurrentCorrelatedRiskMoney()
       double vol=PositionGetDouble(POSITION_VOLUME);
       double open=PositionGetDouble(POSITION_PRICE_OPEN);
       double sl=PositionGetDouble(POSITION_SL);
-      if(sl>0.0) total+=OrderRiskMoney(sym,vol,open,sl);
+      total+=OrderRiskMoney(sym,vol,open,sl);
      }
    for(int j=OrdersTotal()-1;j>=0;j--)
      {
@@ -274,7 +278,7 @@ double CurrentCorrelatedRiskMoney()
       double vol=OrderGetDouble(ORDER_VOLUME_CURRENT);
       double entry=OrderGetDouble(ORDER_PRICE_OPEN);
       double sl=OrderGetDouble(ORDER_SL);
-      if(sl>0.0) total+=OrderRiskMoney(sym,vol,entry,sl);
+      total+=OrderRiskMoney(sym,vol,entry,sl);
      }
    return total;
   }
