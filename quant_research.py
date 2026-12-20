@@ -968,87 +968,118 @@ def discover_data(data_dir: Path, explicit: list[str], broker_offset: int) -> di
 
 def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: Path,
                  trade_export: Optional[Path] = None) -> dict[str, Any]:
+    """Run research detection, then execute all detected setups in one portfolio."""
+    # Local import avoids a module cycle: portfolio_simulator uses Config and
+    # strategy helpers from this module.
+    from portfolio_simulator import simulate_portfolio
+
     outdir.mkdir(parents=True, exist_ok=True)
-    all_trades, returns_by_symbol, setup_counts = [], {}, {}
-    per_symbol_performance: dict[str, dict[str, Any]] = {}
+    setups_by_symbol: dict[str, pd.DataFrame] = {}
+    bars_by_symbol: dict[str, pd.DataFrame] = {}
+    setup_counts: dict[str, int] = {}
+    returns_by_symbol: dict[str, pd.Series] = {}
+
     if trade_export:
         imported = load_trade_export(trade_export, cfg.broker_gmt_offset)
         imported.to_csv(outdir / "imported_mt5_trades.csv", index=False)
-        pnl = imported["profit"].to_numpy(dtype=float)
-        # Trade-export mode audits actual realized P/L. Convert to R only if risk is provided.
         risk_col = _first_existing(imported.columns, ("initial_risk", "risk", "risk_amount"))
         if risk_col:
-            imported["R"] = imported["profit"] / pd.to_numeric(imported[risk_col], errors="coerce").replace(0, np.nan)
+            imported["R"] = imported["profit"] / pd.to_numeric(
+                imported[risk_col], errors="coerce"
+            ).replace(0, np.nan)
         else:
             imported["R"] = np.nan
         imported.to_csv(outdir / "trade_export_audit.csv", index=False)
+
     for symbol, tfs in data.items():
         required = {"M5", "H1", "H4", "D1"}
-        exec_tf = cfg.execution_timeframe
-        if exec_tf == "M15":
+        if cfg.execution_timeframe == "M15":
             required.add("M15")
         missing = required - set(tfs)
         if missing:
             warnings.warn(f"{symbol}: missing {sorted(missing)}; symbol skipped")
             continue
-        execution = tfs[exec_tf]
-        setups = detect_setups(symbol, execution, tfs["H1"], tfs["H4"], tfs["D1"], cfg)
-        simulated = simulate_setups(symbol, setups, execution, cfg.starting_equity, cfg)
+        execution = tfs[cfg.execution_timeframe]
+        setups = detect_setups(
+            symbol, execution, tfs["H1"], tfs["H4"], tfs["D1"], cfg
+        )
+        setups_by_symbol[symbol] = setups
+        bars_by_symbol[symbol] = execution
         setup_counts[symbol] = int(len(setups))
-        if not simulated.empty:
-            simulated.to_csv(outdir / f"{symbol}_setups_and_fills.csv", index=False)
-            all_trades.append(simulated)
-            symbol_completed = simulated.loc[simulated["R"].notna()].copy()
-            if "exit_time" in symbol_completed:
-                symbol_completed = symbol_completed.sort_values("exit_time")
-            symbol_r = symbol_completed["R"].to_numpy(dtype=float)
-            if len(symbol_r):
-                symbol_equity = symbol_completed["equity_after_trade"].to_numpy(dtype=float)
-                symbol_peak = np.maximum.accumulate(
-                    np.r_[cfg.starting_equity, symbol_equity]
-                )[1:]
-                per_symbol_performance[symbol] = {
-                    "completed_trades": int(len(symbol_r)),
-                    "ending_balance_independent_account": float(symbol_equity[-1]),
-                    "max_drawdown_pct_independent_account": float(
-                        np.max((symbol_peak - symbol_equity) / symbol_peak) * 100
-                    ),
-                }
-            valid_rows = simulated.loc[
-                simulated["R"].notna() & simulated["exit_time"].notna(),
-                ["exit_time", "R"],
-            ].copy()
-            if not valid_rows.empty:
-                # Align realized outcomes on WAT calendar dates. Multiple exits
-                # on one date are aggregated in R units; absent dates remain NaN.
-                exit_times = pd.to_datetime(valid_rows["exit_time"], utc=True).dt.tz_convert(WAT)
-                valid_rows["session_date"] = exit_times.dt.normalize()
-                daily_r = valid_rows.groupby("session_date")["R"].sum()
-                returns_by_symbol[symbol] = daily_r
-    combined = pd.concat(all_trades, ignore_index=True) if all_trades else pd.DataFrame()
-    if not combined.empty:
-        combined.sort_values("time").to_csv(outdir / "all_setups_and_fills.csv", index=False)
-    if "R" in combined:
-        completed = combined.loc[combined["R"].notna()].copy()
-        if "exit_time" in completed:
-            completed = completed.sort_values("exit_time")
-        r = completed["R"].to_numpy(dtype=float)
+
+    if setups_by_symbol:
+        combined = simulate_portfolio(
+            setups_by_symbol, bars_by_symbol, cfg.starting_equity, cfg
+        )
+        equity_curve = combined.attrs.get("equity_curve", pd.DataFrame())
+        if not equity_curve.empty:
+            equity_curve.to_csv(outdir / "portfolio_equity_curve.csv", index=False)
+        for symbol in sorted(setups_by_symbol):
+            symbol_trades = combined.loc[combined["symbol"] == symbol].copy()
+            if not symbol_trades.empty:
+                symbol_trades.to_csv(
+                    outdir / f"{symbol}_setups_and_fills.csv", index=False
+                )
+                valid = symbol_trades.loc[
+                    symbol_trades["R"].notna() & symbol_trades["exit_time"].notna(),
+                    ["exit_time", "R"],
+                ].copy()
+                if not valid.empty:
+                    exit_times = pd.to_datetime(valid["exit_time"], utc=True).dt.tz_convert(WAT)
+                    valid["session_date"] = exit_times.dt.normalize()
+                    returns_by_symbol[symbol] = valid.groupby("session_date")["R"].sum()
+        combined.sort_values(["time", "symbol"], kind="stable").to_csv(
+            outdir / "all_setups_and_fills.csv", index=False
+        )
     else:
-        r = np.array([])
+        combined = pd.DataFrame()
+        equity_curve = pd.DataFrame()
+        combined.attrs["ending_balance"] = cfg.starting_equity
+        combined.attrs["marked_equity_at_data_end"] = cfg.starting_equity
+
+    completed = (
+        combined.loc[combined["R"].notna()].copy()
+        if "R" in combined else pd.DataFrame()
+    )
+    if not completed.empty and "exit_time" in completed:
+        completed = completed.sort_values(["exit_time", "symbol"], kind="stable")
+    r = completed["R"].to_numpy(dtype=float) if "R" in completed else np.array([])
+
     summary = expectancy(r)
     summary["total_setups"] = int(len(combined))
     summary["filled_trades"] = int(combined["filled"].sum()) if "filled" in combined else 0
-    summary["fill_rate_pct"] = (100 * summary["filled_trades"] / summary["total_setups"]) if summary["total_setups"] else np.nan
-    # A pooled portfolio equity curve is not valid until simultaneous cross-symbol
-    # positions, correlated risk, and daily/weekly circuit breakers are simulated.
-    summary["ending_balance_fixed_risk"] = None
-    summary["max_drawdown_pct"] = None
-    summary["portfolio_equity_curve_status"] = (
-        "NOT_COMPUTED: cross-symbol overlap, correlated exposure, and circuit breakers "
-        "are not yet modeled by a single portfolio event engine."
+    summary["fill_rate_pct"] = (
+        100 * summary["filled_trades"] / summary["total_setups"]
+        if summary["total_setups"] else np.nan
     )
-    summary["per_symbol_performance"] = per_symbol_performance
+    ending_balance = float(combined.attrs.get("ending_balance", cfg.starting_equity))
+    marked_equity = float(combined.attrs.get("marked_equity_at_data_end", ending_balance))
+    summary["ending_balance_fixed_risk"] = ending_balance
+    summary["marked_equity_at_data_end"] = marked_equity
+    if not equity_curve.empty and "equity" in equity_curve:
+        curve_values = equity_curve["equity"].astype(float).to_numpy()
+        peaks = np.maximum.accumulate(curve_values)
+        drawdowns = np.divide(
+            peaks - curve_values, peaks,
+            out=np.zeros_like(curve_values), where=peaks > 0,
+        )
+        summary["max_drawdown_pct"] = float(np.max(drawdowns) * 100.0)
+        summary["portfolio_equity_curve_status"] = "COMPUTED_SHARED_CHRONOLOGICAL_SIMULATION"
+    else:
+        summary["max_drawdown_pct"] = 0.0
+        summary["portfolio_equity_curve_status"] = (
+            "NO_EVENTS: no valid symbol data or no portfolio timeline events."
+        )
+    summary["portfolio_risk_rejections"] = (
+        int(combined["outcome"].isin(["SKIP_PORTFOLIO_RISK", "SKIP_MIN_LOT_RISK"]).sum())
+        if "outcome" in combined else 0
+    )
+    summary["portfolio_censored_exposures"] = (
+        int(combined["risk_reserved_at_end"].sum())
+        if "risk_reserved_at_end" in combined else 0
+    )
     summary["per_symbol_setups"] = setup_counts
+
     audit = {
         "summary": summary,
         "tests": one_tailed_tests(r),
@@ -1058,8 +1089,13 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
             "risk_1_5pct": risk_of_ruin(0.5, 2.0, 0.015, cfg.monte_carlo_trades, seed=cfg.random_state),
             "risk_2_5pct": risk_of_ruin(0.5, 2.0, 0.025, cfg.monte_carlo_trades, seed=cfg.random_state + 1),
         },
-        "graduation": graduation_decision(combined, cfg) if not combined.empty else {"graduation_pass": False, "reason": "No simulated trades"},
-        "rr_sensitivity_example": rr_sensitivity(1.1000, 1.0980, 1.1040, d_entry=0.0001, d_sl=-0.0001),
+        "graduation": graduation_decision(combined, cfg) if not combined.empty else {
+            "graduation_pass": False, "reason": "No simulated trades"
+        },
+        "rr_sensitivity_example": rr_sensitivity(
+            1.1000, 1.0980, 1.1040, d_entry=0.0001, d_sl=-0.0001
+        ),
+        "portfolio_risk_snapshot": combined.attrs.get("portfolio_snapshot", {}),
         "config": asdict(cfg),
         "EA_input_mapping": {
             "MinFVG_ATR_Ratio": "min_fvg_atr_ratio",
@@ -1073,20 +1109,24 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
             "MinProbabilityThreshold": "min_probability_threshold",
         },
     }
-    # Return correlation is only meaningful with aligned return series, not price-level correlation.
     corr = correlation_matrix(returns_by_symbol) if len(returns_by_symbol) >= 2 else pd.DataFrame()
     if not corr.empty:
         corr.to_csv(outdir / "usd_asset_return_correlation.csv")
-    ml_result, _ = train_meta_labeler(combined, cfg) if not combined.empty else ({"status": "not_trained"}, None)
+        audit["return_correlation_matrix"] = corr.to_dict()
+    ml_result, _ = train_meta_labeler(combined, cfg) if not combined.empty else (
+        {"status": "not_trained"}, None
+    )
     audit["meta_labeler"] = ml_result
     save_json(outdir / "research_audit.json", audit)
-    if not corr.empty:
-        audit["return_correlation_matrix"] = corr.to_dict()
     save_json(outdir / "calibrated_ea_inputs.json", {
         "MinFVG_ATR_Ratio": ml_result.get("MinFVG_ATR_Ratio", cfg.min_fvg_atr_ratio),
         "MaxATR_Multiplier": ml_result.get("MaxATR_Multiplier", cfg.max_atr_multiplier),
         "MinProbabilityThreshold": ml_result.get("MinProbabilityThreshold", cfg.min_probability_threshold),
-        "EntryMode": {"EURUSD": cfg.eurusd_entry_mode, "XAUUSD": cfg.xauusd_entry_mode, "BTCUSD": cfg.btcusd_entry_mode},
+        "EntryMode": {
+            "EURUSD": cfg.eurusd_entry_mode,
+            "XAUUSD": cfg.xauusd_entry_mode,
+            "BTCUSD": cfg.btcusd_entry_mode,
+        },
         "RiskPercent": cfg.risk_percent,
         "MaxSingleTradeRiskPercent": cfg.max_single_trade_risk_percent,
         "MaxCorrelatedUSDRiskPercent": cfg.max_correlated_usd_risk_percent,
