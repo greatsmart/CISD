@@ -22,9 +22,9 @@ The Python POI fallback scans recent opposite-colour H1 candles and rejects a ca
 
 | Area | EA | Python research | Consequence |
 |---|---|---|---|
-| Liquidity sweep window | Requires the latest closed H4 candle to sweep the previous closed D1 low (long) or high (short). | Checks the latest `bias_recent_h4_bars` closed H4 candles (default 12) for a sweep of the previous D1 low/high; if absent, it checks for a sweep of the latest confirmed H4 swing low/high. | Python accepts older recent H4 draws and swing-liquidity alternatives that the EA rejects. |
-| Swing availability | Long target needs a confirmed H4 swing high; short target needs a confirmed H4 swing low. | Requires both at least one confirmed H4 swing high and one confirmed H4 swing low before either direction can proceed. | Python can reject a direction when the EA has the required directional swing. |
-| Target selection | Selects the D1 extreme when it lies between the latest H4 close and the directional swing; otherwise uses the swing, with a directional fallback to the farther of the two levels if needed. | Selects whichever of the D1 extreme and directional swing is closest in absolute distance to the latest H4 close, without first filtering candidates to the correct side of that close. | Python can select a target on the wrong side of the latest H4 close; absolute-distance RR can then conceal the directional error. |
+| Liquidity sweep window | Requires the latest closed H4 candle by default to sweep the previous closed D1 low (long) or high (short). | Now defaults to the same one closed H4 bar; `h4_sweep_lookback_bars` is independently configurable. The H4-swing sweep fallback has been removed. | The initial 12-bar / swing-fallback mismatch is corrected at the strict parity baseline. |
+| Swing availability | Long target needs a confirmed H4 swing high; short target needs a confirmed H4 swing low. | Now requires only the directionally relevant swing and applies the EA's additional two-closed-bar delay from `FindLatestSwing(start_shift=2)`. | Directional availability and swing recency are aligned in the H4 target helper. |
+| Target selection | Selects the D1 extreme when it lies between the latest H4 close and the directional swing; otherwise uses the swing, with a directional fallback to the farther of the two levels if needed. | Now applies the same D1-extreme-versus-swing selection and fallback formula; `h4_target_lookback_bars` defaults to 30. | The initial absolute-distance target-selection mismatch is corrected. |
 
 ## H4 parity correction implemented on the feature branch
 
@@ -46,7 +46,7 @@ Synthetic tests are added in `tests/test_h4_ea_parity.py` for defaults, the one-
 - EA `CopySeries` reads closed bars only using MT5 shift 1.
 - Python `_closed_bars_asof` includes only source bars whose close time is no later than the execution bar close.
 - At an aligned timeframe boundary these approaches are intended to select the same last closed H1/H4/D1 candle, but timestamp-boundary fixtures should be added to prove this.
-- Both swing implementations use the configured left/right confirmation widths and require a unique extreme. The H1 extra recency offset described above is an additional EA-only rule.
+- Both use the configured left/right confirmation widths and require a unique extreme. Python now reproduces the EA's H4 `start_shift=2` delay; the H1 `start_shift=3` delay remains an outstanding parity item.
 - Python's H4 `bias_recent_h4_bars` defaults to 12. The source comment in the EA describes an H4 draw within 30 bars, while the actual EA implementation currently checks only the latest closed H4 bar.
 
 ## Recommended correction plan
