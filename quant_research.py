@@ -212,7 +212,7 @@ def load_trade_export(path: Path, broker_gmt_offset: int = 0) -> pd.DataFrame:
     cols = {str(c).lower().strip(): c for c in raw.columns}
     def find(*names: str) -> Optional[str]:
         return next((cols[n] for n in names if n in cols), None)
-    time_col = find("time", "timestamp", "close time", "closetime", "date")
+    time_col = find("close time", "closetime", "time", "timestamp", "date")
     profit_col = find("profit", "net profit", "netprofit", "pnl", "result")
     symbol_col = find("symbol", "instrument")
     if time_col is None or profit_col is None:
