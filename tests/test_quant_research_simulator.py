@@ -200,10 +200,10 @@ def test_walk_forward_purge_uses_realized_exit_times():
 
     tz = "Africa/Lagos"
     signal_times = pd.date_range("2026-01-05 08:00", periods=80, freq="5min", tz=tz)
-    exit_times = signal_times + pd.Timedelta(minutes=5)
-    exit_times = exit_times.to_series(index=range(80))
-    exit_times.iloc[:10] = signal_times[:10] + pd.Timedelta(hours=4)
-    data = pd.DataFrame({"time": signal_times, "exit_time": exit_times.values})
+    exit_times = list(signal_times + pd.Timedelta(minutes=5))
+    for i in range(10):
+        exit_times[i] = signal_times[i] + pd.Timedelta(hours=4)
+    data = pd.DataFrame({"time": list(signal_times), "exit_time": exit_times})
 
     folds = list(_purged_splits(data, n_splits=3, embargo=0, bar_minutes=5))
     assert folds
