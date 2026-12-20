@@ -288,21 +288,25 @@ def test_timestamp_parser_handles_mixed_naive_and_aware_offsets():
 def test_compounding_uses_actual_minimum_lot_risk_not_target_percent():
     tz = "Africa/Lagos"
     first_time = pd.Timestamp("2026-01-05 09:00", tz=tz)
-    second_time = pd.Timestamp("2026-01-05 09:10", tz=tz)
+    second_time = pd.Timestamp("2026-01-05 09:25", tz=tz)
     index = pd.DatetimeIndex([
         pd.Timestamp("2026-01-05 09:05", tz=tz),
         pd.Timestamp("2026-01-05 09:10", tz=tz),
         pd.Timestamp("2026-01-05 09:15", tz=tz),
         pd.Timestamp("2026-01-05 09:20", tz=tz),
+        pd.Timestamp("2026-01-05 09:30", tz=tz),
+        pd.Timestamp("2026-01-05 09:35", tz=tz),
+        pd.Timestamp("2026-01-05 09:40", tz=tz),
+        pd.Timestamp("2026-01-05 09:45", tz=tz),
     ])
     bars = pd.DataFrame(
         {
-            "open": [1.1000, 1.1010, 1.1000, 1.1010],
-            "high": [1.1002, 1.1021, 1.1002, 1.1021],
-            "low": [1.0998, 1.1005, 1.0998, 1.1005],
-            "close": [1.1001, 1.1018, 1.1001, 1.1018],
-            "volume": [100] * 4,
-            "spread": [0.0] * 4,
+            "open": [1.1000, 1.1010, 1.1000, 1.1010, 1.1010, 1.1000, 1.1010, 1.1010],
+            "high": [1.1002, 1.1021, 1.1002, 1.1021, 1.1002, 1.1002, 1.1002, 1.1021],
+            "low": [1.0998, 1.1005, 1.0998, 1.1005, 1.1005, 1.0998, 1.1005, 1.1005],
+            "close": [1.1001, 1.1018, 1.1001, 1.1018, 1.1001, 1.1001, 1.1001, 1.1018],
+            "volume": [100] * 8,
+            "spread": [0.0] * 8,
         },
         index=index,
     )
@@ -315,4 +319,6 @@ def test_compounding_uses_actual_minimum_lot_risk_not_target_percent():
     result = simulate_setups("EURUSD", setups, bars, 40.0, Config())
     assert result.iloc[0]["dollar_risk"] == pytest.approx(1.0)
     assert result.iloc[1]["dollar_risk"] == pytest.approx(1.0)
+    assert bool(result.iloc[0]["filled"]) is True
+    assert bool(result.iloc[1]["filled"]) is True
     assert result.iloc[1]["equity_after_trade"] == pytest.approx(44.0)
