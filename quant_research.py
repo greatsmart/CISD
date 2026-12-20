@@ -1,0 +1,973 @@
+#!/usr/bin/env python3
+"""
+CISD Quant Research Engine
+==========================
+
+Offline research, vectorized OHLCV preparation, chronological MTF setup detection,
+pending-limit simulation, statistical auditing, Monte Carlo, and purged walk-forward
+meta-labeling for the CISD + liquidity sweep + FVG model.
+
+Input:
+  * MT5 OHLCV CSV files, one per symbol/timeframe, with columns:
+      timestamp/time/date, open, high, low, close, [tick_volume/volume], [spread]
+    Files may be named SYMBOL_TIMEFRAME.csv (e.g. EURUSD_M5.csv), or supplied
+    explicitly with --ohlcv SYMBOL:TIMEFRAME=PATH.
+  * Optional MT5 Strategy Tester deal/trade CSV via --trades-csv. Trade exports
+    are audited as realized trades; they are not treated as OHLCV and cannot be
+    used to reconstruct unobserved intrabar order sequencing.
+
+Timezone:
+  All timestamps are normalized to Africa/Lagos (WAT, UTC+1). Naive timestamps
+  are interpreted as broker/server time only when --broker-gmt-offset is supplied;
+  otherwise they are interpreted as UTC. DST is not applied to WAT.
+
+Important research controls:
+  * No look-ahead: all signal logic uses closed bars and past-only structure.
+  * Structural history is capped at 5 calendar days of bars (30 H4, 120 H1).
+  * Intraday order simulation uses subsequent bars only.
+  * OHLC bars cannot reveal exact intrabar ordering when both SL and TP are
+    touched. The conservative policy is SL-first.
+  * A signal is not a broker fill guarantee. Contract sizing depends on symbol
+    tick value, tick size, contract specifications, account currency, and broker.
+  * The model's fixed per-symbol buffer defaults are point-based. Verify MT5
+    SYMBOL_POINT and contract specifications before using calibrated settings.
+
+Dependencies:
+  pip install pandas numpy scipy scikit-learn
+
+Example:
+  python quant_research.py --data-dir ./mt5_csv --output-dir ./research_output
+  python quant_research.py --ohlcv EURUSD:M5=EURUSD_M5.csv \
+      --ohlcv EURUSD:H1=EURUSD_H1.csv --ohlcv EURUSD:H4=EURUSD_H4.csv \
+      --ohlcv EURUSD:D1=EURUSD_D1.csv --output-dir out
+  python quant_research.py --trades-csv tester_deals.csv --output-dir out
+
+CSV data and broker metadata are user-supplied evidence. This script does not
+invent missing spreads, tick values, commission, swap, or contract sizes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import sys
+import warnings
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.metrics import brier_score_loss, precision_score, roc_auc_score
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+WAT = "Africa/Lagos"
+SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
+TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1")
+TF_MINUTES = {"M5": 5, "M15": 15, "H1": 60, "H4": 240, "D1": 1440}
+FEATURES = (
+    "FVG_ATR_Ratio",
+    "SweepWickBodyRatio",
+    "TargetDistanceATR",
+    "MinutesToCutoff",
+    "ATR_Regime",
+    "SessionCode",
+    "BreakerOverlap",
+    "FillDelayBars",
+)
+EA_INPUT_NAMES = (
+    "MinFVG_ATR_Ratio",
+    "MaxATR_Multiplier",
+    "EntryMode",
+    "RiskPercent",
+    "MaxSingleTradeRiskPercent",
+    "MaxCorrelatedUSDRiskPercent",
+    "DailyMaxLossPercent",
+    "BrokerGMTOffset",
+    "MinProbabilityThreshold",
+)
+
+@dataclass(frozen=True)
+class Config:
+    risk_percent: float = 1.5
+    max_single_trade_risk_percent: float = 2.5
+    max_correlated_usd_risk_percent: float = 3.0
+    daily_max_loss_percent: float = 4.0
+    weekly_max_loss_percent: float = 10.0
+    min_rr: float = 2.0
+    min_fvg_atr_ratio: float = 0.0
+    max_atr_multiplier: float = 3.0
+    min_probability_threshold: float = 0.58
+    broker_gmt_offset: int = 0
+    execution_timeframe: str = "M5"
+    swing_left: int = 2
+    swing_right: int = 2
+    h4_lookback_bars: int = 30
+    h1_lookback_bars: int = 120
+    h1_recent_sweep_bars: int = 6
+    bias_recent_h4_bars: int = 12
+    execution_scan_bars: int = 24
+    manipulation_min_bars: int = 1
+    manipulation_max_bars: int = 3
+    eurusd_sl_buffer_points: float = 40.0
+    xauusd_sl_buffer_points: float = 200.0
+    btcusd_sl_buffer_points: float = 20000.0
+    eurusd_entry_mode: str = "MODE_CISD_OPEN"
+    xauusd_entry_mode: str = "MODE_50_MIDPOINT"
+    btcusd_entry_mode: str = "MODE_50_MIDPOINT"
+    starting_equity: float = 100.0
+    spread_points_default: float = 0.0
+    slippage_points: float = 0.0
+    point_eurusd: float = 0.00001
+    point_xauusd: float = 0.01
+    point_btcusd: float = 0.01
+    tick_value_eurusd: float = 1.0
+    tick_size_eurusd: float = 0.00001
+    tick_value_xauusd: float = 1.0
+    tick_size_xauusd: float = 0.01
+    tick_value_btcusd: float = 1.0
+    tick_size_btcusd: float = 0.01
+    min_lot: float = 0.01
+    lot_step: float = 0.01
+    max_lot: float = 100.0
+    monte_carlo_runs: int = 1000
+    monte_carlo_trades: int = 100
+    graduation_min_trades: int = 100
+    alpha: float = 0.05
+    power: float = 0.80
+    embargo_bars: int = 24
+    n_splits: int = 5
+    random_state: int = 42
+
+def _first_existing(columns: Iterable[str], candidates: Iterable[str]) -> Optional[str]:
+    lower = {str(c).strip().lower(): c for c in columns}
+    for name in candidates:
+        if name.lower() in lower:
+            return lower[name.lower()]
+    return None
+
+def parse_timestamp(series: pd.Series, broker_gmt_offset: int) -> pd.DatetimeIndex:
+    parsed = pd.to_datetime(series, errors="coerce")
+    if parsed.isna().any():
+        bad = int(parsed.isna().sum())
+        raise ValueError(f"{bad} timestamps could not be parsed")
+    # pandas may return object dtype for mixed offsets. Normalize explicitly.
+    if getattr(parsed.dt, "tz", None) is None:
+        parsed = parsed.dt.tz_localize("UTC") - pd.Timedelta(hours=broker_gmt_offset)
+    else:
+        parsed = parsed.dt.tz_convert("UTC")
+    return pd.DatetimeIndex(parsed.dt.tz_convert(WAT))
+
+def load_ohlcv(path: Path, broker_gmt_offset: int = 0) -> pd.DataFrame:
+    raw = pd.read_csv(path)
+    time_col = _first_existing(raw.columns, ("timestamp", "time", "date", "datetime", "open_time"))
+    if time_col is None:
+        raise ValueError(f"{path}: no timestamp/time/date column")
+    mapping = {}
+    for canonical, candidates in {
+        "open": ("open", "o"), "high": ("high", "h"),
+        "low": ("low", "l"), "close": ("close", "c"),
+        "volume": ("tick_volume", "volume", "real_volume", "vol"),
+        "spread": ("spread", "spread_points"),
+    }.items():
+        col = _first_existing(raw.columns, candidates)
+        if col is not None:
+            mapping[col] = canonical
+    required = {"open", "high", "low", "close"}
+    if not required.issubset(set(mapping.values())):
+        raise ValueError(f"{path}: OHLC columns required; found {list(mapping.values())}")
+    df = raw.rename(columns=mapping)
+    df.index = parse_timestamp(df[time_col], broker_gmt_offset)
+    df.index.name = "time"
+    df = df.drop(columns=[time_col]).sort_index()
+    if df.index.has_duplicates:
+        df = df[~df.index.duplicated(keep="last")]
+    for c in ("open", "high", "low", "close", "volume", "spread"):
+        if c in df:
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+    df = df.dropna(subset=["open", "high", "low", "close"])
+    if (df["high"] < df["low"]).any():
+        raise ValueError(f"{path}: high < low encountered")
+    if (df[["open", "high", "low", "close"]] <= 0).any().any():
+        raise ValueError(f"{path}: non-positive OHLC price encountered")
+    if "volume" not in df:
+        df["volume"] = 0.0
+    if "spread" not in df:
+        df["spread"] = np.nan
+    return df[["open", "high", "low", "close", "volume", "spread"]]
+
+def load_trade_export(path: Path) -> pd.DataFrame:
+    raw = pd.read_csv(path)
+    cols = {str(c).lower().strip(): c for c in raw.columns}
+    def find(*names: str) -> Optional[str]:
+        return next((cols[n] for n in names if n in cols), None)
+    time_col = find("time", "timestamp", "close time", "closetime", "date")
+    profit_col = find("profit", "net profit", "netprofit", "pnl", "result")
+    symbol_col = find("symbol", "instrument")
+    if time_col is None or profit_col is None:
+        raise ValueError("Trade export requires recognizable time and profit columns")
+    out = pd.DataFrame()
+    out["time"] = pd.to_datetime(raw[time_col], errors="coerce", utc=True).dt.tz_convert(WAT)
+    out["profit"] = pd.to_numeric(raw[profit_col], errors="coerce")
+    out["symbol"] = raw[symbol_col].astype(str) if symbol_col else "UNKNOWN"
+    for name, aliases in {
+        "mae": ("mae", "maximum adverse excursion"),
+        "mfe": ("mfe", "maximum favorable excursion"),
+        "commission": ("commission",), "swap": ("swap",),
+    }.items():
+        c = find(*aliases)
+        if c:
+            out[name] = pd.to_numeric(raw[c], errors="coerce")
+    out = out.dropna(subset=["time", "profit"]).sort_values("time").reset_index(drop=True)
+    return out
+
+def true_range(df: pd.DataFrame) -> pd.Series:
+    prev = df["close"].shift(1)
+    return pd.concat([
+        df["high"] - df["low"],
+        (df["high"] - prev).abs(),
+        (df["low"] - prev).abs(),
+    ], axis=1).max(axis=1)
+
+def atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
+    return true_range(df).ewm(alpha=1.0 / period, adjust=False, min_periods=period).mean()
+
+def confirmed_swings(df: pd.DataFrame, left: int = 2, right: int = 2) -> tuple[pd.Series, pd.Series]:
+    """Swing point becomes usable only after `right` bars have closed."""
+    hi = df["high"]
+    lo = df["low"]
+    swing_hi = pd.Series(np.nan, index=df.index, dtype=float)
+    swing_lo = pd.Series(np.nan, index=df.index, dtype=float)
+    for pivot in range(left, len(df) - right):
+        h = hi.iloc[pivot]
+        l = lo.iloc[pivot]
+        hwin = hi.iloc[pivot-left:pivot+right+1]
+        lwin = lo.iloc[pivot-left:pivot+right+1]
+        if h == hwin.max() and int((hwin == h).sum()) == 1:
+            swing_hi.iloc[pivot + right] = h
+        if l == lwin.min() and int((lwin == l).sum()) == 1:
+            swing_lo.iloc[pivot + right] = l
+    return swing_hi, swing_lo
+
+def _bar_session(ts: pd.Timestamp) -> Optional[int]:
+    minute = ts.hour * 60 + ts.minute
+    if 8 * 60 <= minute < 11 * 60:
+        return 1
+    if 13 * 60 <= minute < 17 * 60:
+        return 2
+    if 17 * 60 <= minute < 21 * 60:
+        return 3
+    return None
+
+def _is_weekday(ts: pd.Timestamp) -> bool:
+    return ts.weekday() < 5
+
+def _buffer_points(symbol: str, cfg: Config) -> float:
+    return {"EURUSD": cfg.eurusd_sl_buffer_points,
+            "XAUUSD": cfg.xauusd_sl_buffer_points,
+            "BTCUSD": cfg.btcusd_sl_buffer_points}.get(symbol, 0.0)
+
+def _point(symbol: str, cfg: Config) -> float:
+    return {"EURUSD": cfg.point_eurusd, "XAUUSD": cfg.point_xauusd,
+            "BTCUSD": cfg.point_btcusd}.get(symbol, 0.00001)
+
+def _entry_mode(symbol: str, cfg: Config) -> str:
+    return {"EURUSD": cfg.eurusd_entry_mode, "XAUUSD": cfg.xauusd_entry_mode,
+            "BTCUSD": cfg.btcusd_entry_mode}.get(symbol, "MODE_CISD_OPEN")
+
+def _tick_value_size(symbol: str, cfg: Config) -> tuple[float, float]:
+    return {
+        "EURUSD": (cfg.tick_value_eurusd, cfg.tick_size_eurusd),
+        "XAUUSD": (cfg.tick_value_xauusd, cfg.tick_size_xauusd),
+        "BTCUSD": (cfg.tick_value_btcusd, cfg.tick_size_btcusd),
+    }.get(symbol, (1.0, _point(symbol, cfg)))
+
+def _risk_per_lot(symbol: str, entry: float, sl: float, cfg: Config) -> float:
+    tv, ts = _tick_value_size(symbol, cfg)
+    if ts <= 0 or tv <= 0:
+        return math.inf
+    return abs(entry - sl) / ts * tv
+
+def size_position(symbol: str, entry: float, sl: float, equity: float, cfg: Config) -> tuple[float, float, bool]:
+    """Return lots, modeled dollar risk, and whether the trade is permitted."""
+    if equity <= 0 or not np.isfinite(entry + sl) or entry == sl:
+        return 0.0, 0.0, False
+    desired = equity * cfg.risk_percent / 100.0
+    risk_one_lot = _risk_per_lot(symbol, entry, sl, cfg)
+    if not np.isfinite(risk_one_lot) or risk_one_lot <= 0:
+        return 0.0, 0.0, False
+    raw = desired / risk_one_lot
+    step = cfg.lot_step
+    lots = math.floor((raw + 1e-12) / step) * step
+    if lots < cfg.min_lot:
+        min_risk = risk_one_lot * cfg.min_lot
+        if min_risk > equity * cfg.max_single_trade_risk_percent / 100.0:
+            return 0.0, min_risk, False
+        lots = cfg.min_lot
+    lots = min(lots, cfg.max_lot)
+    lots = math.floor((lots + 1e-12) / step) * step
+    actual = risk_one_lot * lots
+    allowed = actual <= equity * cfg.max_single_trade_risk_percent / 100.0 + 1e-8
+    return (lots if allowed else 0.0), actual, allowed
+
+def _last_valid(series: pd.Series, before: int, max_age: int) -> tuple[float, int]:
+    start = max(0, before - max_age)
+    values = series.iloc[start:before].dropna()
+    if values.empty:
+        return np.nan, -1
+    idx = values.index[-1]
+    return float(values.iloc[-1]), int(series.index.get_loc(idx))
+
+def _htf_context(exec_idx: pd.Timestamp, h1: pd.DataFrame, h4: pd.DataFrame, d1: pd.DataFrame,
+                 direction: int, cfg: Config) -> tuple[bool, float, float, float, bool]:
+    """Past-only HTF filter; returns valid, target, H1 POI low/high, breaker overlap."""
+    h4x = h4.loc[h4.index < exec_idx].tail(cfg.h4_lookback_bars)
+    h1x = h1.loc[h1.index < exec_idx].tail(cfg.h1_lookback_bars)
+    d1x = d1.loc[d1.index < exec_idx]
+    if len(h4x) < 5 or len(h1x) < 5 or d1x.empty:
+        return False, np.nan, np.nan, np.nan, False
+    pdh, pdl = float(d1x.iloc[-1]["high"]), float(d1x.iloc[-1]["low"])
+    h4_hi, h4_lo = confirmed_swings(h4x, cfg.swing_left, cfg.swing_right)
+    sh = h4_hi.dropna()
+    sl = h4_lo.dropna()
+    if sh.empty or sl.empty:
+        return False, np.nan, np.nan, np.nan, False
+    # H4 draw on liquidity must be no older than 30 closed bars.
+    recent_h4 = h4x.tail(cfg.bias_recent_h4_bars)
+    if direction > 0:
+        sweep_mask = recent_h4["low"] < pdl
+        if not sweep_mask.any():
+            last_lo = float(sl.iloc[-1])
+            sweep_mask = recent_h4["low"] < last_lo
+        if not sweep_mask.any():
+            return False, np.nan, np.nan, np.nan, False
+        target_candidates = [x for x in (pdh, float(sh.iloc[-1])) if x > 0]
+        target = min(target_candidates, key=lambda x: abs(x - float(h4x.iloc[-1]["close"])))
+    else:
+        sweep_mask = recent_h4["high"] > pdh
+        if not sweep_mask.any():
+            last_hi = float(sh.iloc[-1])
+            sweep_mask = recent_h4["high"] > last_hi
+        if not sweep_mask.any():
+            return False, np.nan, np.nan, np.nan, False
+        target_candidates = [x for x in (pdl, float(sl.iloc[-1])) if x > 0]
+        target = min(target_candidates, key=lambda x: abs(x - float(h4x.iloc[-1]["close"])))
+    # H1 liquidity sweep: a wick through a prior confirmed swing in latest six closed H1 bars.
+    h1_hi, h1_lo = confirmed_swings(h1x, cfg.swing_left, cfg.swing_right)
+    recent = h1x.tail(cfg.h1_recent_sweep_bars)
+    prior_lows = h1_lo.dropna()
+    prior_highs = h1_hi.dropna()
+    h1_sweep = False
+    if direction > 0 and not prior_lows.empty:
+        level = float(prior_lows.iloc[-1])
+        h1_sweep = bool((recent["low"] < level).any() and (recent["close"] > level).any())
+    elif direction < 0 and not prior_highs.empty:
+        level = float(prior_highs.iloc[-1])
+        h1_sweep = bool((recent["high"] > level).any() and (recent["close"] < level).any())
+    # H1 OB/FVG POI fallback: last opposite candle range; mitigation checked conservatively.
+    poi_lo = poi_hi = np.nan
+    for j in range(len(h1x) - 2, max(-1, len(h1x) - 25), -1):
+        row = h1x.iloc[j]
+        opposite = (direction > 0 and row.close < row.open) or (direction < 0 and row.close > row.open)
+        if opposite:
+            poi_lo, poi_hi = float(row.low), float(row.high)
+            later = h1x.iloc[j+1:]
+            mitigated = ((later.low <= poi_hi) & (later.high >= poi_lo)).any()
+            if not mitigated:
+                break
+            poi_lo = poi_hi = np.nan
+    valid = h1_sweep or np.isfinite(poi_lo)
+    return valid, float(target), float(poi_lo), float(poi_hi), False
+
+def detect_setups(symbol: str, m5: pd.DataFrame, h1: pd.DataFrame, h4: pd.DataFrame,
+                  d1: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    """
+    Detect chronological setup candidates on closed execution bars.
+    M5 is the default. M15 can be supplied as `m5` with execution_timeframe=M15.
+    """
+    x = m5.copy()
+    x["ATR14"] = atr(x, 14)
+    x["SwingHigh"], x["SwingLow"] = confirmed_swings(x, cfg.swing_left, cfg.swing_right)
+    records: list[dict[str, Any]] = []
+    for i in range(max(10, cfg.execution_scan_bars), len(x) - 1):
+        ts = x.index[i]
+        if not _is_weekday(ts) or _bar_session(ts) is None:
+            continue
+        # Last row i is a fully closed candle. No data after i is read for signal.
+        hist = x.iloc[max(0, i - cfg.execution_scan_bars):i+1]
+        bar = x.iloc[i]
+        if not np.isfinite(bar.ATR14) or bar.ATR14 <= 0:
+            continue
+        for direction in (1, -1):
+            # Find 1..3 consecutive manipulation candles immediately before CISD bar.
+            nmanip = 0
+            for n in range(1, cfg.manipulation_max_bars + 1):
+                k = i - n
+                if k < 2:
+                    break
+                candle = x.iloc[k]
+                is_manip = candle.close < candle.open if direction > 0 else candle.close > candle.open
+                if not is_manip:
+                    break
+                nmanip += 1
+            if nmanip < cfg.manipulation_min_bars:
+                continue
+            first_manip_idx = i - nmanip
+            first_manip = x.iloc[first_manip_idx]
+            sweep_segment = x.iloc[first_manip_idx:i]
+            if direction > 0:
+                sweep_extreme = float(sweep_segment.low.min())
+                prior = x.iloc[max(0, first_manip_idx - 8):first_manip_idx]
+                prior_swing = prior["SwingLow"].dropna()
+                swept = not prior_swing.empty and sweep_extreme < float(prior_swing.iloc[-1])
+                cisd = float(bar.close) > float(first_manip.open)
+                fvg = float(bar.low) > float(x.iloc[i-2].high)
+                fvg_low, fvg_high = float(x.iloc[i-2].high), float(bar.low)
+                entry_mode = _entry_mode(symbol, cfg)
+                entry = float(first_manip.open) if entry_mode == "MODE_CISD_OPEN" else (float(first_manip.open) + sweep_extreme) / 2.0
+                sl = sweep_extreme - _buffer_points(symbol, cfg) * _point(symbol, cfg)
+            else:
+                sweep_extreme = float(sweep_segment.high.max())
+                prior = x.iloc[max(0, first_manip_idx - 8):first_manip_idx]
+                prior_swing = prior["SwingHigh"].dropna()
+                swept = not prior_swing.empty and sweep_extreme > float(prior_swing.iloc[-1])
+                cisd = float(bar.close) < float(first_manip.open)
+                fvg = float(bar.high) < float(x.iloc[i-2].low)
+                fvg_low, fvg_high = float(bar.high), float(x.iloc[i-2].low)
+                entry_mode = _entry_mode(symbol, cfg)
+                entry = float(first_manip.open) if entry_mode == "MODE_CISD_OPEN" else (float(first_manip.open) + sweep_extreme) / 2.0
+                sl = sweep_extreme + _buffer_points(symbol, cfg) * _point(symbol, cfg)
+            if not (swept and cisd and fvg):
+                continue
+            # FVG size and single-use check on bars after CISD: no post-close retrace is allowed.
+            fvg_size = abs(fvg_high - fvg_low)
+            ratio = fvg_size / float(bar.ATR14)
+            if ratio < cfg.min_fvg_atr_ratio:
+                continue
+            later = x.iloc[i+1:min(len(x), i+2)]
+            if not later.empty:
+                mitigated = ((later.low <= fvg_high) & (later.high >= fvg_low)).any()
+                if mitigated:
+                    continue
+            valid, target, poi_lo, poi_hi, breaker = _htf_context(ts, h1, h4, d1, direction, cfg)
+            if not valid or not np.isfinite(target):
+                continue
+            risk = abs(entry - sl)
+            reward = abs(target - entry)
+            rr = reward / risk if risk > 0 else 0.0
+            if rr < cfg.min_rr:
+                continue
+            # Price must be on the correct side for a limit order; actual stops level is broker-specific.
+            if direction > 0 and entry >= float(bar.close):
+                continue
+            if direction < 0 and entry <= float(bar.close):
+                continue
+            wick = (float(first_manip.open) - sweep_extreme) if direction > 0 else (sweep_extreme - float(first_manip.open))
+            body = abs(float(first_manip.close) - float(first_manip.open))
+            wick_body = wick / max(body, _point(symbol, cfg))
+            cutoff = pd.Timestamp(ts.date(), tz=WAT) + pd.Timedelta(hours=21)
+            minutes_left = max(0.0, (cutoff - ts).total_seconds() / 60.0)
+            records.append({
+                "time": ts, "symbol": symbol, "direction": direction,
+                "manipulation_bars": nmanip, "manipulation_open": float(first_manip.open),
+                "sweep_extreme": sweep_extreme, "entry": entry, "sl": sl, "tp": target,
+                "rr": rr, "fvg_low": fvg_low, "fvg_high": fvg_high,
+                "fvg_size": fvg_size, "atr": float(bar.ATR14), "FVG_ATR_Ratio": ratio,
+                "SweepWickBodyRatio": wick_body,
+                "TargetDistanceATR": abs(target - float(bar.close)) / float(bar.ATR14),
+                "MinutesToCutoff": minutes_left,
+                "ATR_Regime": float(bar.ATR14 / x["ATR14"].rolling(20, min_periods=10).median().iloc[i]),
+                "SessionCode": _bar_session(ts), "BreakerOverlap": int(breaker),
+                "FillDelayBars": np.nan, "poi_low": poi_lo, "poi_high": poi_hi,
+                "signal_index": i, "entry_mode": entry_mode,
+            })
+    return pd.DataFrame.from_records(records)
+
+def _session_expiry(ts: pd.Timestamp) -> pd.Timestamp:
+    return pd.Timestamp(ts.date(), tz=WAT) + pd.Timedelta(hours=21)
+
+def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
+                    equity: float, cfg: Config) -> pd.DataFrame:
+    """Simulate limit fills and exits using future bars only; SL-first on ambiguous bars."""
+    if setups.empty:
+        return setups.copy()
+    out = []
+    point = _point(symbol, cfg)
+    for _, s in setups.sort_values("time").iterrows():
+        lots, dollar_risk, allowed = size_position(symbol, float(s.entry), float(s.sl), equity, cfg)
+        if not allowed:
+            out.append({**s.to_dict(), "filled": False, "outcome": "SKIP_MIN_LOT_RISK",
+                        "lots": 0.0, "dollar_risk": dollar_risk, "R": np.nan})
+            continue
+        future = bars.loc[bars.index > s.time]
+        expiry = _session_expiry(s.time)
+        future = future.loc[future.index <= expiry]
+        if future.empty:
+            out.append({**s.to_dict(), "filled": False, "outcome": "EXPIRED_NO_DATA",
+                        "lots": lots, "dollar_risk": dollar_risk, "R": np.nan})
+            continue
+        filled_at = None
+        exit_at = None
+        outcome = "EXPIRED"
+        for ts, b in future.iterrows():
+            # Pending invalidation: TP reached before entry cancels the order.
+            if int(s.direction) > 0 and float(b.high) >= float(s.tp):
+                outcome = "CANCEL_TP_BEFORE_FILL"
+                exit_at = ts
+                break
+            if int(s.direction) < 0 and float(b.low) <= float(s.tp):
+                outcome = "CANCEL_TP_BEFORE_FILL"
+                exit_at = ts
+                break
+            touched = float(b.low) <= float(s.entry) <= float(b.high)
+            if not touched:
+                continue
+            filled_at = ts
+            # After fill, inspect same bar conservatively; if SL and TP both touched, SL wins.
+            if int(s.direction) > 0:
+                sl_hit, tp_hit = float(b.low) <= float(s.sl), float(b.high) >= float(s.tp)
+            else:
+                sl_hit, tp_hit = float(b.high) >= float(s.sl), float(b.low) <= float(s.tp)
+            if sl_hit:
+                outcome, exit_at = "LOSS", ts
+            elif tp_hit:
+                outcome, exit_at = "WIN", ts
+            else:
+                outcome = "OPEN_AT_DATA_END"
+            break
+        if filled_at is None:
+            out.append({**s.to_dict(), "filled": False, "outcome": outcome,
+                        "fill_time": pd.NaT, "exit_time": exit_at, "lots": lots,
+                        "dollar_risk": dollar_risk, "R": np.nan, "FillDelayBars": np.nan})
+            continue
+        if outcome == "OPEN_AT_DATA_END":
+            R = np.nan
+        else:
+            R = float(s.rr) if outcome == "WIN" else -1.0
+        # Spread/slippage are applied as a conservative R penalty. Missing spread is not fabricated.
+        spread = bars.loc[filled_at, "spread"] if "spread" in bars.columns else np.nan
+        penalty_price = cfg.slippage_points * point
+        if np.isfinite(spread):
+            penalty_price += max(0.0, float(spread)) * point
+        risk_distance = abs(float(s.entry) - float(s.sl))
+        penalty_R = penalty_price / risk_distance if risk_distance > 0 else 0.0
+        if np.isfinite(R):
+            R -= penalty_R
+        delay = int(np.searchsorted(bars.index.values, np.datetime64(filled_at.tz_convert("UTC").tz_localize(None))) -
+                    np.searchsorted(bars.index.values, np.datetime64(s.time.tz_convert("UTC").tz_localize(None))))
+        out.append({**s.to_dict(), "filled": True, "outcome": outcome,
+                    "fill_time": filled_at, "exit_time": exit_at, "lots": lots,
+                    "dollar_risk": dollar_risk, "R": R, "FillDelayBars": max(0, delay)})
+    return pd.DataFrame(out)
+
+def expectancy(r_multiples: Iterable[float]) -> dict[str, float]:
+    x = np.asarray(list(r_multiples), dtype=float)
+    x = x[np.isfinite(x)]
+    if not len(x):
+        return {"n": 0, "win_rate": np.nan, "avg_win": np.nan, "avg_loss": np.nan,
+                "expectancy_R": np.nan, "std_R": np.nan, "variance_R": np.nan}
+    wins, losses = x[x > 0], x[x < 0]
+    w = len(wins) / len(x)
+    aw = float(wins.mean()) if len(wins) else 0.0
+    al = float(abs(losses.mean())) if len(losses) else 0.0
+    return {"n": int(len(x)), "win_rate": float(w), "avg_win": aw, "avg_loss": al,
+            "expectancy_R": float(w * aw - (1 - w) * al),
+            "std_R": float(np.std(x, ddof=1)) if len(x) > 1 else 0.0,
+            "variance_R": float(np.var(x, ddof=1)) if len(x) > 1 else 0.0}
+
+def risk_of_ruin(win_rate: float, payoff_R: float, risk_fraction: float,
+                 n_trades: int = 100, runs: int = 200_000, seed: int = 42) -> dict[str, float]:
+    """Monte Carlo finite-horizon probability of equity <= 0 and loss-streak events."""
+    if not (0 <= win_rate <= 1 and payoff_R >= 0 and 0 < risk_fraction < 1):
+        raise ValueError("invalid RoR inputs")
+    rng = np.random.default_rng(seed)
+    wins = rng.random((runs, n_trades)) < win_rate
+    returns = np.where(wins, payoff_R, -1.0)
+    equity = np.ones(runs)
+    max_streak = np.zeros(runs, dtype=int)
+    streak = np.zeros(runs, dtype=int)
+    ruined = np.zeros(runs, dtype=bool)
+    for j in range(n_trades):
+        equity *= (1.0 + risk_fraction * returns[:, j])
+        streak = np.where(wins[:, j], 0, streak + 1)
+        max_streak = np.maximum(max_streak, streak)
+        ruined |= equity <= 0
+    return {
+        "finite_horizon_ruin_probability": float(ruined.mean()),
+        "p_at_least_5_losses": float((max_streak >= 5).mean()),
+        "p_at_least_8_losses": float((max_streak >= 8).mean()),
+        "p_at_least_10_losses": float((max_streak >= 10).mean()),
+        "median_ending_equity_multiple": float(np.median(equity)),
+        "p05_ending_equity_multiple": float(np.quantile(equity, 0.05)),
+    }
+
+def correlation_matrix(returns: dict[str, pd.Series]) -> pd.DataFrame:
+    frame = pd.concat(returns, axis=1).dropna(how="all")
+    return frame.corr(min_periods=30)
+
+def rr_sensitivity(entry: float, sl: float, tp: float,
+                   d_entry: float = 0.0, d_sl: float = 0.0) -> dict[str, float]:
+    """Analytic local derivatives for directional-neutral absolute-distance R:R."""
+    e, s, t = entry, sl, tp
+    risk, reward = abs(e - s), abs(t - e)
+    if risk <= 0:
+        raise ValueError("Entry and SL must differ")
+    rr = reward / risk
+    sign_re = math.copysign(1.0, e - s)
+    sign_rw = math.copysign(1.0, t - e)
+    drr_de = (-sign_rw * risk - reward * sign_re) / (risk * risk)
+    drr_ds = reward * sign_re / (risk * risk)
+    drr_dt = sign_rw / risk
+    new_rr = abs(t - (e + d_entry)) / abs((e + d_entry) - (s + d_sl))
+    return {"RR": rr, "dRR_dEntry": drr_de, "dRR_dSL": drr_ds,
+            "dRR_dTP": drr_dt, "RR_after_perturbation": new_rr}
+
+def runs_test(values: Iterable[float]) -> dict[str, float]:
+    """Wald-Wolfowitz runs test on positive/negative outcomes."""
+    x = np.asarray(list(values), dtype=float)
+    x = x[np.isfinite(x) & (x != 0)]
+    if len(x) < 10:
+        return {"runs": np.nan, "z": np.nan, "p_value": np.nan}
+    signs = x > 0
+    n1, n2 = int(signs.sum()), int((~signs).sum())
+    runs = 1 + int(np.sum(signs[1:] != signs[:-1]))
+    n = n1 + n2
+    mean = 1 + 2 * n1 * n2 / n
+    var = (2 * n1 * n2 * (2 * n1 * n2 - n)) / (n * n * (n - 1))
+    z = (runs - mean) / math.sqrt(var) if var > 0 else np.nan
+    return {"runs": float(runs), "z": float(z), "p_value": float(2 * stats.norm.sf(abs(z))) if np.isfinite(z) else np.nan}
+
+def one_tailed_tests(r: Iterable[float]) -> dict[str, Any]:
+    x = np.asarray(list(r), dtype=float)
+    x = x[np.isfinite(x)]
+    if len(x) < 2:
+        return {"n": len(x), "t_stat": np.nan, "t_p_one_sided": np.nan,
+                "wilcoxon_stat": np.nan, "wilcoxon_p_one_sided": np.nan}
+    t = stats.ttest_1samp(x, popmean=0.0, alternative="greater")
+    try:
+        w = stats.wilcoxon(x, alternative="greater", zero_method="wilcox", method="auto")
+        ws, wp = float(w.statistic), float(w.pvalue)
+    except ValueError:
+        ws, wp = np.nan, np.nan
+    return {"n": len(x), "mean_R": float(x.mean()), "t_stat": float(t.statistic),
+            "t_p_one_sided": float(t.pvalue), "wilcoxon_stat": ws,
+            "wilcoxon_p_one_sided": wp}
+
+def approximate_sample_size(mean_effect: float, std_effect: float,
+                            alpha: float = 0.05, power: float = 0.80) -> int:
+    """Normal-approximation one-sample one-sided sample size; effect must be specified."""
+    if mean_effect <= 0 or std_effect <= 0:
+        return 2**31 - 1
+    z_alpha = stats.norm.ppf(1 - alpha)
+    z_power = stats.norm.ppf(power)
+    return int(math.ceil(((z_alpha + z_power) * std_effect / mean_effect) ** 2))
+
+def monte_carlo(r: Iterable[float], cfg: Config) -> dict[str, float]:
+    x = np.asarray(list(r), dtype=float)
+    x = x[np.isfinite(x)]
+    if not len(x):
+        return {}
+    rng = np.random.default_rng(cfg.random_state)
+    sims = rng.choice(x, size=(cfg.monte_carlo_runs, cfg.monte_carlo_trades), replace=True)
+    eq = np.full(cfg.monte_carlo_runs, cfg.starting_equity, dtype=float)
+    peak = eq.copy()
+    max_dd = np.zeros_like(eq)
+    for j in range(cfg.monte_carlo_trades):
+        eq *= np.maximum(0.0, 1.0 + cfg.risk_percent / 100.0 * sims[:, j])
+        peak = np.maximum(peak, eq)
+        dd = np.divide(peak - eq, peak, out=np.zeros_like(eq), where=peak > 0)
+        max_dd = np.maximum(max_dd, dd)
+    return {"runs": cfg.monte_carlo_runs, "trades_per_run": cfg.monte_carlo_trades,
+            "median_ending_balance": float(np.median(eq)),
+            "p05_ending_balance": float(np.quantile(eq, 0.05)),
+            "p95_ending_balance": float(np.quantile(eq, 0.95)),
+            "median_max_drawdown_pct": float(np.median(max_dd) * 100),
+            "p95_max_drawdown_pct": float(np.quantile(max_dd, 0.95) * 100)}
+
+def _purged_splits(n: int, n_splits: int, embargo: int):
+    """Expanding walk-forward splits; purge training labels whose horizon reaches validation."""
+    indices = np.arange(n)
+    blocks = np.array_split(indices, n_splits + 1)
+    for k in range(1, len(blocks)):
+        val = blocks[k]
+        if len(val) == 0:
+            continue
+        val_start = int(val[0])
+        train_end = max(0, val_start - embargo)
+        train = indices[:train_end]
+        if len(train) < 20:
+            continue
+        yield train, val
+
+def train_meta_labeler(setups: pd.DataFrame, cfg: Config) -> tuple[dict[str, Any], Optional[Any]]:
+    if setups.empty or "R" not in setups:
+        return {"status": "not_trained", "reason": "No simulated trade outcomes"}, None
+    data = setups.copy()
+    data = data.loc[data["filled"].eq(True) & data["R"].notna()].sort_values("time")
+    if len(data) < 40:
+        return {"status": "not_trained", "reason": f"Need >=40 labeled fills; found {len(data)}"}, None
+    feature_cols = [c for c in FEATURES if c in data.columns]
+    X = data[feature_cols].replace([np.inf, -np.inf], np.nan)
+    y = (data["R"].astype(float) > 0).astype(int)
+    if y.nunique() < 2:
+        return {"status": "not_trained", "reason": "Labels contain only one class"}, None
+    model = Pipeline([
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scale", StandardScaler()),
+        ("classifier", RandomForestClassifier(
+            n_estimators=400, max_depth=4, min_samples_leaf=8,
+            class_weight="balanced_subsample", random_state=cfg.random_state,
+            n_jobs=-1,
+        )),
+    ])
+    oof_prob = np.full(len(data), np.nan)
+    aucs, precisions, briers = [], [], []
+    for tr, va in _purged_splits(len(data), cfg.n_splits, cfg.embargo_bars):
+        if y.iloc[tr].nunique() < 2 or y.iloc[va].nunique() < 2:
+            continue
+        fold_model = Pipeline([
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scale", StandardScaler()),
+            ("classifier", RandomForestClassifier(
+                n_estimators=300, max_depth=4, min_samples_leaf=8,
+                class_weight="balanced_subsample", random_state=cfg.random_state, n_jobs=-1,
+            )),
+        ])
+        fold_model.fit(X.iloc[tr], y.iloc[tr])
+        p = fold_model.predict_proba(X.iloc[va])[:, 1]
+        oof_prob[va] = p
+        aucs.append(roc_auc_score(y.iloc[va], p))
+        pred = p >= cfg.min_probability_threshold
+        precisions.append(precision_score(y.iloc[va], pred, zero_division=0))
+        briers.append(brier_score_loss(y.iloc[va], p))
+    valid = np.isfinite(oof_prob)
+    if valid.sum() < 10:
+        return {"status": "not_trained", "reason": "Insufficient valid purged walk-forward folds"}, None
+    # Threshold selection is based only on OOF predictions, requiring at least 20 accepted trades.
+    thresholds = np.round(np.arange(0.50, 0.81, 0.01), 2)
+    threshold_rows = []
+    for th in thresholds:
+        mask = valid & (oof_prob >= th)
+        if mask.sum() < 20:
+            continue
+        threshold_rows.append((float(th), int(mask.sum()), float(y.iloc[mask].mean())))
+    if threshold_rows:
+        # Maximize accepted-trade win rate, then prefer greater coverage, deterministic tie-break.
+        best = sorted(threshold_rows, key=lambda z: (z[2], z[1], -z[0]), reverse=True)[0]
+        optimal_threshold = best[0]
+    else:
+        optimal_threshold = cfg.min_probability_threshold
+    model.fit(X, y)
+    result = {
+        "status": "trained",
+        "rows": int(len(data)),
+        "features": feature_cols,
+        "walk_forward_auc_mean": float(np.mean(aucs)) if aucs else None,
+        "walk_forward_precision_mean": float(np.mean(precisions)) if precisions else None,
+        "walk_forward_brier_mean": float(np.mean(briers)) if briers else None,
+        "MinProbabilityThreshold": optimal_threshold,
+        "MinFVG_ATR_Ratio": float(max(0.0, data["FVG_ATR_Ratio"].quantile(0.25))),
+        "MaxATR_Multiplier": float(data["ATR_Regime"].quantile(0.95)),
+        "threshold_candidates": [
+            {"threshold": th, "accepted": n, "win_rate": wr}
+            for th, n, wr in threshold_rows
+        ],
+        "warning": "Calibration is research-only; require untouched out-of-sample validation and broker demo evidence.",
+    }
+    return result, model
+
+def graduation_decision(trades: pd.DataFrame, cfg: Config) -> dict[str, Any]:
+    filled = trades.loc[trades.get("filled", pd.Series(False, index=trades.index)).eq(True)].copy()
+    r = filled["R"].dropna().to_numpy() if "R" in filled else np.array([])
+    tests = one_tailed_tests(r)
+    enough = len(r) >= cfg.graduation_min_trades
+    passed = enough and tests["t_p_one_sided"] < cfg.alpha and tests["wilcoxon_p_one_sided"] < cfg.alpha and tests["mean_R"] > 0
+    return {"filled_trades": int(len(r)), "minimum_filled_trades": cfg.graduation_min_trades,
+            "tests": tests, "graduation_pass": bool(passed),
+            "rule": "PASS only if N>=minimum, mean R>0, one-sided t-test p<alpha, and one-sided Wilcoxon p<alpha."}
+
+def save_json(path: Path, obj: Any) -> None:
+    def clean(v):
+        if isinstance(v, dict): return {str(k): clean(val) for k, val in v.items()}
+        if isinstance(v, (list, tuple)): return [clean(z) for z in v]
+        if isinstance(v, (np.integer,)): return int(v)
+        if isinstance(v, (np.floating,)): return None if not np.isfinite(v) else float(v)
+        if isinstance(v, (np.bool_,)): return bool(v)
+        if isinstance(v, pd.Timestamp): return v.isoformat()
+        if isinstance(v, float) and not np.isfinite(v): return None
+        return v
+    path.write_text(json.dumps(clean(obj), indent=2, default=str), encoding="utf-8")
+
+def discover_data(data_dir: Path, explicit: list[str], broker_offset: int) -> dict[str, dict[str, pd.DataFrame]]:
+    result: dict[str, dict[str, pd.DataFrame]] = {}
+    for item in explicit:
+        try:
+            key, path = item.split("=", 1)
+            symbol, tf = key.split(":", 1)
+        except ValueError as exc:
+            raise ValueError(f"Invalid --ohlcv {item!r}; expected SYMBOL:TIMEFRAME=PATH") from exc
+        symbol, tf = symbol.upper(), tf.upper()
+        if symbol not in SYMBOLS or tf not in TIMEFRAMES:
+            raise ValueError(f"Unsupported symbol/timeframe: {symbol}:{tf}")
+        result.setdefault(symbol, {})[tf] = load_ohlcv(Path(path), broker_offset)
+    if data_dir.exists():
+        for p in data_dir.glob("*.csv"):
+            m = re.match(r"^(EURUSD|XAUUSD|BTCUSD)[_-](M5|M15|H1|H4|D1)", p.stem.upper())
+            if m:
+                sym, tf = m.group(1), m.group(2)
+                result.setdefault(sym, {}).setdefault(tf, load_ohlcv(p, broker_offset))
+    return result
+
+def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: Path,
+                 trade_export: Optional[Path] = None) -> dict[str, Any]:
+    outdir.mkdir(parents=True, exist_ok=True)
+    all_trades, returns_by_symbol, setup_counts = [], {}, {}
+    if trade_export:
+        imported = load_trade_export(trade_export)
+        imported.to_csv(outdir / "imported_mt5_trades.csv", index=False)
+        pnl = imported["profit"].to_numpy(dtype=float)
+        # Trade-export mode audits actual realized P/L. Convert to R only if risk is provided.
+        risk_col = _first_existing(imported.columns, ("initial_risk", "risk", "risk_amount"))
+        if risk_col:
+            imported["R"] = imported["profit"] / pd.to_numeric(imported[risk_col], errors="coerce").replace(0, np.nan)
+        else:
+            imported["R"] = np.nan
+        imported.to_csv(outdir / "trade_export_audit.csv", index=False)
+    for symbol, tfs in data.items():
+        required = {"M5", "H1", "H4", "D1"}
+        exec_tf = cfg.execution_timeframe
+        if exec_tf == "M15":
+            required.add("M15")
+        missing = required - set(tfs)
+        if missing:
+            warnings.warn(f"{symbol}: missing {sorted(missing)}; symbol skipped")
+            continue
+        execution = tfs[exec_tf]
+        setups = detect_setups(symbol, execution, tfs["H1"], tfs["H4"], tfs["D1"], cfg)
+        simulated = simulate_setups(symbol, setups, execution, cfg.starting_equity, cfg)
+        setup_counts[symbol] = int(len(setups))
+        if not simulated.empty:
+            simulated.to_csv(outdir / f"{symbol}_setups_and_fills.csv", index=False)
+            all_trades.append(simulated)
+            valid = simulated.loc[simulated["R"].notna(), "R"]
+            returns_by_symbol[symbol] = valid
+    combined = pd.concat(all_trades, ignore_index=True) if all_trades else pd.DataFrame()
+    if not combined.empty:
+        combined.sort_values("time").to_csv(outdir / "all_setups_and_fills.csv", index=False)
+    r = combined["R"].dropna().to_numpy() if "R" in combined else np.array([])
+    summary = expectancy(r)
+    summary["total_setups"] = int(len(combined))
+    summary["filled_trades"] = int(combined["filled"].sum()) if "filled" in combined else 0
+    summary["fill_rate_pct"] = (100 * summary["filled_trades"] / summary["total_setups"]) if summary["total_setups"] else np.nan
+    summary["ending_balance_fixed_risk"] = float(cfg.starting_equity * np.prod(1 + cfg.risk_percent / 100 * r)) if len(r) else cfg.starting_equity
+    summary["max_drawdown_pct"] = np.nan
+    if len(r):
+        eq = cfg.starting_equity * np.cumprod(1 + cfg.risk_percent / 100 * r)
+        peak = np.maximum.accumulate(np.r_[cfg.starting_equity, eq])[1:]
+        summary["max_drawdown_pct"] = float(np.max((peak - eq) / peak) * 100)
+    summary["per_symbol_setups"] = setup_counts
+    audit = {
+        "summary": summary,
+        "tests": one_tailed_tests(r),
+        "runs_test": runs_test(r),
+        "monte_carlo": monte_carlo(r, cfg),
+        "risk_of_ruin": {
+            "risk_1_5pct": risk_of_ruin(0.5, 2.0, 0.015, cfg.monte_carlo_trades, seed=cfg.random_state),
+            "risk_2_5pct": risk_of_ruin(0.5, 2.0, 0.025, cfg.monte_carlo_trades, seed=cfg.random_state + 1),
+        },
+        "graduation": graduation_decision(combined, cfg) if not combined.empty else {"graduation_pass": False, "reason": "No simulated trades"},
+        "rr_sensitivity_example": rr_sensitivity(1.1000, 1.0980, 1.1040, d_entry=0.0001, d_sl=-0.0001),
+        "config": asdict(cfg),
+        "EA_input_mapping": {
+            "MinFVG_ATR_Ratio": "min_fvg_atr_ratio",
+            "MaxATR_Multiplier": "max_atr_multiplier",
+            "EntryMode": "entry mode enum per symbol",
+            "RiskPercent": "risk_percent",
+            "MaxSingleTradeRiskPercent": "max_single_trade_risk_percent",
+            "MaxCorrelatedUSDRiskPercent": "max_correlated_usd_risk_percent",
+            "DailyMaxLossPercent": "daily_max_loss_percent",
+            "BrokerGMTOffset": "broker_gmt_offset",
+            "MinProbabilityThreshold": "min_probability_threshold",
+        },
+    }
+    # Return correlation is only meaningful with aligned return series, not price-level correlation.
+    corr = correlation_matrix(returns_by_symbol) if len(returns_by_symbol) >= 2 else pd.DataFrame()
+    if not corr.empty:
+        corr.to_csv(outdir / "usd_asset_return_correlation.csv")
+    ml_result, _ = train_meta_labeler(combined, cfg) if not combined.empty else ({"status": "not_trained"}, None)
+    audit["meta_labeler"] = ml_result
+    save_json(outdir / "research_audit.json", audit)
+    if not corr.empty:
+        audit["return_correlation_matrix"] = corr.to_dict()
+    save_json(outdir / "calibrated_ea_inputs.json", {
+        "MinFVG_ATR_Ratio": ml_result.get("MinFVG_ATR_Ratio", cfg.min_fvg_atr_ratio),
+        "MaxATR_Multiplier": ml_result.get("MaxATR_Multiplier", cfg.max_atr_multiplier),
+        "MinProbabilityThreshold": ml_result.get("MinProbabilityThreshold", cfg.min_probability_threshold),
+        "EntryMode": {"EURUSD": cfg.eurusd_entry_mode, "XAUUSD": cfg.xauusd_entry_mode, "BTCUSD": cfg.btcusd_entry_mode},
+        "RiskPercent": cfg.risk_percent,
+        "MaxSingleTradeRiskPercent": cfg.max_single_trade_risk_percent,
+        "MaxCorrelatedUSDRiskPercent": cfg.max_correlated_usd_risk_percent,
+        "DailyMaxLossPercent": cfg.daily_max_loss_percent,
+        "BrokerGMTOffset": cfg.broker_gmt_offset,
+    })
+    return audit
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="CISD offline quantitative research and validation engine")
+    p.add_argument("--data-dir", type=Path, default=Path("."))
+    p.add_argument("--ohlcv", action="append", default=[], help="SYMBOL:TIMEFRAME=PATH; repeatable")
+    p.add_argument("--trades-csv", type=Path)
+    p.add_argument("--output-dir", type=Path, default=Path("cisd_research_output"))
+    p.add_argument("--broker-gmt-offset", type=int, default=0)
+    p.add_argument("--execution-timeframe", choices=("M5", "M15"), default="M5")
+    p.add_argument("--starting-equity", type=float, default=100.0)
+    p.add_argument("--risk-percent", type=float, default=1.5)
+    p.add_argument("--max-single-trade-risk-percent", type=float, default=2.5)
+    p.add_argument("--max-correlated-usd-risk-percent", type=float, default=3.0)
+    p.add_argument("--daily-max-loss-percent", type=float, default=4.0)
+    p.add_argument("--weekly-max-loss-percent", type=float, default=10.0)
+    p.add_argument("--min-rr", type=float, default=2.0)
+    p.add_argument("--min-fvg-atr-ratio", type=float, default=0.0)
+    p.add_argument("--max-atr-multiplier", type=float, default=3.0)
+    p.add_argument("--min-probability-threshold", type=float, default=0.58)
+    p.add_argument("--monte-carlo-runs", type=int, default=1000)
+    p.add_argument("--monte-carlo-trades", type=int, default=100)
+    p.add_argument("--graduation-min-trades", type=int, default=100)
+    return p
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    cfg = Config(
+        broker_gmt_offset=args.broker_gmt_offset,
+        execution_timeframe=args.execution_timeframe,
+        starting_equity=args.starting_equity,
+        risk_percent=args.risk_percent,
+        max_single_trade_risk_percent=args.max_single_trade_risk_percent,
+        max_correlated_usd_risk_percent=args.max_correlated_usd_risk_percent,
+        daily_max_loss_percent=args.daily_max_loss_percent,
+        weekly_max_loss_percent=args.weekly_max_loss_percent,
+        min_rr=args.min_rr,
+        min_fvg_atr_ratio=args.min_fvg_atr_ratio,
+        max_atr_multiplier=args.max_atr_multiplier,
+        min_probability_threshold=args.min_probability_threshold,
+        monte_carlo_runs=args.monte_carlo_runs,
+        monte_carlo_trades=args.monte_carlo_trades,
+        graduation_min_trades=args.graduation_min_trades,
+    )
+    data = discover_data(args.data_dir, args.ohlcv, cfg.broker_gmt_offset)
+    if not data and not args.trades_csv:
+        print("No OHLCV or trade CSV inputs found. Supply --data-dir, --ohlcv, or --trades-csv.", file=sys.stderr)
+        return 2
+    audit = run_research(data, cfg, args.output_dir, args.trades_csv)
+    print(json.dumps(audit, indent=2, default=str))
+    print(f"\nResearch outputs written to: {args.output_dir.resolve()}")
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())

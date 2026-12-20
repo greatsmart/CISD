@@ -1,0 +1,793 @@
+//+------------------------------------------------------------------+
+//| CISD_Master_EA.mq5                                               |
+//| Closed-bar MTF liquidity sweep + CISD + FVG execution engine      |
+//| Research companion: quant_research.py                             |
+//+------------------------------------------------------------------+
+#property strict
+#property version   "1.00"
+#property description "CISD multi-timeframe liquidity sweep, CISD and FVG EA"
+
+#include <Trade\Trade.mqh>
+
+CTrade trade;
+
+enum ENUM_CISD_ENTRY_MODE
+  {
+   MODE_CISD_OPEN=0,
+   MODE_50_MIDPOINT=1
+  };
+
+input string             InpAllowedSymbols="EURUSD,XAUUSD,BTCUSD";
+input ENUM_CISD_ENTRY_MODE EntryMode=MODE_CISD_OPEN; // common fallback
+input ENUM_CISD_ENTRY_MODE EntryModeEURUSD=MODE_CISD_OPEN;
+input ENUM_CISD_ENTRY_MODE EntryModeXAUUSD=MODE_50_MIDPOINT;
+input ENUM_CISD_ENTRY_MODE EntryModeBTCUSD=MODE_50_MIDPOINT;
+input double             RiskPercent=1.5;
+input double             MaxSingleTradeRiskPercent=2.5;
+input double             MaxCorrelatedUSDRiskPercent=3.0;
+input double             DailyMaxLossPercent=4.0;
+input double             WeeklyMaxLossPercent=10.0;
+input double             MinRR=2.0;
+input double             MinFVG_ATR_Ratio=0.0;
+input double             MaxATR_Multiplier=3.0;
+input double             MinProbabilityThreshold=0.58;
+input int                BrokerGMTOffset=0;
+input int                SessionStartHourWAT=8;
+input int                SessionEndHourWAT=21;
+input int                MaxLookbackTradingDays=5;
+input int                ExecutionScanBars=24;
+input int                SwingLeft=2;
+input int                SwingRight=2;
+input int                ManipulationMinBars=1;
+input int                ManipulationMaxBars=3;
+input int                EurUsdSLBufferPoints=40;
+input int                XauUsdSLBufferPoints=200;
+input int                BtcUsdSLBufferPoints=20000;
+input double             MaxSpreadPoints=0.0; // 0 = use broker's current spread only
+input double             MaxSpreadToATR=0.15;
+input ulong              MagicNumber=20261220;
+input int                DeviationPoints=20;
+input int                TimerSeconds=1;
+input bool               EnableDashboard=true;
+input bool               EnableChartObjects=true;
+
+#define RATES_H4 30
+#define RATES_H1 120
+#define RATES_M5 32
+#define OBJ_PREFIX "CISD_"
+
+datetime g_last_d1=0, g_last_h4=0, g_last_h1=0, g_last_m5=0;
+double   g_day_start_equity=0.0, g_week_start_equity=0.0;
+int      g_day_key=-1, g_week_key=-1;
+bool     g_day_halted=false, g_week_halted=false;
+string   g_status="INITIALIZING";
+double   g_last_lots=0.0, g_last_risk_money=0.0, g_last_risk_pct=0.0;
+double   g_pdh=0.0, g_pdl=0.0, g_h1_sweep=0.0, g_cisd_level=0.0;
+double   g_fvg_low=0.0, g_fvg_high=0.0;
+datetime g_visual_time=0;
+
+struct SignalData
+  {
+   bool valid;
+   int direction;
+   double entry;
+   double sl;
+   double tp;
+   double fvg_low;
+   double fvg_high;
+   double sweep_extreme;
+   double probability;
+   datetime signal_time;
+  };
+
+//+------------------------------------------------------------------+
+//| Time and symbol helpers                                           |
+//+------------------------------------------------------------------+
+datetime WATTime()
+  {
+   // BrokerGMTOffset is broker/server UTC offset; WAT is UTC+1.
+   return (TimeTradeServer() - BrokerGMTOffset*3600 + 3600);
+  }
+
+int WATDateKey(datetime t)
+  {
+   MqlDateTime d;
+   TimeToStruct(t,d);
+   return d.year*10000+d.mon*100+d.day;
+  }
+
+int WATWeekKey(datetime t)
+  {
+   MqlDateTime d;
+   TimeToStruct(t,d);
+   // Monday-based week key; day-of-year adjusted to Monday.
+   int dow=(d.day_of_week+6)%7;
+   datetime monday=t-dow*86400;
+   MqlDateTime m;
+   TimeToStruct(monday,m);
+   return m.year*1000+m.day_of_year;
+  }
+
+bool InSession()
+  {
+   datetime now=WATTime();
+   MqlDateTime d;
+   TimeToStruct(now,d);
+   if(d.day_of_week==0 || d.day_of_week==6) return false;
+   return (d.hour>=SessionStartHourWAT && d.hour<SessionEndHourWAT);
+  }
+
+bool SymbolAllowed(const string symbol)
+  {
+   string list=","+InpAllowedSymbols+",";
+   StringReplace(list," ","");
+   return (StringFind(list,","+symbol+",")>=0);
+  }
+
+bool IsNewClosedBar(const string symbol,ENUM_TIMEFRAMES tf,datetime &last_time)
+  {
+   datetime t=iTime(symbol,tf,1);
+   if(t<=0 || t==last_time) return false;
+   last_time=t;
+   return true;
+  }
+
+int SLBufferPoints(const string symbol)
+  {
+   if(StringFind(symbol,"EURUSD")==0) return EurUsdSLBufferPoints;
+   if(StringFind(symbol,"XAUUSD")==0) return XauUsdSLBufferPoints;
+   if(StringFind(symbol,"BTCUSD")==0) return BtcUsdSLBufferPoints;
+   return 0;
+  }
+
+double NormalizePrice(const string symbol,double price)
+  {
+   int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
+   return NormalizeDouble(price,digits);
+  }
+
+double NormalizeVolume(const string symbol,double volume)
+  {
+   double vmin=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN);
+   double vmax=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX);
+   double step=SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
+   if(step<=0.0) return 0.0;
+   volume=MathFloor((volume+1e-10)/step)*step;
+   volume=MathMin(vmax,volume);
+   int vd=2;
+   if(step<0.01) vd=3;
+   if(step<0.001) vd=4;
+   return NormalizeDouble(volume,vd);
+  }
+
+//+------------------------------------------------------------------+
+//| Risk and circuit breakers                                         |
+//+------------------------------------------------------------------+
+string GVName(const string suffix)
+  {
+   return "CISD_"+IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))+"_"+
+          IntegerToString((long)MagicNumber)+"_"+suffix;
+  }
+
+void PersistRiskState()
+  {
+   GlobalVariableSet(GVName("DAYKEY"),g_day_key);
+   GlobalVariableSet(GVName("DAYEQ"),g_day_start_equity);
+   GlobalVariableSet(GVName("WEEKKEY"),g_week_key);
+   GlobalVariableSet(GVName("WEEKEQ"),g_week_start_equity);
+   GlobalVariableSet(GVName("DAYHALT"),g_day_halted ? 1.0 : 0.0);
+   GlobalVariableSet(GVName("WEEKHALT"),g_week_halted ? 1.0 : 0.0);
+  }
+
+void InitializeRiskState()
+  {
+   datetime now=WATTime();
+   int dk=WATDateKey(now), wk=WATWeekKey(now);
+   double eq=AccountInfoDouble(ACCOUNT_EQUITY);
+   if(GlobalVariableCheck(GVName("DAYKEY")) &&
+      (int)GlobalVariableGet(GVName("DAYKEY"))==dk)
+     {
+      g_day_key=dk;
+      g_day_start_equity=GlobalVariableGet(GVName("DAYEQ"));
+      g_day_halted=(GlobalVariableGet(GVName("DAYHALT"))>0.5);
+     }
+   else
+     {
+      g_day_key=dk; g_day_start_equity=eq; g_day_halted=false;
+     }
+   if(GlobalVariableCheck(GVName("WEEKKEY")) &&
+      (int)GlobalVariableGet(GVName("WEEKKEY"))==wk)
+     {
+      g_week_key=wk;
+      g_week_start_equity=GlobalVariableGet(GVName("WEEKEQ"));
+      g_week_halted=(GlobalVariableGet(GVName("WEEKHALT"))>0.5);
+     }
+   else
+     {
+      g_week_key=wk; g_week_start_equity=eq; g_week_halted=false;
+     }
+   PersistRiskState();
+  }
+
+void RefreshCircuitBreakers()
+  {
+   datetime now=WATTime();
+   int dk=WATDateKey(now), wk=WATWeekKey(now);
+   double eq=AccountInfoDouble(ACCOUNT_EQUITY);
+   if(dk!=g_day_key)
+     {
+      g_day_key=dk; g_day_start_equity=eq; g_day_halted=false;
+     }
+   if(wk!=g_week_key)
+     {
+      g_week_key=wk; g_week_start_equity=eq; g_week_halted=false;
+     }
+   if(g_day_start_equity<=0.0 || g_week_start_equity<=0.0)
+     {
+      g_day_halted=true; g_week_halted=true;
+      g_status="HALTED: invalid equity baseline";
+      PersistRiskState();
+      return;
+     }
+   double day_dd=100.0*(g_day_start_equity-eq)/g_day_start_equity;
+   double week_dd=100.0*(g_week_start_equity-eq)/g_week_start_equity;
+   if(day_dd>=DailyMaxLossPercent) g_day_halted=true;
+   if(week_dd>=WeeklyMaxLossPercent) g_week_halted=true;
+   PersistRiskState();
+  }
+
+double MoneyRiskPerLot(const string symbol,double entry,double sl)
+  {
+   double tick_size=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
+   double tick_value=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE_LOSS);
+   if(tick_size<=0.0 || tick_value<=0.0) return 0.0;
+   return MathAbs(entry-sl)/tick_size*tick_value;
+  }
+
+double OrderRiskMoney(const string symbol,double volume,double entry,double sl)
+  {
+   return MoneyRiskPerLot(symbol,entry,sl)*volume;
+  }
+
+double CurrentCorrelatedRiskMoney()
+  {
+   double total=0.0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+     {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket==0) continue;
+      string sym=PositionGetString(POSITION_SYMBOL);
+      if(!SymbolAllowed(sym)) continue;
+      double vol=PositionGetDouble(POSITION_VOLUME);
+      double open=PositionGetDouble(POSITION_PRICE_OPEN);
+      double sl=PositionGetDouble(POSITION_SL);
+      if(sl>0.0) total+=OrderRiskMoney(sym,vol,open,sl);
+     }
+   for(int j=OrdersTotal()-1;j>=0;j--)
+     {
+      ulong ticket=OrderGetTicket(j);
+      if(ticket==0) continue;
+      string sym=OrderGetString(ORDER_SYMBOL);
+      if(!SymbolAllowed(sym)) continue;
+      double vol=OrderGetDouble(ORDER_VOLUME_CURRENT);
+      double entry=OrderGetDouble(ORDER_PRICE_OPEN);
+      double sl=OrderGetDouble(ORDER_SL);
+      if(sl>0.0) total+=OrderRiskMoney(sym,vol,entry,sl);
+     }
+   return total;
+  }
+
+double CalculateLots(const string symbol,double entry,double sl,double &risk_money)
+  {
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   double risk_budget=equity*RiskPercent/100.0;
+   double per_lot=MoneyRiskPerLot(symbol,entry,sl);
+   double vmin=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN);
+   double step=SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
+   if(equity<=0.0 || per_lot<=0.0 || step<=0.0)
+     { risk_money=0.0; return 0.0; }
+   double lots=NormalizeVolume(symbol,risk_budget/per_lot);
+   if(lots<vmin)
+     {
+      double min_risk=per_lot*vmin;
+      if(min_risk>equity*MaxSingleTradeRiskPercent/100.0)
+        { risk_money=min_risk; return 0.0; }
+      lots=vmin;
+     }
+   risk_money=per_lot*lots;
+   if(risk_money>equity*MaxSingleTradeRiskPercent/100.0+0.01)
+      return 0.0;
+   double portfolio_limit=equity*MaxCorrelatedUSDRiskPercent/100.0;
+   if(CurrentCorrelatedRiskMoney()+risk_money>portfolio_limit+0.01)
+      return 0.0;
+   return lots;
+  }
+
+bool RiskPermission()
+  {
+   RefreshCircuitBreakers();
+   if(g_day_halted) { g_status="HALTED: daily loss limit"; return false; }
+   if(g_week_halted) { g_status="HALTED: weekly loss limit"; return false; }
+   if(!InSession()) { g_status="WAIT: outside WAT session"; return false; }
+   return true;
+  }
+
+//+------------------------------------------------------------------+
+//| Market data, structure and signal detection                       |
+//+------------------------------------------------------------------+
+bool CopySeries(const string symbol,ENUM_TIMEFRAMES tf,int count,MqlRates &rates[])
+  {
+   ArraySetAsSeries(rates,true);
+   int copied=CopyRates(symbol,tf,1,count,rates); // closed bars only
+   return (copied>=count);
+  }
+
+bool FindLatestSwing(const MqlRates &r[],int count,bool high_side,double &level,int start_shift=2)
+  {
+   for(int i=start_shift+SwingRight;i<count-SwingLeft;i++)
+     {
+      bool ok=true;
+      double p=high_side ? r[i].high : r[i].low;
+      for(int k=1;k<=SwingLeft;k++)
+        {
+         if(high_side && r[i].high<=r[i+k].high) ok=false;
+         if(!high_side && r[i].low>=r[i+k].low) ok=false;
+        }
+      for(int k=1;k<=SwingRight;k++)
+        {
+         if(high_side && r[i].high<=r[i-k].high) ok=false;
+         if(!high_side && r[i].low>=r[i-k].low) ok=false;
+        }
+      if(ok) { level=p; return true; }
+     }
+   return false;
+  }
+
+ENUM_CISD_ENTRY_MODE EntryModeForSymbol(const string symbol)
+  {
+   if(StringFind(symbol,"EURUSD")==0) return EntryModeEURUSD;
+   if(StringFind(symbol,"XAUUSD")==0) return EntryModeXAUUSD;
+   if(StringFind(symbol,"BTCUSD")==0) return EntryModeBTCUSD;
+   return EntryMode;
+  }
+
+double ATRValue(const string symbol,ENUM_TIMEFRAMES tf,int period=14)
+  {
+   int h=iATR(symbol,tf,period);
+   if(h==INVALID_HANDLE) return 0.0;
+   double b[];
+   ArraySetAsSeries(b,true);
+   int n=CopyBuffer(h,0,1,2,b);
+   IndicatorRelease(h);
+   if(n<1) return 0.0;
+   return b[0];
+  }
+
+bool GetH4Target(const string symbol,int direction,double &target)
+  {
+   MqlRates h4[],d1[];
+   if(!CopySeries(symbol,PERIOD_H4,RATES_H4,h4)) return false;
+   if(!CopySeries(symbol,PERIOD_D1,2,d1)) return false;
+   double swing=0.0;
+   if(direction>0)
+     {
+      if(h4[0].low>=d1[0].low) return false;
+      if(!FindLatestSwing(h4,RATES_H4,true,swing)) return false;
+      target=(d1[0].high>h4[0].close && d1[0].high<swing) ? d1[0].high : swing;
+      if(target<=h4[0].close) target=MathMax(d1[0].high,swing);
+     }
+   else
+     {
+      if(h4[0].high<=d1[0].high) return false;
+      if(!FindLatestSwing(h4,RATES_H4,false,swing)) return false;
+      target=(d1[0].low<h4[0].close && d1[0].low>swing) ? d1[0].low : swing;
+      if(target>=h4[0].close) target=MathMin(d1[0].low,swing);
+     }
+   return (target>0.0);
+  }
+
+bool DetectH1Sweep(const string symbol,int direction,double &poi_level)
+  {
+   MqlRates h1[];
+   if(!CopySeries(symbol,PERIOD_H1,RATES_H1,h1)) return false;
+   double swing=0.0;
+   if(direction>0)
+     {
+      if(!FindLatestSwing(h1,RATES_H1,false,swing,3)) return false;
+      for(int i=0;i<6;i++)
+         if(h1[i].low<swing && h1[i].close>swing)
+           { poi_level=swing; return true; }
+     }
+   else
+     {
+      if(!FindLatestSwing(h1,RATES_H1,true,swing,3)) return false;
+      for(int i=0;i<6;i++)
+         if(h1[i].high>swing && h1[i].close<swing)
+           { poi_level=swing; return true; }
+     }
+   return false;
+  }
+
+double AverageClosedRange(const MqlRates &rates[],int count)
+  {
+   if(count<=0) return 0.0;
+   double sum=0.0;
+   for(int i=0;i<count;i++) sum+=rates[i].high-rates[i].low;
+   return sum/count;
+  }
+
+double EstimateProbability(double fvg_atr,double wick_body,double target_atr,double minutes_left)
+  {
+   // Deterministic conservative scoring fallback. Offline ML threshold is the gate;
+   // no claim is made that this is a fitted RandomForest probability.
+   double score=0.50;
+   score+=MathMin(0.12,MathMax(0.0,fvg_atr-0.05)*0.08);
+   score+=MathMin(0.08,MathMax(0.0,wick_body-1.0)*0.02);
+   score-=MathMin(0.10,MathMax(0.0,target_atr-2.0)*0.025);
+   if(minutes_left<60.0) score-=0.05;
+   if(minutes_left>180.0) score+=0.02;
+   return MathMax(0.0,MathMin(0.95,score));
+  }
+
+bool SpreadAllowed(const string symbol,double atr)
+  {
+   MqlTick tick;
+   if(!SymbolInfoTick(symbol,tick)) return false;
+   double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
+   if(point<=0.0) return false;
+   double spread=(tick.ask-tick.bid)/point;
+   if(MaxSpreadPoints>0.0 && spread>MaxSpreadPoints) return false;
+   if(atr>0.0 && (tick.ask-tick.bid)>atr*MaxSpreadToATR) return false;
+   return true;
+  }
+
+bool DetectSignal(const string symbol,SignalData &s)
+  {
+   s.valid=false;
+   MqlRates m5[];
+   if(!CopySeries(symbol,PERIOD_M5,RATES_M5,m5)) return false;
+   double atr=ATRValue(symbol,PERIOD_M5,14);
+   if(atr<=0.0 || !SpreadAllowed(symbol,atr)) return false;
+   double avg_range=AverageClosedRange(m5,20);
+   if(avg_range<=0.0 || atr/avg_range>MaxATR_Multiplier) return false;
+
+   // MqlRates arrays are series: [0] is most recently closed candle.
+   // CISD displacement is [0], FVG first candle is [2], with [1] middle.
+   for(int direction=1;direction>=-1;direction-=2)
+     {
+      int nmanip=0;
+      for(int n=1;n<=ManipulationMaxBars;n++)
+        {
+         bool opposing=(direction>0 ? m5[n].close<m5[n].open : m5[n].close>m5[n].open);
+         if(!opposing) break;
+         nmanip++;
+        }
+      if(nmanip<ManipulationMinBars) continue;
+      int first= nmanip;
+      double sweep=direction>0 ? m5[1].low : m5[1].high;
+      for(int k=1;k<=nmanip;k++)
+        {
+         if(direction>0) sweep=MathMin(sweep,m5[k].low);
+         else sweep=MathMax(sweep,m5[k].high);
+        }
+      double prior_swing=0.0;
+      if(!FindLatestSwing(m5,RATES_M5,direction<0,prior_swing,nmanip+2)) continue;
+      bool swept=(direction>0 ? sweep<prior_swing : sweep>prior_swing);
+      bool cisd=(direction>0 ? m5[0].close>m5[first].open : m5[0].close<m5[first].open);
+      bool fvg=(direction>0 ? m5[0].low>m5[2].high : m5[0].high<m5[2].low);
+      if(!swept || !cisd || !fvg) continue;
+
+      double fvg_low=direction>0 ? m5[2].high : m5[0].high;
+      double fvg_high=direction>0 ? m5[0].low : m5[2].low;
+      double fvg_size=MathAbs(fvg_high-fvg_low);
+      double fvg_ratio=fvg_size/atr;
+      if(fvg_ratio<MinFVG_ATR_Ratio) continue;
+
+      // A fresh FVG must not have been mitigated by any closed bar since formation.
+      bool mitigated=false;
+      for(int k=0;k<3;k++)
+        if(m5[k].low<=fvg_high && m5[k].high>=fvg_low) { if(k==0) continue; mitigated=true; }
+      if(mitigated) continue;
+
+      double h1poi=0.0,target=0.0;
+      if(!DetectH1Sweep(symbol,direction,h1poi)) continue;
+      if(!GetH4Target(symbol,direction,target)) continue;
+
+      double manip_open=m5[first].open;
+      double entry=manip_open;
+      ENUM_CISD_ENTRY_MODE mode=EntryModeForSymbol(symbol);
+      if(mode==MODE_50_MIDPOINT)
+         entry=(manip_open+sweep)/2.0;
+      double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
+      double buffer=SLBufferPoints(symbol)*point;
+      double sl=(direction>0 ? sweep-buffer : sweep+buffer);
+      double rr=MathAbs(target-entry)/MathAbs(entry-sl);
+      if(rr<MinRR) continue;
+      MqlTick tick;
+      if(!SymbolInfoTick(symbol,tick)) continue;
+      if(direction>0 && entry>=tick.ask) continue;
+      if(direction<0 && entry<=tick.bid) continue;
+
+      datetime now=WATTime();
+      MqlDateTime dt;
+      TimeToStruct(now,dt);
+      double minutes_left=(SessionEndHourWAT-dt.hour)*60.0-dt.min;
+      double wick=MathAbs(manip_open-sweep);
+      double body=MathMax(MathAbs(m5[first].close-m5[first].open),point);
+      double probability=EstimateProbability(fvg_ratio,wick/body,
+                                               MathAbs(target-m5[0].close)/atr,minutes_left);
+      if(probability<MinProbabilityThreshold) continue;
+
+      s.valid=true;
+      s.direction=direction;
+      s.entry=NormalizePrice(symbol,entry);
+      s.sl=NormalizePrice(symbol,sl);
+      s.tp=NormalizePrice(symbol,target);
+      s.fvg_low=fvg_low;
+      s.fvg_high=fvg_high;
+      s.sweep_extreme=sweep;
+      s.probability=probability;
+      s.signal_time=m5[0].time;
+      g_h1_sweep=h1poi;
+      g_cisd_level=manip_open;
+      g_fvg_low=fvg_low; g_fvg_high=fvg_high;
+      g_visual_time=s.signal_time;
+      return true;
+     }
+   return false;
+  }
+
+//+------------------------------------------------------------------+
+//| Pending-order lifecycle                                           |
+//+------------------------------------------------------------------+
+bool HasOurExposure(const string symbol)
+  {
+   for(int i=PositionsTotal()-1;i>=0;i--)
+     {
+      ulong t=PositionGetTicket(i);
+      if(t>0 && PositionGetString(POSITION_SYMBOL)==symbol &&
+         (ulong)PositionGetInteger(POSITION_MAGIC)==MagicNumber) return true;
+     }
+   for(int j=OrdersTotal()-1;j>=0;j--)
+     {
+      ulong t=OrderGetTicket(j);
+      if(t>0 && OrderGetString(ORDER_SYMBOL)==symbol &&
+         (ulong)OrderGetInteger(ORDER_MAGIC)==MagicNumber) return true;
+     }
+   return false;
+  }
+
+void CancelExpiredOrInvalidOrders()
+  {
+   datetime now=WATTime();
+   MqlDateTime dt;
+   TimeToStruct(now,dt);
+   MqlTick tick;
+   for(int i=OrdersTotal()-1;i>=0;i--)
+     {
+      ulong ticket=OrderGetTicket(i);
+      if(ticket==0) continue;
+      if((ulong)OrderGetInteger(ORDER_MAGIC)!=MagicNumber) continue;
+      string symbol=OrderGetString(ORDER_SYMBOL);
+      ENUM_ORDER_TYPE type=(ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE);
+      double tp=OrderGetDouble(ORDER_TP);
+      if(!SymbolInfoTick(symbol,tick)) continue;
+      bool tp_pre_hit=false;
+      if(type==ORDER_TYPE_BUY_LIMIT && tp>0.0 && tick.bid>=tp) tp_pre_hit=true;
+      if(type==ORDER_TYPE_SELL_LIMIT && tp>0.0 && tick.ask<=tp) tp_pre_hit=true;
+      bool expired=(dt.hour>=SessionEndHourWAT || dt.day_of_week==0 || dt.day_of_week==6);
+      if(tp_pre_hit || expired)
+        {
+         if(!trade.OrderDelete(ticket))
+            PrintFormat("CISD order delete failed ticket=%I64u retcode=%u error=%d",
+                        ticket,trade.ResultRetcode(),GetLastError());
+        }
+     }
+  }
+
+bool PlaceLimitOrder(const string symbol,const SignalData &s)
+  {
+   double risk_money=0.0;
+   double lots=CalculateLots(symbol,s.entry,s.sl,risk_money);
+   g_last_lots=lots;
+   g_last_risk_money=risk_money;
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   g_last_risk_pct=(equity>0.0 ? 100.0*risk_money/equity : 0.0);
+   if(lots<=0.0) { g_status="SKIP: risk/volume/portfolio cap"; return false; }
+
+   int stops=(int)SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL);
+   double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
+   MqlTick tick;
+   if(!SymbolInfoTick(symbol,tick)) return false;
+   if(MathAbs(s.entry-s.sl)<stops*point || MathAbs(s.tp-s.entry)<stops*point)
+     { g_status="SKIP: broker stops level"; return false; }
+
+   trade.SetExpertMagicNumber(MagicNumber);
+   trade.SetDeviationInPoints(DeviationPoints);
+   long filling=SymbolInfoInteger(symbol,SYMBOL_FILLING_MODE);
+   if((filling & SYMBOL_FILLING_FOK)==SYMBOL_FILLING_FOK)
+      trade.SetTypeFilling(ORDER_FILLING_FOK);
+   else if((filling & SYMBOL_FILLING_IOC)==SYMBOL_FILLING_IOC)
+      trade.SetTypeFilling(ORDER_FILLING_IOC);
+   else
+      trade.SetTypeFilling(ORDER_FILLING_RETURN);
+
+   // Expiration is expressed in broker/server time. WAT cutoff converted back.
+   datetime cutoff_wat=(datetime)((long)(WATTime()/86400)*86400+SessionEndHourWAT*3600);
+   datetime expiry_server=cutoff_wat-3600+BrokerGMTOffset*3600;
+   bool ok=false;
+   if(s.direction>0)
+      ok=trade.BuyLimit(lots,s.entry,symbol,s.sl,s.tp,ORDER_TIME_SPECIFIED,expiry_server,"CISD BUY");
+   else
+      ok=trade.SellLimit(lots,s.entry,symbol,s.sl,s.tp,ORDER_TIME_SPECIFIED,expiry_server,"CISD SELL");
+   if(!ok)
+     {
+      PrintFormat("CISD pending order failed %s retcode=%u (%s) error=%d",
+                  symbol,trade.ResultRetcode(),trade.ResultRetcodeDescription(),GetLastError());
+      g_status="ORDER ERROR: "+trade.ResultRetcodeDescription();
+      return false;
+     }
+   g_status="PENDING "+symbol;
+   return true;
+  }
+
+//+------------------------------------------------------------------+
+//| Chart visuals and dashboard                                       |
+//+------------------------------------------------------------------+
+void DeleteOldObjects()
+  {
+   datetime cutoff=TimeCurrent()-MaxLookbackTradingDays*86400;
+   int total=ObjectsTotal(0,0,-1);
+   for(int i=total-1;i>=0;i--)
+     {
+      string name=ObjectName(0,i,0,-1);
+      if(StringFind(name,OBJ_PREFIX)!=0) continue;
+      datetime t=(datetime)ObjectGetInteger(0,name,OBJPROP_TIME);
+      if(t>0 && t<cutoff) ObjectDelete(0,name);
+     }
+  }
+
+void DrawHLine(const string suffix,double price,color clr,const string label)
+  {
+   if(!EnableChartObjects || price<=0.0) return;
+   string name=OBJ_PREFIX+suffix;
+   if(ObjectFind(0,name)<0) ObjectCreate(0,name,OBJ_HLINE,0,0,price);
+   ObjectSetDouble(0,name,OBJPROP_PRICE,price);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,clr);
+   ObjectSetInteger(0,name,OBJPROP_STYLE,STYLE_DOT);
+   ObjectSetString(0,name,OBJPROP_TEXT,label);
+  }
+
+void DrawFVG()
+  {
+   if(!EnableChartObjects || g_visual_time<=0 || g_fvg_high<=g_fvg_low) return;
+   string name=OBJ_PREFIX+"M5_FVG_"+IntegerToString((long)g_visual_time);
+   datetime end=g_visual_time+5*60*12;
+   if(ObjectFind(0,name)<0)
+      ObjectCreate(0,name,OBJ_RECTANGLE,0,g_visual_time,g_fvg_high,end,g_fvg_low);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,clrDarkSlateBlue);
+   ObjectSetInteger(0,name,OBJPROP_FILL,true);
+   ObjectSetInteger(0,name,OBJPROP_BACK,true);
+  }
+
+void DrawDashboard()
+  {
+   if(!EnableDashboard) return;
+   double eq=AccountInfoDouble(ACCOUNT_EQUITY);
+   double dd=(g_day_start_equity>0.0 ? 100.0*(g_day_start_equity-eq)/g_day_start_equity : 0.0);
+   string session=(InSession() ? "ACTIVE" : "CLOSED");
+   string text="CISD MASTER EA\n"+
+      "Equity: $"+DoubleToString(eq,2)+"\n"+
+      "Dynamic lot: "+DoubleToString(g_last_lots,2)+"\n"+
+      "Dollar risk: $"+DoubleToString(g_last_risk_money,2)+
+      " ("+DoubleToString(g_last_risk_pct,2)+"%)\n"+
+      "WAT session: "+session+"\n"+
+      "Daily DD: "+DoubleToString(dd,2)+"%\n"+
+      "Status: "+g_status;
+   string name=OBJ_PREFIX+"DASHBOARD";
+   if(ObjectFind(0,name)<0) ObjectCreate(0,name,OBJ_LABEL,0,0,0);
+   ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
+   ObjectSetInteger(0,name,OBJPROP_XDISTANCE,12);
+   ObjectSetInteger(0,name,OBJPROP_YDISTANCE,18);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,clrWhite);
+   ObjectSetInteger(0,name,OBJPROP_FONTSIZE,9);
+   ObjectSetString(0,name,OBJPROP_FONT,"Consolas");
+   ObjectSetString(0,name,OBJPROP_TEXT,text);
+  }
+
+void RefreshD1Visuals(const string symbol)
+  {
+   MqlRates d1[];
+   if(!CopySeries(symbol,PERIOD_D1,2,d1)) return;
+   g_pdh=d1[0].high;
+   g_pdl=d1[0].low;
+   DrawHLine("PDH",g_pdh,clrTomato,"PDH");
+   DrawHLine("PDL",g_pdl,clrDeepSkyBlue,"PDL");
+  }
+
+//+------------------------------------------------------------------+
+//| Event-driven updates                                              |
+//+------------------------------------------------------------------+
+void ProcessSymbol(const string symbol)
+  {
+   if(!SymbolSelect(symbol,true)) return;
+   if(!SymbolAllowed(symbol)) return;
+
+   if(IsNewClosedBar(symbol,PERIOD_D1,g_last_d1))
+      RefreshD1Visuals(symbol);
+   if(IsNewClosedBar(symbol,PERIOD_H4,g_last_h4))
+     {
+      MqlRates h4[];
+      if(CopySeries(symbol,PERIOD_H4,RATES_H4,h4))
+        {
+         double hi=0.0,lo=0.0;
+         if(FindLatestSwing(h4,RATES_H4,true,hi)) DrawHLine("H4_SWING_HIGH",hi,clrOrange,"H4 swing high");
+         if(FindLatestSwing(h4,RATES_H4,false,lo)) DrawHLine("H4_SWING_LOW",lo,clrAqua,"H4 swing low");
+        }
+     }
+   if(IsNewClosedBar(symbol,PERIOD_H1,g_last_h1))
+     {
+      double poi=0.0;
+      if(DetectH1Sweep(symbol,1,poi) || DetectH1Sweep(symbol,-1,poi))
+         DrawHLine("H1_SWEEP",poi,clrGold,"H1 liquidity sweep");
+     }
+   if(IsNewClosedBar(symbol,PERIOD_M5,g_last_m5))
+     {
+      if(!RiskPermission()) return;
+      if(HasOurExposure(symbol)) { g_status="WAIT: existing exposure"; return; }
+      SignalData signal;
+      if(DetectSignal(symbol,signal))
+        {
+         DrawHLine("M5_CISD",g_cisd_level,clrLime,"M5 CISD");
+         DrawFVG();
+         PlaceLimitOrder(symbol,signal);
+        }
+      else g_status="SCANNING: no valid closed-bar setup";
+     }
+  }
+
+void ProcessAllSymbols()
+  {
+   string symbols[];
+   int n=StringSplit(InpAllowedSymbols,',',symbols);
+   for(int i=0;i<n;i++)
+     {
+      StringTrimLeft(symbols[i]); StringTrimRight(symbols[i]);
+      if(symbols[i]!="") ProcessSymbol(symbols[i]);
+     }
+  }
+
+int OnInit()
+  {
+   trade.SetExpertMagicNumber(MagicNumber);
+   InitializeRiskState();
+   EventSetTimer(MathMax(1,TimerSeconds));
+   g_status="READY: closed-bar monitoring";
+   ProcessAllSymbols();
+   DrawDashboard();
+   return INIT_SUCCEEDED;
+  }
+
+void OnDeinit(const int reason)
+  {
+   EventKillTimer();
+   // Keep historical structure objects; remove only the live dashboard.
+   ObjectDelete(0,OBJ_PREFIX+"DASHBOARD");
+  }
+
+void OnTimer()
+  {
+   RefreshCircuitBreakers();
+   CancelExpiredOrInvalidOrders();
+   ProcessAllSymbols();
+   DeleteOldObjects();
+   DrawDashboard();
+   ChartRedraw(0);
+  }
+
+void OnTick()
+  {
+   // Tick handler only services order invalidation; signal logic is closed-bar only.
+   CancelExpiredOrInvalidOrders();
+  }
+//+------------------------------------------------------------------+
