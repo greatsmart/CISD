@@ -26,6 +26,21 @@ The Python POI fallback scans recent opposite-colour H1 candles and rejects a ca
 | Swing availability | Long target needs a confirmed H4 swing high; short target needs a confirmed H4 swing low. | Requires both at least one confirmed H4 swing high and one confirmed H4 swing low before either direction can proceed. | Python can reject a direction when the EA has the required directional swing. |
 | Target selection | Selects the D1 extreme when it lies between the latest H4 close and the directional swing; otherwise uses the swing, with a directional fallback to the farther of the two levels if needed. | Selects whichever of the D1 extreme and directional swing is closest in absolute distance to the latest H4 close, without first filtering candidates to the correct side of that close. | Python can select a target on the wrong side of the latest H4 close; absolute-distance RR can then conceal the directional error. |
 
+## H4 parity correction implemented on the feature branch
+
+The H4 sweep and target-history inputs are now explicitly separated in both engines:
+
+| Input | Default | Purpose |
+|---|---:|---|
+| `H4SweepLookbackBars` / `h4_sweep_lookback_bars` | 1 | Number of newest closed H4 candles checked for a sweep of the previous closed D1 low/high. |
+| `H4TargetLookbackBars` / `h4_target_lookback_bars` | 30 | Closed H4 history loaded for the directional swing used in target selection. |
+
+The Python H4 qualification now mirrors the EA's current rule: it requires a D1 liquidity sweep within the configured sweep window; an H4 swing sweep is not a substitute. It requires only the directionally relevant H4 swing (high for long, low for short), and applies the EA's D1-extreme-versus-swing target-selection formula rather than selecting by absolute distance.
+
+The Python CLI exposes `--h4-sweep-lookback-bars` and `--h4-target-lookback-bars`; the calibrated EA input export includes both values. The EA exposes matching inputs and defaults. The strict parity baseline is therefore 1 sweep bar / 30 target-history bars. The sweep window can later be varied independently without changing target history.
+
+Synthetic tests are added in `tests/test_h4_ea_parity.py` for defaults, the one-bar boundary, configurable sweep windows, rejection of the H4-swing fallback, directional swing requirements, and EA target-selection precedence. These tests still need to be run locally together with the full suite.
+
 ## Shared timing and swing notes
 
 - EA `CopySeries` reads closed bars only using MT5 shift 1.
