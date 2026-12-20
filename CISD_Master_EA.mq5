@@ -70,7 +70,7 @@ datetime g_visual_time=0;
 long g_timer_calls=0;
 struct ScanDiagnostics
   {
-   long bars_scanned,market_data_rejects,spread_rejects,range_rejects;
+   long bars_scanned,market_data_rejects,range_rejects;
    long long_attempts,short_attempts,long_manip_rejects,short_manip_rejects;
    long spread_samples;
    double spread_ratio_sum,spread_ratio_max;
@@ -901,8 +901,8 @@ void PrintScanDiagnostics(const string symbol,int slot)
    PrintFormat("CISD_FVG_DIAG symbol=%s insufficient_sequence=%I64d triplets=%I64d raw_gaps=%I64d mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
       symbol,d.fvg_insufficient_sequence,d.fvg_triplets_scanned,d.fvg_raw_gap_candidates,
       d.fvg_mitigated_rejects,d.fvg_size_rejects,d.fvg_adjacency_rejects,d.fvg_eligible_candidates);
-   PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread_gate_reject=%I64d spread_ratio_avg=%.4f spread_ratio_max=%.4f range=%I64d long_try=%I64d short_try=%I64d long_manip_reject=%I64d short_manip_reject=%I64d manip_total=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
-      symbol,d.bars_scanned,d.market_data_rejects,d.spread_rejects,spread_avg,d.spread_ratio_max,d.range_rejects,
+   PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread_samples=%I64d spread_ratio_avg=%.4f spread_ratio_max=%.4f range=%I64d long_try=%I64d short_try=%I64d long_manip_reject=%I64d short_manip_reject=%I64d manip_total=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
+      symbol,d.bars_scanned,d.market_data_rejects,d.spread_samples,spread_avg,d.spread_ratio_max,d.range_rejects,
       d.long_attempts,d.short_attempts,d.long_manip_rejects,d.short_manip_rejects,d.manipulation_rejects,d.structure_rejects,d.sweep_rejects,d.cisd_rejects,
       d.fvg_rejects,d.h1_rejects,d.h4_rejects,d.rr_rejects,d.entry_rejects,
       d.probability_rejects,d.valid_signals,d.risk_permission_rejects,
