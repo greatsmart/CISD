@@ -130,3 +130,33 @@ def test_filled_position_remains_managed_after_pending_order_session_expiry():
     assert trade["filled"] is True
     assert trade["outcome"] == "WIN"
     assert trade["exit_time"] == index[1]
+
+
+def test_simulator_blocks_new_setup_while_same_symbol_trade_is_open():
+    tz = "Africa/Lagos"
+    signal_time = pd.Timestamp("2026-01-05 09:00", tz=tz)
+    second_signal = pd.Timestamp("2026-01-05 09:05", tz=tz)
+    index = pd.DatetimeIndex([
+        pd.Timestamp("2026-01-05 09:05", tz=tz),
+        pd.Timestamp("2026-01-05 09:10", tz=tz),
+    ])
+    bars = pd.DataFrame(
+        {
+            "open": [1.1000, 1.1010],
+            "high": [1.1002, 1.1021],
+            "low": [1.0998, 1.1005],
+            "close": [1.1001, 1.1018],
+            "volume": [100, 100],
+            "spread": [0.0, 0.0],
+        },
+        index=index,
+    )
+    setups = pd.DataFrame([
+        {"time": signal_time, "symbol": "EURUSD", "direction": 1,
+         "entry": 1.1000, "sl": 1.0990, "tp": 1.1020, "rr": 2.0},
+        {"time": second_signal, "symbol": "EURUSD", "direction": 1,
+         "entry": 1.1000, "sl": 1.0990, "tp": 1.1020, "rr": 2.0},
+    ])
+    result = simulate_setups("EURUSD", setups, bars, 100_000.0, Config())
+    assert result.iloc[0]["outcome"] == "WIN"
+    assert result.iloc[1]["outcome"] == "SKIP_EXISTING_EXPOSURE"
