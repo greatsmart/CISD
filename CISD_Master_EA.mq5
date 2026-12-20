@@ -68,6 +68,16 @@ double   g_last_lots=0.0, g_last_risk_money=0.0, g_last_risk_pct=0.0;
 double   g_pdh=0.0, g_pdl=0.0, g_h1_sweep=0.0, g_cisd_level=0.0;
 double   g_fvg_low=0.0, g_fvg_high=0.0;
 datetime g_visual_time=0;
+long g_timer_calls=0;
+struct ScanDiagnostics
+  {
+   long bars_scanned,market_data_rejects,spread_rejects,range_rejects;
+   long manipulation_rejects,structure_rejects,sweep_rejects,cisd_rejects,fvg_rejects;
+   long h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
+   long valid_signals,risk_permission_rejects,existing_exposure_skips;
+   long risk_volume_rejects,broker_stop_rejects,order_send_rejects,orders_placed;
+  };
+ScanDiagnostics g_diag[MAX_TRACKED_SYMBOLS];
 
 struct SignalData
   {
@@ -456,12 +466,18 @@ bool SpreadAllowed(const string symbol,double atr)
 bool DetectSignal(const string symbol,SignalData &s)
   {
    s.valid=false;
+   int diag_slot=SymbolSlot(symbol);
    MqlRates m5[];
-   if(!CopySeries(symbol,PERIOD_M5,RATES_M5,m5)) return false;
+   if(!CopySeries(symbol,PERIOD_M5,RATES_M5,m5))
+     { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; return false; }
    double atr=ATRValue(symbol,PERIOD_M5,14);
-   if(atr<=0.0 || !SpreadAllowed(symbol,atr)) return false;
+   if(atr<=0.0)
+     { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; return false; }
+   if(!SpreadAllowed(symbol,atr))
+     { if(diag_slot>=0) g_diag[diag_slot].spread_rejects++; return false; }
    double avg_range=AverageClosedRange(m5,20);
-   if(avg_range<=0.0 || atr/avg_range>MaxATR_Multiplier) return false;
+   if(avg_range<=0.0 || atr/avg_range>MaxATR_Multiplier)
+     { if(diag_slot>=0) g_diag[diag_slot].range_rejects++; return false; }
 
    // MqlRates arrays are series: [0] is most recently closed candle.
    // CISD displacement is [0], FVG first candle is [2], with [1] middle.
@@ -474,7 +490,8 @@ bool DetectSignal(const string symbol,SignalData &s)
          if(!opposing) break;
          nmanip++;
         }
-      if(nmanip<ManipulationMinBars) continue;
+      if(nmanip<ManipulationMinBars)
+        { if(diag_slot>=0) g_diag[diag_slot].manipulation_rejects++; continue; }
       int first= nmanip;
       double sweep=direction>0 ? m5[1].low : m5[1].high;
       for(int k=1;k<=nmanip;k++)
@@ -483,17 +500,24 @@ bool DetectSignal(const string symbol,SignalData &s)
          else sweep=MathMax(sweep,m5[k].high);
         }
       double prior_swing=0.0;
-      if(!FindLatestSwing(m5,RATES_M5,direction<0,prior_swing,nmanip+2)) continue;
+      if(!FindLatestSwing(m5,RATES_M5,direction<0,prior_swing,nmanip+2))
+        { if(diag_slot>=0) g_diag[diag_slot].structure_rejects++; continue; }
       bool swept=(direction>0 ? sweep<prior_swing : sweep>prior_swing);
+      if(!swept)
+        { if(diag_slot>=0) g_diag[diag_slot].sweep_rejects++; continue; }
       bool cisd=(direction>0 ? m5[0].close>m5[first].open : m5[0].close<m5[first].open);
+      if(!cisd)
+        { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
       bool fvg=(direction>0 ? m5[0].low>m5[2].high : m5[0].high<m5[2].low);
-      if(!swept || !cisd || !fvg) continue;
+      if(!fvg)
+        { if(diag_slot>=0) g_diag[diag_slot].fvg_rejects++; continue; }
 
       double fvg_low=direction>0 ? m5[2].high : m5[0].high;
       double fvg_high=direction>0 ? m5[0].low : m5[2].low;
       double fvg_size=MathAbs(fvg_high-fvg_low);
       double fvg_ratio=fvg_size/atr;
-      if(fvg_ratio<MinFVG_ATR_Ratio) continue;
+      if(fvg_ratio<MinFVG_ATR_Ratio)
+        { if(diag_slot>=0) g_diag[diag_slot].fvg_rejects++; continue; }
 
       // The FVG is confirmed by the most recently closed candle (m5[0]).
       // m5[1] and m5[2] are formation candles, not post-formation mitigation.
@@ -502,8 +526,10 @@ bool DetectSignal(const string symbol,SignalData &s)
       // The resting limit order below waits for a later retracement into the zone.
 
       double h1poi=0.0,target=0.0;
-      if(!DetectH1Sweep(symbol,direction,h1poi)) continue;
-      if(!GetH4Target(symbol,direction,target)) continue;
+      if(!DetectH1Sweep(symbol,direction,h1poi))
+        { if(diag_slot>=0) g_diag[diag_slot].h1_rejects++; continue; }
+      if(!GetH4Target(symbol,direction,target))
+        { if(diag_slot>=0) g_diag[diag_slot].h4_rejects++; continue; }
 
       double manip_open=m5[first].open;
       double entry=manip_open;
@@ -514,11 +540,13 @@ bool DetectSignal(const string symbol,SignalData &s)
       double buffer=SLBufferPoints(symbol)*point;
       double sl=(direction>0 ? sweep-buffer : sweep+buffer);
       double rr=MathAbs(target-entry)/MathAbs(entry-sl);
-      if(rr<MinRR) continue;
+      if(rr<MinRR)
+        { if(diag_slot>=0) g_diag[diag_slot].rr_rejects++; continue; }
       MqlTick tick;
-      if(!SymbolInfoTick(symbol,tick)) continue;
-      if(direction>0 && entry>=tick.ask) continue;
-      if(direction<0 && entry<=tick.bid) continue;
+      if(!SymbolInfoTick(symbol,tick))
+        { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; continue; }
+      if((direction>0 && entry>=tick.ask) || (direction<0 && entry<=tick.bid))
+        { if(diag_slot>=0) g_diag[diag_slot].entry_rejects++; continue; }
 
       double minutes_left=240.0;
       if(EnableWATSessionFilter)
@@ -532,9 +560,11 @@ bool DetectSignal(const string symbol,SignalData &s)
       double body=MathMax(MathAbs(m5[first].close-m5[first].open),point);
       double probability=EstimateProbability(fvg_ratio,wick/body,
                                                MathAbs(target-m5[0].close)/atr,minutes_left);
-      if(probability<MinProbabilityThreshold) continue;
+      if(probability<MinProbabilityThreshold)
+        { if(diag_slot>=0) g_diag[diag_slot].probability_rejects++; continue; }
 
       s.valid=true;
+      if(diag_slot>=0) g_diag[diag_slot].valid_signals++;
       s.direction=direction;
       s.entry=NormalizePrice(symbol,entry);
       s.sl=NormalizePrice(symbol,sl);
@@ -610,14 +640,17 @@ bool PlaceLimitOrder(const string symbol,const SignalData &s)
    g_last_risk_money=risk_money;
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    g_last_risk_pct=(equity>0.0 ? 100.0*risk_money/equity : 0.0);
-   if(lots<=0.0) { g_status="SKIP: risk/volume/portfolio cap"; return false; }
+   int diag_slot=SymbolSlot(symbol);
+   if(lots<=0.0)
+     { if(diag_slot>=0) g_diag[diag_slot].risk_volume_rejects++; g_status="SKIP: risk/volume/portfolio cap"; return false; }
 
    int stops=(int)SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL);
    double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
    MqlTick tick;
-   if(!SymbolInfoTick(symbol,tick)) return false;
+   if(!SymbolInfoTick(symbol,tick))
+     { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; return false; }
    if(MathAbs(s.entry-s.sl)<stops*point || MathAbs(s.tp-s.entry)<stops*point)
-     { g_status="SKIP: broker stops level"; return false; }
+     { if(diag_slot>=0) g_diag[diag_slot].broker_stop_rejects++; g_status="SKIP: broker stops level"; return false; }
 
    trade.SetExpertMagicNumber(MagicNumber);
    trade.SetDeviationInPoints(DeviationPoints);
@@ -648,9 +681,11 @@ bool PlaceLimitOrder(const string symbol,const SignalData &s)
      {
       PrintFormat("CISD pending order failed %s retcode=%u (%s) error=%d",
                   symbol,trade.ResultRetcode(),trade.ResultRetcodeDescription(),GetLastError());
+      if(diag_slot>=0) g_diag[diag_slot].order_send_rejects++;
       g_status="ORDER ERROR: "+trade.ResultRetcodeDescription();
       return false;
      }
+   if(diag_slot>=0) g_diag[diag_slot].orders_placed++;
    g_status="PENDING "+symbol;
    return true;
   }
@@ -747,6 +782,19 @@ int SymbolSlot(const string symbol)
    return -1;
   }
 
+void PrintScanDiagnostics(const string symbol,int slot)
+  {
+   if(slot<0 || slot>=MAX_TRACKED_SYMBOLS) return;
+   ScanDiagnostics d=g_diag[slot];
+   PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread=%I64d range=%I64d manip=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
+      symbol,d.bars_scanned,d.market_data_rejects,d.spread_rejects,d.range_rejects,
+      d.manipulation_rejects,d.structure_rejects,d.sweep_rejects,d.cisd_rejects,
+      d.fvg_rejects,d.h1_rejects,d.h4_rejects,d.rr_rejects,d.entry_rejects,
+      d.probability_rejects,d.valid_signals,d.risk_permission_rejects,
+      d.existing_exposure_skips,d.risk_volume_rejects,d.broker_stop_rejects,
+      d.order_send_rejects,d.orders_placed);
+  }
+
 void ProcessSymbol(const string symbol)
   {
    if(!SymbolSelect(symbol,true)) return;
@@ -774,8 +822,13 @@ void ProcessSymbol(const string symbol)
      }
    if(IsNewClosedBar(symbol,PERIOD_M5,g_last_m5[slot]))
      {
-      if(!RiskPermission()) return;
-      if(HasOurExposure(symbol)) { g_status="WAIT: existing exposure"; return; }
+      g_diag[slot].bars_scanned++;
+      if(g_diag[slot].bars_scanned==1 || g_diag[slot].bars_scanned%288==0)
+         PrintScanDiagnostics(symbol,slot);
+      if(!RiskPermission())
+        { g_diag[slot].risk_permission_rejects++; return; }
+      if(HasOurExposure(symbol))
+        { g_diag[slot].existing_exposure_skips++; g_status="WAIT: existing exposure"; return; }
       SignalData signal;
       if(DetectSignal(symbol,signal))
         {
@@ -800,6 +853,9 @@ void ProcessAllSymbols()
 
 int OnInit()
   {
+   PrintFormat("CISD_DIAG_INIT symbols=%s timer_seconds=%d wat_filter=%s magic=%I64u",
+               InpAllowedSymbols,MathMax(1,TimerSeconds),
+               (EnableWATSessionFilter ? "true" : "false"),MagicNumber);
    trade.SetExpertMagicNumber(MagicNumber);
    InitializeRiskState();
    EventSetTimer(MathMax(1,TimerSeconds));
@@ -812,12 +868,22 @@ int OnInit()
 void OnDeinit(const int reason)
   {
    EventKillTimer();
+   string symbols[];
+   int n=StringSplit(InpAllowedSymbols,',',symbols);
+   for(int i=0;i<n;i++)
+     {
+      StringTrimLeft(symbols[i]); StringTrimRight(symbols[i]);
+      int slot=SymbolSlot(symbols[i]);
+      if(slot>=0) PrintScanDiagnostics(symbols[i],slot);
+     }
+   PrintFormat("CISD_DIAG_DEINIT timer_calls=%I64d reason=%d",g_timer_calls,reason);
    // Keep historical structure objects; remove only the live dashboard.
    ObjectDelete(0,OBJ_PREFIX+"DASHBOARD");
   }
 
 void OnTimer()
   {
+   g_timer_calls++;
    RefreshCircuitBreakers();
    CancelExpiredOrInvalidOrders();
    ProcessAllSymbols();
