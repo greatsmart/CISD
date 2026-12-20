@@ -79,7 +79,6 @@ FEATURES = (
     "ATR_Regime",
     "SessionCode",
     "BreakerOverlap",
-    "FillDelayBars",
 )
 EA_INPUT_NAMES = (
     "MinFVG_ATR_Ratio",
@@ -639,7 +638,18 @@ def risk_of_ruin(win_rate: float, payoff_R: float, risk_fraction: float,
     }
 
 def correlation_matrix(returns: dict[str, pd.Series]) -> pd.DataFrame:
-    frame = pd.concat(returns, axis=1).dropna(how="all")
+    """Correlate timestamp-indexed return series using exact time alignment."""
+    if not returns:
+        return pd.DataFrame()
+    normalized = {}
+    for symbol, series in returns.items():
+        if not isinstance(series.index, pd.DatetimeIndex):
+            raise ValueError(f"{symbol} returns must have a DatetimeIndex")
+        values = pd.to_numeric(series, errors="coerce").dropna()
+        if values.index.tz is None:
+            raise ValueError(f"{symbol} return index must be timezone-aware")
+        normalized[symbol] = values.sort_index()
+    frame = pd.concat(normalized, axis=1).dropna(how="all")
     return frame.corr(min_periods=30)
 
 def rr_sensitivity(entry: float, sl: float, tp: float,
@@ -886,8 +896,17 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
         if not simulated.empty:
             simulated.to_csv(outdir / f"{symbol}_setups_and_fills.csv", index=False)
             all_trades.append(simulated)
-            valid = simulated.loc[simulated["R"].notna(), "R"]
-            returns_by_symbol[symbol] = valid
+            valid_rows = simulated.loc[
+                simulated["R"].notna() & simulated["exit_time"].notna(),
+                ["exit_time", "R"],
+            ].copy()
+            if not valid_rows.empty:
+                # Align realized outcomes on WAT calendar dates. Multiple exits
+                # on one date are aggregated in R units; absent dates remain NaN.
+                exit_times = pd.to_datetime(valid_rows["exit_time"], utc=True).dt.tz_convert(WAT)
+                valid_rows["session_date"] = exit_times.dt.normalize()
+                daily_r = valid_rows.groupby("session_date")["R"].sum()
+                returns_by_symbol[symbol] = daily_r
     combined = pd.concat(all_trades, ignore_index=True) if all_trades else pd.DataFrame()
     if not combined.empty:
         combined.sort_values("time").to_csv(outdir / "all_setups_and_fills.csv", index=False)
