@@ -621,7 +621,6 @@ bool DetectSignal(const string symbol,SignalData &s)
                         TimeToString(m5[newest].time,TIME_DATE|TIME_MINUTES),
                         bullish_gap_delta,bearish_gap_delta,gap_delta,
                         (candidate_gap ? "true" : "false"));
-            if(g_diag[diag_slot].fvg_triplet_debug_samples<=0) { /* no-op: counter is diagnostic only */ }
            }
          if(!candidate_gap) continue;
          g_diag[diag_slot].fvg_raw_gap_candidates++;
