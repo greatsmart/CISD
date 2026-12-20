@@ -56,7 +56,9 @@ input bool               EnableChartObjects=true;
 #define RATES_M5 32
 #define OBJ_PREFIX "CISD_"
 
-datetime g_last_d1=0, g_last_h4=0, g_last_h1=0, g_last_m5=0;
+#define MAX_TRACKED_SYMBOLS 16
+datetime g_last_d1[MAX_TRACKED_SYMBOLS], g_last_h4[MAX_TRACKED_SYMBOLS];
+datetime g_last_h1[MAX_TRACKED_SYMBOLS], g_last_m5[MAX_TRACKED_SYMBOLS];
 double   g_day_start_equity=0.0, g_week_start_equity=0.0;
 int      g_day_key=-1, g_week_key=-1;
 bool     g_day_halted=false, g_week_halted=false;
@@ -708,14 +710,29 @@ void RefreshD1Visuals(const string symbol)
 //+------------------------------------------------------------------+
 //| Event-driven updates                                              |
 //+------------------------------------------------------------------+
+int SymbolSlot(const string symbol)
+  {
+   string symbols[];
+   int n=StringSplit(InpAllowedSymbols,',',symbols);
+   for(int i=0;i<n && i<MAX_TRACKED_SYMBOLS;i++)
+     {
+      StringTrimLeft(symbols[i]);
+      StringTrimRight(symbols[i]);
+      if(symbols[i]==symbol) return i;
+     }
+   return -1;
+  }
+
 void ProcessSymbol(const string symbol)
   {
    if(!SymbolSelect(symbol,true)) return;
    if(!SymbolAllowed(symbol)) return;
+   int slot=SymbolSlot(symbol);
+   if(slot<0) return;
 
-   if(IsNewClosedBar(symbol,PERIOD_D1,g_last_d1))
+   if(IsNewClosedBar(symbol,PERIOD_D1,g_last_d1[slot]))
       RefreshD1Visuals(symbol);
-   if(IsNewClosedBar(symbol,PERIOD_H4,g_last_h4))
+   if(IsNewClosedBar(symbol,PERIOD_H4,g_last_h4[slot]))
      {
       MqlRates h4[];
       if(CopySeries(symbol,PERIOD_H4,RATES_H4,h4))
@@ -725,13 +742,13 @@ void ProcessSymbol(const string symbol)
          if(FindLatestSwing(h4,RATES_H4,false,lo)) DrawHLine("H4_SWING_LOW",lo,clrAqua,"H4 swing low");
         }
      }
-   if(IsNewClosedBar(symbol,PERIOD_H1,g_last_h1))
+   if(IsNewClosedBar(symbol,PERIOD_H1,g_last_h1[slot]))
      {
       double poi=0.0;
       if(DetectH1Sweep(symbol,1,poi) || DetectH1Sweep(symbol,-1,poi))
          DrawHLine("H1_SWEEP",poi,clrGold,"H1 liquidity sweep");
      }
-   if(IsNewClosedBar(symbol,PERIOD_M5,g_last_m5))
+   if(IsNewClosedBar(symbol,PERIOD_M5,g_last_m5[slot]))
      {
       if(!RiskPermission()) return;
       if(HasOurExposure(symbol)) { g_status="WAIT: existing exposure"; return; }
