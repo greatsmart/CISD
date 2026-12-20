@@ -77,6 +77,7 @@ struct ScanDiagnostics
    double spread_ratio_sum,spread_ratio_max;
    long manipulation_rejects,structure_rejects,sweep_rejects,cisd_rejects,fvg_rejects;
    long manipulation_passes,structure_passes,sweep_passes,cisd_passes;
+   long manipulation_cap_hits,manipulation_extra_bars,manipulation_max_observed_run;
    long fvg_pattern_passes,fvg_size_passes,fvg_pattern_rejects,fvg_size_rejects,fvg_debug_samples;
    long fvg_insufficient_sequence,fvg_triplets_scanned,fvg_raw_gap_candidates;
    long fvg_triplet_debug_samples;
@@ -504,6 +505,27 @@ bool DetectSignal(const string symbol,SignalData &s)
          if(direction>0) g_diag[diag_slot].long_attempts++;
          else g_diag[diag_slot].short_attempts++;
         }
+      // Diagnostic only: measure the full contiguous opposing-candle run
+      // beyond the configured cap without changing the active strategy window.
+      int observed_manip_run=0;
+      for(int n=1;n<ArraySize(m5);n++)
+        {
+         if((m5[n-1].time-m5[n].time)!=PeriodSeconds(PERIOD_M5)) break;
+         bool opposing=(direction>0 ? m5[n].close<m5[n].open : m5[n].close>m5[n].open);
+         if(!opposing) break;
+         observed_manip_run++;
+        }
+      if(diag_slot>=0)
+        {
+         g_diag[diag_slot].manipulation_max_observed_run=
+            (long)MathMax(g_diag[diag_slot].manipulation_max_observed_run,observed_manip_run);
+         if(observed_manip_run>ManipulationMaxBars)
+           {
+            g_diag[diag_slot].manipulation_cap_hits++;
+            g_diag[diag_slot].manipulation_extra_bars+=observed_manip_run-ManipulationMaxBars;
+           }
+        }
+
       int nmanip=0;
       for(int n=1;n<=ManipulationMaxBars;n++)
         {
@@ -944,6 +966,9 @@ void PrintScanDiagnostics(const string symbol,int slot)
       symbol,d.fvg_insufficient_sequence,d.fvg_triplets_scanned,d.fvg_raw_gap_candidates,
       d.fvg_closest_gap_shortfall,d.fvg_closest_gap_shortfall_atr,
       d.fvg_mitigated_rejects,d.fvg_size_rejects,d.fvg_adjacency_rejects,d.fvg_eligible_candidates);
+   PrintFormat("CISD_MANIP_CAP_DIAG symbol=%s configured_max=%d cap_hits=%I64d extra_bars=%I64d max_observed_run=%I64d",
+      symbol,ManipulationMaxBars,d.manipulation_cap_hits,d.manipulation_extra_bars,
+      d.manipulation_max_observed_run);
    PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread_samples=%I64d spread_ratio_avg=%.4f spread_ratio_max=%.4f range=%I64d long_try=%I64d short_try=%I64d long_manip_reject=%I64d short_manip_reject=%I64d manip_total=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
       symbol,d.bars_scanned,d.market_data_rejects,d.spread_samples,spread_avg,d.spread_ratio_max,d.range_rejects,
       d.long_attempts,d.short_attempts,d.long_manip_rejects,d.short_manip_rejects,d.manipulation_rejects,d.structure_rejects,d.sweep_rejects,d.cisd_rejects,
