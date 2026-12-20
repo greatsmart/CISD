@@ -634,7 +634,12 @@ def expectancy(r_multiples: Iterable[float]) -> dict[str, float]:
 
 def risk_of_ruin(win_rate: float, payoff_R: float, risk_fraction: float,
                  n_trades: int = 100, runs: int = 200_000, seed: int = 42) -> dict[str, float]:
-    """Monte Carlo finite-horizon probability of equity <= 0 and loss-streak events."""
+    """Estimate finite-horizon 50% capital-loss risk and loss-streak probabilities.
+
+    With fractional-risk sizing and risk_fraction < 1, equity cannot mathematically
+    reach zero after a sequence of ordinary -1R losses. A 50% loss of starting
+    capital is therefore used as an explicit practical ruin threshold.
+    """
     if not (0 <= win_rate <= 1 and payoff_R >= 0 and 0 < risk_fraction < 1):
         raise ValueError("invalid RoR inputs")
     rng = np.random.default_rng(seed)
@@ -643,14 +648,15 @@ def risk_of_ruin(win_rate: float, payoff_R: float, risk_fraction: float,
     equity = np.ones(runs)
     max_streak = np.zeros(runs, dtype=int)
     streak = np.zeros(runs, dtype=int)
-    ruined = np.zeros(runs, dtype=bool)
+    below_half = np.zeros(runs, dtype=bool)
     for j in range(n_trades):
         equity *= (1.0 + risk_fraction * returns[:, j])
         streak = np.where(wins[:, j], 0, streak + 1)
         max_streak = np.maximum(max_streak, streak)
-        ruined |= equity <= 0
+        below_half |= equity <= 0.5
     return {
-        "finite_horizon_ruin_probability": float(ruined.mean()),
+        "probability_of_50pct_capital_loss": float(below_half.mean()),
+        "ruin_threshold_equity_multiple": 0.5,
         "p_at_least_5_losses": float((max_streak >= 5).mean()),
         "p_at_least_8_losses": float((max_streak >= 8).mean()),
         "p_at_least_10_losses": float((max_streak >= 10).mean()),
