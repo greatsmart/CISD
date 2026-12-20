@@ -495,11 +495,11 @@ bool DetectSignal(const string symbol,SignalData &s)
       double fvg_ratio=fvg_size/atr;
       if(fvg_ratio<MinFVG_ATR_Ratio) continue;
 
-      // A fresh FVG must not have been mitigated by any closed bar since formation.
-      bool mitigated=false;
-      for(int k=0;k<3;k++)
-        if(m5[k].low<=fvg_high && m5[k].high>=fvg_low) { if(k==0) continue; mitigated=true; }
-      if(mitigated) continue;
+      // The FVG is confirmed by the most recently closed candle (m5[0]).
+      // m5[1] and m5[2] are formation candles, not post-formation mitigation.
+      // Do not test the three formation candles against their own FVG zone:
+      // m5[2] touches the boundary by definition and would reject valid FVGs.
+      // The resting limit order below waits for a later retracement into the zone.
 
       double h1poi=0.0,target=0.0;
       if(!DetectH1Sweep(symbol,direction,h1poi)) continue;
