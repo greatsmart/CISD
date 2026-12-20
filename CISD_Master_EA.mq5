@@ -576,7 +576,8 @@ bool DetectSignal(const string symbol,SignalData &s)
          double distance=0.0;
          if(entry<candidate_low) distance=candidate_low-entry;
          else if(entry>candidate_high) distance=entry-candidate_high;
-         if(distance>MaxAdjacentATRMultiplier*atr) continue;
+         double distance_tolerance=1e-12*MathMax(1.0,MathMax(MathAbs(entry),atr));
+         if(distance>MaxAdjacentATRMultiplier*atr+distance_tolerance) continue;
          // Newest-first iteration preserves the latest gap when distances tie.
          if(!fvg_found || distance<best_fvg_distance)
            {
