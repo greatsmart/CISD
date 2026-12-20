@@ -35,7 +35,7 @@ The H4 sweep and target-history inputs are now explicitly separated in both engi
 | `H4SweepLookbackBars` / `h4_sweep_lookback_bars` | 1 | Number of newest closed H4 candles checked for a sweep of the previous closed D1 low/high. |
 | `H4TargetLookbackBars` / `h4_target_lookback_bars` | 30 | Closed H4 history loaded for the directional swing used in target selection. |
 
-The Python H4 qualification now mirrors the EA's current rule: it requires a D1 liquidity sweep within the configured sweep window; an H4 swing sweep is not a substitute. It requires only the directionally relevant H4 swing (high for long, low for short), and applies the EA's D1-extreme-versus-swing target-selection formula rather than selecting by absolute distance.
+The Python H4 qualification now mirrors the EA's current rule: it requires a D1 liquidity sweep within the configured sweep window; an H4 swing sweep is not a substitute. It requires only the directionally relevant H4 swing (high for long, low for short), applies the EA's D1-extreme-versus-swing target-selection formula rather than selecting by absolute distance, and reproduces the EA's additional two-closed-bar swing eligibility delay (`FindLatestSwing` starts at series shift 2).
 
 The Python CLI exposes `--h4-sweep-lookback-bars` and `--h4-target-lookback-bars`; the calibrated EA input export includes both values. The EA exposes matching inputs and defaults. The strict parity baseline is therefore 1 sweep bar / 30 target-history bars. The sweep window can later be varied independently without changing target history.
 
