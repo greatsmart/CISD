@@ -1242,6 +1242,8 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
     save_json(outdir / "calibrated_ea_inputs.json", {
         "MinFVG_ATR_Ratio": ml_result.get("MinFVG_ATR_Ratio", cfg.min_fvg_atr_ratio),
         "MaxAdjacentATRMultiplier": cfg.max_adjacent_atr_multiplier,
+        "H4SweepLookbackBars": cfg.h4_sweep_lookback_bars,
+        "H4TargetLookbackBars": cfg.h4_target_lookback_bars,
         "MaxATR_Multiplier": ml_result.get("MaxATR_Multiplier", cfg.max_atr_multiplier),
         "MinProbabilityThreshold": ml_result.get("MinProbabilityThreshold", cfg.min_probability_threshold),
         "EntryMode": {
