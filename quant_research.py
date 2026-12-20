@@ -555,10 +555,25 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
             # If TP is touched before or in the same ambiguous bar as the limit
             # entry, cancel rather than assume a favorable intrabar sequence.
             target_touched = high >= float(s.tp) if int(s.direction) > 0 else low <= float(s.tp)
-            if target_touched:
+            entry_touched = low <= float(s.entry) <= high
+            if target_touched and not entry_touched:
                 outcome, exit_at = "CANCEL_TP_BEFORE_FILL", ts
                 break
-            if not (low <= float(s.entry) <= high):
+            if target_touched and entry_touched:
+                # Intrabar order is unknowable. If the stop was also touched,
+                # assume entry then stop (worst case); otherwise cancel rather
+                # than assume entry preceded the target.
+                stop_touched = (
+                    low <= float(s.sl) if int(s.direction) > 0
+                    else high >= float(s.sl)
+                )
+                if stop_touched:
+                    filled_at = ts
+                    outcome, exit_at = "LOSS", ts
+                else:
+                    outcome, exit_at = "CANCEL_TP_BEFORE_FILL", ts
+                break
+            if not entry_touched:
                 continue
 
             filled_at = ts
