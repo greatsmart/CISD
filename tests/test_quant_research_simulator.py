@@ -482,3 +482,39 @@ def test_optional_wat_filter_expires_unfilled_pending_order_at_2100():
     trade = result.iloc[0]
     assert bool(trade["filled"]) is False
     assert trade["outcome"] == "EXPIRED"
+
+
+def test_spread_inclusive_sizing_reduces_lots_without_exceeding_risk_budget():
+    from quant_research import size_position
+
+    cfg = Config()
+    no_spread_lots, no_spread_risk, no_spread_ok = size_position(
+        "EURUSD", 1.1000, 1.0990, 100_000.0, cfg, spread_price=0.0
+    )
+    wide_spread_lots, wide_spread_risk, wide_spread_ok = size_position(
+        "EURUSD", 1.1000, 1.0990, 100_000.0, cfg, spread_price=0.0002
+    )
+    assert no_spread_ok and wide_spread_ok
+    assert wide_spread_lots < no_spread_lots
+    assert wide_spread_risk <= 1_500.0 + 1e-8
+    assert no_spread_risk <= 1_500.0 + 1e-8
+
+
+def test_spread_adjusted_rr_rejects_gross_two_to_one_without_moving_levels():
+    from quant_research import _spread_adjusted_reward_risk
+
+    entry, stop, target = 1.1000, 1.0990, 1.1020
+    gross_rr, net_rr = _spread_adjusted_reward_risk(
+        entry, stop, target, spread_price=0.0002
+    )
+    assert gross_rr == pytest.approx(2.0)
+    assert net_rr == pytest.approx(1.5)
+    # Cost adjustment affects the gate, not the strategy's structural prices.
+    assert (entry, stop, target) == (1.1000, 1.0990, 1.1020)
+
+
+def test_spread_adjusted_rr_rejects_missing_or_invalid_spread():
+    from quant_research import _spread_adjusted_reward_risk
+
+    assert _spread_adjusted_reward_risk(1.1, 1.099, 1.102, float("nan")) == (0.0, 0.0)
+    assert _spread_adjusted_reward_risk(1.1, 1.099, 1.102, -0.0001) == (0.0, 0.0)
