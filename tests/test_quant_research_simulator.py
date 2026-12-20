@@ -62,3 +62,19 @@ def test_simulator_marks_unresolved_filled_trade_as_censored():
     assert trade["filled"] is True
     assert trade["outcome"] == "OPEN_AT_DATA_END"
     assert pd.isna(trade["R"])
+
+
+def test_higher_timeframe_filter_excludes_forming_candles():
+    from quant_research import _closed_bars_asof
+
+    tz = "Africa/Lagos"
+    exec_open = pd.Timestamp("2026-01-05 10:55", tz=tz)  # M5 closes at 11:00
+    h1_index = pd.DatetimeIndex([
+        pd.Timestamp("2026-01-05 09:00", tz=tz),  # closes at 10:00
+        pd.Timestamp("2026-01-05 10:00", tz=tz),  # closes at 11:00
+        pd.Timestamp("2026-01-05 11:00", tz=tz),  # still future
+    ])
+    h1 = pd.DataFrame({"close": [1.0, 2.0, 3.0]}, index=h1_index)
+
+    visible = _closed_bars_asof(h1, exec_open, 60, 5)
+    assert list(visible["close"]) == [1.0, 2.0]
