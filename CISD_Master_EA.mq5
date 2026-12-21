@@ -96,6 +96,12 @@ struct ScanDiagnostics
    long extended_size_rejects,extended_adjacency_rejects,extended_eligible,extended_cisd_audit_samples;
    long extended_anchor_candidates,extended_newest_open_passes,extended_newest_close_passes;
    double extended_oldest_margin_sum,extended_newest_open_margin_sum,extended_newest_close_margin_sum;
+   long oldest_anchor_fvg_candidates,oldest_anchor_fvg_triplets,oldest_anchor_fvg_gaps;
+   long oldest_anchor_fvg_mitigated,oldest_anchor_fvg_size_rejects,oldest_anchor_fvg_adjacency_rejects,oldest_anchor_fvg_eligible;
+   long newest_open_anchor_fvg_candidates,newest_open_anchor_fvg_triplets,newest_open_anchor_fvg_gaps;
+   long newest_open_anchor_fvg_mitigated,newest_open_anchor_fvg_size_rejects,newest_open_anchor_fvg_adjacency_rejects,newest_open_anchor_fvg_eligible;
+   long newest_close_anchor_fvg_candidates,newest_close_anchor_fvg_triplets,newest_close_anchor_fvg_gaps;
+   long newest_close_anchor_fvg_mitigated,newest_close_anchor_fvg_size_rejects,newest_close_anchor_fvg_adjacency_rejects,newest_close_anchor_fvg_eligible;
    long h1_passes,h4_passes,h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
    long valid_signals,risk_permission_rejects,existing_exposure_skips;
    long risk_volume_rejects,broker_stop_rejects,order_send_rejects,orders_placed;
@@ -615,6 +621,72 @@ bool DetectSignal(const string symbol,SignalData &s)
                            symbol,(direction>0 ? "LONG" : "SHORT"),observed_manip_run,
                            m5[observed_manip_run].open,m5[1].open,m5[1].close,m5[0].close,
                            full_cisd_margin,newest_open_margin,newest_close_margin);
+              }
+           }
+         // Counterfactual FVG evaluation for each CISD anchor that passes.
+         // Entry coordinate, FVG geometry, mitigation, size and adjacency rules are identical
+         // across anchors; only the CISD confirmation anchor changes.
+         if(is_extended_run && full_run_valid)
+           {
+            for(int anchor_idx=0;anchor_idx<3;anchor_idx++)
+              {
+               double anchor_margin=(anchor_idx==0 ? full_cisd_margin
+                                      : (anchor_idx==1 ? newest_open_margin : newest_close_margin));
+               if(anchor_margin<=0.0) continue;
+               if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_candidates++;
+               else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_candidates++;
+               else g_diag[diag_slot].newest_close_anchor_fvg_candidates++;
+               for(int anchor_start=0;anchor_start<=observed_manip_run-2;anchor_start++)
+                 {
+                  if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_triplets++;
+                  else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_triplets++;
+                  else g_diag[diag_slot].newest_close_anchor_fvg_triplets++;
+                  int anchor_newest=anchor_start,anchor_oldest=anchor_start+2;
+                  bool anchor_gap=(direction>0
+                                   ? m5[anchor_newest].low>m5[anchor_oldest].high
+                                   : m5[anchor_newest].high<m5[anchor_oldest].low);
+                  if(!anchor_gap) continue;
+                  if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_gaps++;
+                  else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_gaps++;
+                  else g_diag[diag_slot].newest_close_anchor_fvg_gaps++;
+                  double anchor_low=(direction>0 ? m5[anchor_oldest].high : m5[anchor_newest].high);
+                  double anchor_high=(direction>0 ? m5[anchor_newest].low : m5[anchor_oldest].low);
+                  bool anchor_mitigated=false;
+                  for(int anchor_later=anchor_start-1;anchor_later>=0;anchor_later--)
+                    {
+                     if(m5[anchor_later].low<=anchor_high && m5[anchor_later].high>=anchor_low)
+                       { anchor_mitigated=true; break; }
+                    }
+                  if(anchor_mitigated)
+                    {
+                     if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_mitigated++;
+                     else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_mitigated++;
+                     else g_diag[diag_slot].newest_close_anchor_fvg_mitigated++;
+                     continue;
+                    }
+                  double anchor_size_ratio=(anchor_high-anchor_low)/atr;
+                  if(anchor_size_ratio<MinFVG_ATR_Ratio)
+                    {
+                     if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_size_rejects++;
+                     else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_size_rejects++;
+                     else g_diag[diag_slot].newest_close_anchor_fvg_size_rejects++;
+                     continue;
+                    }
+                  double anchor_distance=0.0;
+                  if(full_entry<anchor_low) anchor_distance=anchor_low-full_entry;
+                  else if(full_entry>anchor_high) anchor_distance=full_entry-anchor_high;
+                  double anchor_tolerance=1e-12*MathMax(1.0,MathMax(MathAbs(full_entry),atr));
+                  if(anchor_distance>MaxAdjacentATRMultiplier*atr+anchor_tolerance)
+                    {
+                     if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_adjacency_rejects++;
+                     else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_adjacency_rejects++;
+                     else g_diag[diag_slot].newest_close_anchor_fvg_adjacency_rejects++;
+                     continue;
+                    }
+                  if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_eligible++;
+                  else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_eligible++;
+                  else g_diag[diag_slot].newest_close_anchor_fvg_eligible++;
+                 }
               }
            }
          if(full_run_valid && !full_cisd)
@@ -1138,6 +1210,14 @@ void PrintScanDiagnostics(const string symbol,int slot)
    PrintFormat("CISD_EXTENDED_ANCHOR_DIAG symbol=%s candidates=%I64d oldest_pass=%I64d newest_open_pass=%I64d newest_close_pass=%I64d oldest_avg_margin=%.8f newest_open_avg_margin=%.8f newest_close_avg_margin=%.8f",
       symbol,d.extended_anchor_candidates,d.extended_cisd_passes,d.extended_newest_open_passes,
       d.extended_newest_close_passes,oldest_margin_avg,newest_open_margin_avg,newest_close_margin_avg);
+   PrintFormat("CISD_ANCHOR_FVG_DIAG symbol=%s oldest_candidates=%I64d oldest_triplets=%I64d oldest_gaps=%I64d oldest_mitigated=%I64d oldest_size_reject=%I64d oldest_adjacency_reject=%I64d oldest_eligible=%I64d newest_open_candidates=%I64d newest_open_triplets=%I64d newest_open_gaps=%I64d newest_open_mitigated=%I64d newest_open_size_reject=%I64d newest_open_adjacency_reject=%I64d newest_open_eligible=%I64d newest_close_candidates=%I64d newest_close_triplets=%I64d newest_close_gaps=%I64d newest_close_mitigated=%I64d newest_close_size_reject=%I64d newest_close_adjacency_reject=%I64d newest_close_eligible=%I64d",
+      symbol,
+      d.oldest_anchor_fvg_candidates,d.oldest_anchor_fvg_triplets,d.oldest_anchor_fvg_gaps,
+      d.oldest_anchor_fvg_mitigated,d.oldest_anchor_fvg_size_rejects,d.oldest_anchor_fvg_adjacency_rejects,d.oldest_anchor_fvg_eligible,
+      d.newest_open_anchor_fvg_candidates,d.newest_open_anchor_fvg_triplets,d.newest_open_anchor_fvg_gaps,
+      d.newest_open_anchor_fvg_mitigated,d.newest_open_anchor_fvg_size_rejects,d.newest_open_anchor_fvg_adjacency_rejects,d.newest_open_anchor_fvg_eligible,
+      d.newest_close_anchor_fvg_candidates,d.newest_close_anchor_fvg_triplets,d.newest_close_anchor_fvg_gaps,
+      d.newest_close_anchor_fvg_mitigated,d.newest_close_anchor_fvg_size_rejects,d.newest_close_anchor_fvg_adjacency_rejects,d.newest_close_anchor_fvg_eligible);
    PrintFormat("CISD_MANIP_CAP_DIAG symbol=%s configured_max=%d cap_hits=%I64d extra_bars=%I64d max_observed_run=%I64d",
       symbol,ManipulationMaxBars,d.manipulation_cap_hits,d.manipulation_extra_bars,
       d.manipulation_max_observed_run);
