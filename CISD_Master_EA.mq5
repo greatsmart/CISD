@@ -659,8 +659,8 @@ bool DetectSignal(const string symbol,SignalData &s)
                      g_diag[diag_slot].extended_geometry_newest_close=m5[geometry_newest].close;
                     }
                  }
-               if(active_gap && ((direction>0 && bearish_delta>0.0) ||
-                                 (direction<0 && bullish_delta>0.0)))
+               if((direction>0 && bearish_delta>0.0) ||
+                  (direction<0 && bullish_delta>0.0))
                   g_diag[diag_slot].extended_geometry_opposite_gaps++;
               }
            }
