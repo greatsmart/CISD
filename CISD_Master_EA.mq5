@@ -577,6 +577,9 @@ bool DetectSignal(const string symbol,SignalData &s)
             if(direction>0) full_sweep=MathMin(full_sweep,m5[k].low);
             else full_sweep=MathMax(full_sweep,m5[k].high);
            }
+         double full_entry=m5[observed_manip_run].open;
+         if(EntryModeForSymbol(symbol)==MODE_50_MIDPOINT)
+            full_entry=(full_entry+full_sweep)/2.0;
          bool full_run_valid=true;
          double full_prior_swing=0.0;
          if(!FindLatestSwing(m5,RATES_M5,direction<0,full_prior_swing,observed_manip_run+2))
@@ -699,9 +702,6 @@ bool DetectSignal(const string symbol,SignalData &s)
          if(full_run_valid)
            {
          if(is_extended_run) g_diag[diag_slot].extended_valid_sequences++;
-         double full_entry=m5[observed_manip_run].open;
-         if(EntryModeForSymbol(symbol)==MODE_50_MIDPOINT)
-            full_entry=(full_entry+full_sweep)/2.0;
          for(int full_start=0;full_start<=observed_manip_run-2;full_start++)
            {
             g_diag[diag_slot].full_run_triplets++;
