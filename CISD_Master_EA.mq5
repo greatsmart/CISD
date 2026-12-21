@@ -96,6 +96,14 @@ struct ScanDiagnostics
    long extended_size_rejects,extended_adjacency_rejects,extended_eligible,extended_cisd_audit_samples;
    long extended_anchor_candidates,extended_newest_open_passes,extended_newest_close_passes;
    double extended_oldest_margin_sum,extended_newest_open_margin_sum,extended_newest_close_margin_sum;
+   long extended_geometry_triplets,extended_geometry_bullish_gaps,extended_geometry_bearish_gaps;
+   long extended_geometry_active_gaps,extended_geometry_opposite_gaps;
+   bool extended_geometry_has_shortfall;
+   double extended_geometry_closest_shortfall,extended_geometry_closest_shortfall_atr;
+   datetime extended_geometry_oldest_time,extended_geometry_middle_time,extended_geometry_newest_time;
+   double extended_geometry_oldest_open,extended_geometry_oldest_high,extended_geometry_oldest_low,extended_geometry_oldest_close;
+   double extended_geometry_middle_open,extended_geometry_middle_high,extended_geometry_middle_low,extended_geometry_middle_close;
+   double extended_geometry_newest_open,extended_geometry_newest_high,extended_geometry_newest_low,extended_geometry_newest_close;
    long oldest_anchor_fvg_candidates,oldest_anchor_fvg_triplets,oldest_anchor_fvg_gaps;
    long oldest_anchor_fvg_mitigated,oldest_anchor_fvg_size_rejects,oldest_anchor_fvg_adjacency_rejects,oldest_anchor_fvg_eligible;
    long newest_open_anchor_fvg_candidates,newest_open_anchor_fvg_triplets,newest_open_anchor_fvg_gaps;
@@ -607,6 +615,55 @@ bool DetectSignal(const string symbol,SignalData &s)
                                      ? m5[0].close-m5[1].close
                                      : m5[1].close-m5[0].close);
          bool full_cisd=(full_cisd_margin>0.0);
+         // Audit directional three-candle gap geometry independently of CISD anchor.
+         // MQL series indices are reversed relative to chronological Python rows:
+         // oldest= start+2, middle=start+1, newest=start.
+         if(is_extended_run && full_run_valid)
+           {
+            for(int geometry_start=0;geometry_start<=observed_manip_run-2;geometry_start++)
+              {
+               int geometry_newest=geometry_start;
+               int geometry_middle=geometry_start+1;
+               int geometry_oldest=geometry_start+2;
+               g_diag[diag_slot].extended_geometry_triplets++;
+               double bullish_delta=m5[geometry_newest].low-m5[geometry_oldest].high;
+               double bearish_delta=m5[geometry_oldest].low-m5[geometry_newest].high;
+               if(bullish_delta>0.0) g_diag[diag_slot].extended_geometry_bullish_gaps++;
+               if(bearish_delta>0.0) g_diag[diag_slot].extended_geometry_bearish_gaps++;
+               double active_delta=(direction>0 ? bullish_delta : bearish_delta);
+               bool active_gap=(active_delta>0.0);
+               if(active_gap) g_diag[diag_slot].extended_geometry_active_gaps++;
+               else
+                 {
+                  double shortfall=-active_delta;
+                  if(!g_diag[diag_slot].extended_geometry_has_shortfall ||
+                     shortfall<g_diag[diag_slot].extended_geometry_closest_shortfall)
+                    {
+                     g_diag[diag_slot].extended_geometry_has_shortfall=true;
+                     g_diag[diag_slot].extended_geometry_closest_shortfall=shortfall;
+                     g_diag[diag_slot].extended_geometry_closest_shortfall_atr=shortfall/atr;
+                     g_diag[diag_slot].extended_geometry_oldest_time=m5[geometry_oldest].time;
+                     g_diag[diag_slot].extended_geometry_middle_time=m5[geometry_middle].time;
+                     g_diag[diag_slot].extended_geometry_newest_time=m5[geometry_newest].time;
+                     g_diag[diag_slot].extended_geometry_oldest_open=m5[geometry_oldest].open;
+                     g_diag[diag_slot].extended_geometry_oldest_high=m5[geometry_oldest].high;
+                     g_diag[diag_slot].extended_geometry_oldest_low=m5[geometry_oldest].low;
+                     g_diag[diag_slot].extended_geometry_oldest_close=m5[geometry_oldest].close;
+                     g_diag[diag_slot].extended_geometry_middle_open=m5[geometry_middle].open;
+                     g_diag[diag_slot].extended_geometry_middle_high=m5[geometry_middle].high;
+                     g_diag[diag_slot].extended_geometry_middle_low=m5[geometry_middle].low;
+                     g_diag[diag_slot].extended_geometry_middle_close=m5[geometry_middle].close;
+                     g_diag[diag_slot].extended_geometry_newest_open=m5[geometry_newest].open;
+                     g_diag[diag_slot].extended_geometry_newest_high=m5[geometry_newest].high;
+                     g_diag[diag_slot].extended_geometry_newest_low=m5[geometry_newest].low;
+                     g_diag[diag_slot].extended_geometry_newest_close=m5[geometry_newest].close;
+                    }
+                 }
+               if(active_gap && ((direction>0 && bearish_delta>0.0) ||
+                                 (direction<0 && bullish_delta>0.0)))
+                  g_diag[diag_slot].extended_geometry_opposite_gaps++;
+              }
+           }
          // Compare three candidate anchors over every extended sequence passing structure and sweep.
          // These are counterfactual diagnostics only; the active CISD gate remains oldest-open.
          if(is_extended_run && full_run_valid)
@@ -1210,6 +1267,26 @@ void PrintScanDiagnostics(const string symbol,int slot)
    PrintFormat("CISD_EXTENDED_ANCHOR_DIAG symbol=%s candidates=%I64d oldest_pass=%I64d newest_open_pass=%I64d newest_close_pass=%I64d oldest_avg_margin=%.8f newest_open_avg_margin=%.8f newest_close_avg_margin=%.8f",
       symbol,d.extended_anchor_candidates,d.extended_cisd_passes,d.extended_newest_open_passes,
       d.extended_newest_close_passes,oldest_margin_avg,newest_open_margin_avg,newest_close_margin_avg);
+   PrintFormat("CISD_EXTENDED_FVG_GEOMETRY symbol=%s triplets=%I64d bullish_gaps=%I64d bearish_gaps=%I64d active_gaps=%I64d opposite_gaps=%I64d closest_active_shortfall_found=%s closest_active_shortfall=%.8f closest_active_shortfall_atr=%.4f",
+      symbol,d.extended_geometry_triplets,d.extended_geometry_bullish_gaps,d.extended_geometry_bearish_gaps,
+      d.extended_geometry_active_gaps,d.extended_geometry_opposite_gaps,
+      (d.extended_geometry_has_shortfall ? "true" : "false"),
+      d.extended_geometry_closest_shortfall,d.extended_geometry_closest_shortfall_atr);
+   if(d.extended_geometry_has_shortfall)
+     {
+      PrintFormat("CISD_EXTENDED_NEAR_GAP_OLDEST symbol=%s time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
+         symbol,TimeToString(d.extended_geometry_oldest_time,TIME_DATE|TIME_MINUTES),
+         d.extended_geometry_oldest_open,d.extended_geometry_oldest_high,
+         d.extended_geometry_oldest_low,d.extended_geometry_oldest_close);
+      PrintFormat("CISD_EXTENDED_NEAR_GAP_MIDDLE symbol=%s time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
+         symbol,TimeToString(d.extended_geometry_middle_time,TIME_DATE|TIME_MINUTES),
+         d.extended_geometry_middle_open,d.extended_geometry_middle_high,
+         d.extended_geometry_middle_low,d.extended_geometry_middle_close);
+      PrintFormat("CISD_EXTENDED_NEAR_GAP_NEWEST symbol=%s time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
+         symbol,TimeToString(d.extended_geometry_newest_time,TIME_DATE|TIME_MINUTES),
+         d.extended_geometry_newest_open,d.extended_geometry_newest_high,
+         d.extended_geometry_newest_low,d.extended_geometry_newest_close);
+     }
    PrintFormat("CISD_ANCHOR_FVG_DIAG symbol=%s oldest_candidates=%I64d oldest_triplets=%I64d oldest_gaps=%I64d oldest_mitigated=%I64d oldest_size_reject=%I64d oldest_adjacency_reject=%I64d oldest_eligible=%I64d newest_open_candidates=%I64d newest_open_triplets=%I64d newest_open_gaps=%I64d newest_open_mitigated=%I64d newest_open_size_reject=%I64d newest_open_adjacency_reject=%I64d newest_open_eligible=%I64d newest_close_candidates=%I64d newest_close_triplets=%I64d newest_close_gaps=%I64d newest_close_mitigated=%I64d newest_close_size_reject=%I64d newest_close_adjacency_reject=%I64d newest_close_eligible=%I64d",
       symbol,
       d.oldest_anchor_fvg_candidates,d.oldest_anchor_fvg_triplets,d.oldest_anchor_fvg_gaps,
