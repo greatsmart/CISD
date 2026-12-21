@@ -94,6 +94,8 @@ struct ScanDiagnostics
    long extended_cisd_passes,extended_cisd_rejects,extended_valid_sequences;
    long extended_triplets,extended_active_gaps,extended_mitigated;
    long extended_size_rejects,extended_adjacency_rejects,extended_eligible,extended_cisd_audit_samples;
+   long extended_anchor_candidates,extended_newest_open_passes,extended_newest_close_passes;
+   double extended_oldest_margin_sum,extended_newest_open_margin_sum,extended_newest_close_margin_sum;
    long h1_passes,h4_passes,h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
    long valid_signals,risk_permission_rejects,existing_exposure_skips;
    long risk_volume_rejects,broker_stop_rejects,order_send_rejects,orders_placed;
@@ -586,31 +588,34 @@ bool DetectSignal(const string symbol,SignalData &s)
             full_run_valid=false;
            }
          else if(full_run_valid && is_extended_run) g_diag[diag_slot].extended_sweep_passes++;
-         bool full_cisd=(direction>0
-                         ? m5[0].close>m5[observed_manip_run].open
-                         : m5[0].close<m5[observed_manip_run].open);
-         // Bounded audit of extended sequences that passed structure and sweep.
-         // This records the exact candles and signed CISD margin without changing gates.
-         if(is_extended_run && full_run_valid &&
-            g_diag[diag_slot].extended_cisd_audit_samples<8)
+         double full_cisd_margin=(direction>0
+                                   ? m5[0].close-m5[observed_manip_run].open
+                                   : m5[observed_manip_run].open-m5[0].close);
+         double newest_open_margin=(direction>0
+                                    ? m5[0].close-m5[1].open
+                                    : m5[1].open-m5[0].close);
+         double newest_close_margin=(direction>0
+                                     ? m5[0].close-m5[1].close
+                                     : m5[1].close-m5[0].close);
+         bool full_cisd=(full_cisd_margin>0.0);
+         // Compare three candidate anchors over every extended sequence passing structure and sweep.
+         // These are counterfactual diagnostics only; the active CISD gate remains oldest-open.
+         if(is_extended_run && full_run_valid)
            {
-            g_diag[diag_slot].extended_cisd_audit_samples++;
-            double full_cisd_margin=(direction>0
-                                     ? m5[0].close-m5[observed_manip_run].open
-                                     : m5[observed_manip_run].open-m5[0].close);
-            double full_cisd_shortfall=MathMax(0.0,-full_cisd_margin);
-            PrintFormat("CISD_EXTENDED_CISD_AUDIT symbol=%s dir=%s run_bars=%d oldest_time=%s oldest_open=%.8f oldest_high=%.8f oldest_low=%.8f oldest_close=%.8f newest_manip_time=%s newest_manip_open=%.8f newest_manip_high=%.8f newest_manip_low=%.8f newest_manip_close=%.8f cisd_time=%s cisd_open=%.8f cisd_high=%.8f cisd_low=%.8f cisd_close=%.8f prior_swing=%.8f sweep=%.8f required=%s cisd_margin=%.8f cisd_shortfall=%.8f cisd_pass=%s",
-                        symbol,(direction>0 ? "LONG" : "SHORT"),observed_manip_run,
-                        TimeToString(m5[observed_manip_run].time,TIME_DATE|TIME_MINUTES),
-                        m5[observed_manip_run].open,m5[observed_manip_run].high,
-                        m5[observed_manip_run].low,m5[observed_manip_run].close,
-                        TimeToString(m5[1].time,TIME_DATE|TIME_MINUTES),
-                        m5[1].open,m5[1].high,m5[1].low,m5[1].close,
-                        TimeToString(m5[0].time,TIME_DATE|TIME_MINUTES),
-                        m5[0].open,m5[0].high,m5[0].low,m5[0].close,
-                        full_prior_swing,full_sweep,
-                        (direction>0 ? "close>oldest_open" : "close<oldest_open"),
-                        full_cisd_margin,full_cisd_shortfall,(full_cisd ? "true" : "false"));
+            g_diag[diag_slot].extended_anchor_candidates++;
+            g_diag[diag_slot].extended_oldest_margin_sum+=full_cisd_margin;
+            g_diag[diag_slot].extended_newest_open_margin_sum+=newest_open_margin;
+            g_diag[diag_slot].extended_newest_close_margin_sum+=newest_close_margin;
+            if(newest_open_margin>0.0) g_diag[diag_slot].extended_newest_open_passes++;
+            if(newest_close_margin>0.0) g_diag[diag_slot].extended_newest_close_passes++;
+            if(g_diag[diag_slot].extended_cisd_audit_samples<8)
+              {
+               g_diag[diag_slot].extended_cisd_audit_samples++;
+               PrintFormat("CISD_EXTENDED_ANCHOR_SAMPLE symbol=%s dir=%s run=%d oldest_open=%.8f newest_open=%.8f newest_close=%.8f cisd_close=%.8f oldest_margin=%.8f newest_open_margin=%.8f newest_close_margin=%.8f",
+                           symbol,(direction>0 ? "LONG" : "SHORT"),observed_manip_run,
+                           m5[observed_manip_run].open,m5[1].open,m5[1].close,m5[0].close,
+                           full_cisd_margin,newest_open_margin,newest_close_margin);
+              }
            }
          if(full_run_valid && !full_cisd)
            {
@@ -1123,11 +1128,16 @@ void PrintScanDiagnostics(const string symbol,int slot)
       d.full_run_cisd_rejects,d.full_run_triplets,d.full_run_active_gaps,
       d.full_run_mitigated,d.full_run_size_rejects,d.full_run_adjacency_rejects,d.full_run_eligible,
       d.full_run_beyond_cap_triplets,d.full_run_beyond_cap_active_gaps,d.full_run_beyond_cap_eligible);
-   PrintFormat("CISD_FVG_EXTENDED_DIAG symbol=%s attempts=%I64d structure_pass=%I64d structure_reject=%I64d sweep_pass=%I64d sweep_reject=%I64d cisd_pass=%I64d cisd_reject=%I64d valid_sequences=%I64d triplets=%I64d active_gaps=%I64d mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d cisd_audit_samples=%I64d",
+   PrintFormat("CISD_FVG_EXTENDED_DIAG symbol=%s attempts=%I64d structure_pass=%I64d structure_reject=%I64d sweep_pass=%I64d sweep_reject=%I64d cisd_pass=%I64d cisd_reject=%I64d valid_sequences=%I64d triplets=%I64d active_gaps=%I64d eligible=%I64d",
       symbol,d.full_run_extended_setups,d.extended_structure_passes,d.extended_structure_rejects,
       d.extended_sweep_passes,d.extended_sweep_rejects,d.extended_cisd_passes,d.extended_cisd_rejects,
-      d.extended_valid_sequences,d.extended_triplets,d.extended_active_gaps,d.extended_mitigated,
-      d.extended_size_rejects,d.extended_adjacency_rejects,d.extended_eligible,d.extended_cisd_audit_samples);
+      d.extended_valid_sequences,d.extended_triplets,d.extended_active_gaps,d.extended_eligible);
+   double oldest_margin_avg=(d.extended_anchor_candidates>0 ? d.extended_oldest_margin_sum/d.extended_anchor_candidates : 0.0);
+   double newest_open_margin_avg=(d.extended_anchor_candidates>0 ? d.extended_newest_open_margin_sum/d.extended_anchor_candidates : 0.0);
+   double newest_close_margin_avg=(d.extended_anchor_candidates>0 ? d.extended_newest_close_margin_sum/d.extended_anchor_candidates : 0.0);
+   PrintFormat("CISD_EXTENDED_ANCHOR_DIAG symbol=%s candidates=%I64d oldest_pass=%I64d newest_open_pass=%I64d newest_close_pass=%I64d oldest_avg_margin=%.8f newest_open_avg_margin=%.8f newest_close_avg_margin=%.8f",
+      symbol,d.extended_anchor_candidates,d.extended_cisd_passes,d.extended_newest_open_passes,
+      d.extended_newest_close_passes,oldest_margin_avg,newest_open_margin_avg,newest_close_margin_avg);
    PrintFormat("CISD_MANIP_CAP_DIAG symbol=%s configured_max=%d cap_hits=%I64d extra_bars=%I64d max_observed_run=%I64d",
       symbol,ManipulationMaxBars,d.manipulation_cap_hits,d.manipulation_extra_bars,
       d.manipulation_max_observed_run);
