@@ -8,3 +8,5 @@ __pycache__/
 *.ex5
 
 *.log
+
+open_price_parity.csv
