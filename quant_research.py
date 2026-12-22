@@ -126,6 +126,15 @@ class Config:
             raise ValueError("manipulation_min_bars must be at least 1")
         if self.manipulation_max_bars < self.manipulation_min_bars:
             raise ValueError("manipulation_max_bars must be >= manipulation_min_bars")
+        if not np.isfinite(self.open_price_neutral_atr) or self.open_price_neutral_atr < 0:
+            raise ValueError("open_price_neutral_atr must be finite and non-negative")
+        if (not np.isfinite(self.open_price_min_directional_score)
+                or not 0 < self.open_price_min_directional_score <= 1):
+            raise ValueError("open_price_min_directional_score must be finite and in (0, 1]")
+        if self.open_price_reclaim_lookback_bars < 1:
+            raise ValueError("open_price_reclaim_lookback_bars must be positive")
+        if self.open_price_session_max_delay_minutes < 0:
+            raise ValueError("open_price_session_max_delay_minutes must be non-negative")
     eurusd_sl_buffer_points: float = 40.0
     xauusd_sl_buffer_points: float = 200.0
     btcusd_sl_buffer_points: float = 20000.0
@@ -1099,7 +1108,7 @@ def discover_data(data_dir: Path, explicit: list[str], broker_offset: int) -> di
         result.setdefault(symbol, {})[tf] = load_ohlcv(Path(path), broker_offset)
     if data_dir.exists():
         for p in data_dir.glob("*.csv"):
-            m = re.match(r"^(EURUSD|XAUUSD|BTCUSD)[_-](M5|M15|H1|H4|D1)", p.stem.upper())
+            m = re.match(r"^(EURUSD|XAUUSD|BTCUSD)[_-](M5|M15|H1|H4|D1|W1)", p.stem.upper())
             if m:
                 sym, tf = m.group(1), m.group(2)
                 result.setdefault(sym, {}).setdefault(tf, load_ohlcv(p, broker_offset))
