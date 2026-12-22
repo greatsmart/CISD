@@ -25,7 +25,15 @@ London and New York daylight-saving changes are handled by `zoneinfo`.
 
 For exact broker parity, supply M5, D1 and W1 data from the same MT5 broker and
 account feed. If W1 is absent, the engine reports the weekly reference missing;
-it does not silently infer a broker W1 candle from M5.
+it does not infer a broker W1 candle from M5. If the latest W1 candle reaches
+its nominal seven-day expiry before the next broker W1 candle is published, the
+engine retains that last known open for a bounded 24-hour rollover grace. The
+level is explicitly marked `ROLLOVER_GRACE` and adds
+`WEEKLY_ROLLOVER_GRACE` to data quality; at the end of that grace it becomes
+`STALE` and is excluded from score and coverage. This is a bounded research
+fallback, not proof that the prior weekly open is the broker's current-week
+open. Validate the broker's W1 boundary and publication behavior before any
+trading use.
 
 ## Timestamp and no-look-ahead contract
 
