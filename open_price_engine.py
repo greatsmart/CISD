@@ -201,8 +201,7 @@ def build_open_price_context(*, symbol, m5, d1, w1, asof, config=None,
     d1_all = _utc_frame(d1, "d1")
     w1_all = _utc_frame(w1, "w1")
     m5_closed = _closed(m5_all, timestamp, 5)
-    d1_visible = _closed(d1_all, timestamp, daily_bar_minutes)
-    w1_visible = _closed(w1_all, timestamp, weekly_bar_minutes)
+    # The open of the current broker D1/W1 candle is known as soon as that\n    # candle starts; do not wait for its close to use the reference price.\n    d1_visible = d1_all.loc[d1_all.index <= timestamp]\n    w1_visible = w1_all.loc[w1_all.index <= timestamp]
     quality = []
     if m5_closed.empty:
         current_price = None
