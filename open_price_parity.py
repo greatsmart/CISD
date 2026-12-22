@@ -91,10 +91,12 @@ def load_ohlc(path: Path, broker_gmt_offset: int):
     out.index = pd.DatetimeIndex(ts)
     return out.sort_index()
 
-def _time(value):
-    if value in (None, "NA", "0", ""):
-        return None
-    return pd.Timestamp(value, tz="UTC")
+def _same_minute(left, right):
+    if left in (None, "NA", "0", "") or right in (None, "NA", "0", ""):
+        return left in (None, "NA", "0", "") and right in (None, "NA", "0", "")
+    def parse(value):
+        return pd.Timestamp(str(value).replace(".", "-", 2).replace("T", " "), tz="UTC")
+    return parse(left) == parse(right)
 
 def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, tolerance: float):
     audit, snapshot_count = parse_audit_log(log_path)
@@ -139,7 +141,7 @@ def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, 
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": raw_field, "mql5": mql, "python": py,
                              "match": (mql == "NA" and py == "NA") or
-                                      (mql[:16] == str(py)[:16])})
+                                      (_same_minute(mql, py))})
             else:
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": raw_field, "mql5": mql, "python": py,
