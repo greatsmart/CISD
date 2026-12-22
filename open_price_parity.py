@@ -38,11 +38,11 @@ TAGS = {
         "new_york_status": ("new_york", "status"),
     },
 }
-FIELD_RE = re.compile(r"([A-Za-z0-9_]+)=([^\\s]+)")
+FIELD_RE = re.compile(r"([A-Za-z0-9_]+)=([^\s]+)")
 
 def _decode_log(path: Path) -> str:
     raw = path.read_bytes()
-    if raw.startswith((b"\\xff\\xfe", b"\\xfe\\xff")) or raw.count(b"\\x00") > len(raw) // 5:
+    if raw.startswith((bytes([255, 254]), bytes([254, 255]))) or raw.count(bytes([0])) > len(raw) // 5:
         return raw.decode("utf-16", errors="replace")
     return raw.decode("utf-8-sig", errors="replace")
 
