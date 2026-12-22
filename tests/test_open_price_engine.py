@@ -227,3 +227,28 @@ def test_stale_weekly_open_is_not_reused_as_current_week_open():
     )
     assert ctx.levels["weekly"].price is None
     assert ctx.levels["weekly"].status == "STALE"
+
+
+def test_weekly_open_is_explicitly_labelled_during_rollover_grace():
+    bars = m5(start="2026-01-05 00:00", periods=41)
+    d1 = frame([pd.Timestamp("2026-01-05 00:00", tz="UTC")], [100.0])
+    w1 = frame([pd.Timestamp("2025-12-29 00:00", tz="UTC")], [99.0])
+    ctx = build_open_price_context(
+        symbol="EURUSD", m5=bars, d1=d1, w1=w1,
+        asof=pd.Timestamp("2026-01-05 23:55", tz="UTC"),
+    )
+    assert ctx.levels["weekly"].price == 99.0
+    assert ctx.levels["weekly"].status == "ROLLOVER_GRACE"
+    assert "WEEKLY_ROLLOVER_GRACE" in ctx.data_quality
+
+
+def test_weekly_open_expires_at_end_of_rollover_grace():
+    bars = m5(start="2026-01-06 00:00", periods=1)
+    d1 = frame([pd.Timestamp("2026-01-06 00:00", tz="UTC")], [100.0])
+    w1 = frame([pd.Timestamp("2025-12-29 00:00", tz="UTC")], [99.0])
+    ctx = build_open_price_context(
+        symbol="EURUSD", m5=bars, d1=d1, w1=w1,
+        asof=pd.Timestamp("2026-01-06 00:00", tz="UTC"),
+    )
+    assert ctx.levels["weekly"].price is None
+    assert ctx.levels["weekly"].status == "STALE"
