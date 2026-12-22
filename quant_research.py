@@ -67,10 +67,12 @@ from sklearn.metrics import brier_score_loss, precision_score, roc_auc_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from open_price_engine import OpenPriceConfig, build_open_price_context
+
 WAT = "Africa/Lagos"
 SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
-TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1")
-TF_MINUTES = {"M5": 5, "M15": 15, "H1": 60, "H4": 240, "D1": 1440}
+TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1", "W1")
+TF_MINUTES = {"M5": 5, "M15": 15, "H1": 60, "H4": 240, "D1": 1440, "W1": 10080}
 FEATURES = (
     "FVG_ATR_Ratio",
     "SweepWickBodyRatio",
@@ -155,6 +157,12 @@ class Config:
     random_state: int = 42
     # Appended to preserve positional compatibility for existing Config callers.
     enable_wat_session_filter: bool = False
+    # Observational only: these fields never gate or modify setup generation.
+    enable_open_price_diagnostics: bool = True
+    open_price_neutral_atr: float = 0.05
+    open_price_min_directional_score: float = 0.50
+    open_price_reclaim_lookback_bars: int = 3
+    open_price_session_max_delay_minutes: int = 15
 
 def _first_existing(columns: Iterable[str], candidates: Iterable[str]) -> Optional[str]:
     lower = {str(c).strip().lower(): c for c in columns}
@@ -1097,6 +1105,64 @@ def discover_data(data_dir: Path, explicit: list[str], broker_offset: int) -> di
                 result.setdefault(sym, {}).setdefault(tf, load_ohlcv(p, broker_offset))
     return result
 
+def _attach_open_price_diagnostics(
+    symbol: str, setups: pd.DataFrame, timeframes: dict[str, pd.DataFrame], cfg: Config,
+) -> pd.DataFrame:
+    """Attach observational multiple-open context to detected setups.
+
+    Context is evaluated at the setup candle close. It is deliberately not used
+    to accept/reject setups or alter entry, stop, target, sizing, or simulation.
+    """
+    if not cfg.enable_open_price_diagnostics or setups.empty:
+        return setups
+    empty_w1 = pd.DataFrame(
+        columns=["open", "high", "low", "close"],
+        index=pd.DatetimeIndex([], tz="UTC"),
+    )
+    open_cfg = OpenPriceConfig(
+        neutral_atr=cfg.open_price_neutral_atr,
+        min_directional_score=cfg.open_price_min_directional_score,
+        reclaim_lookback_bars=cfg.open_price_reclaim_lookback_bars,
+        session_max_delay_minutes=cfg.open_price_session_max_delay_minutes,
+    )
+    cache: dict[pd.Timestamp, dict[str, Any]] = {}
+    rows: list[dict[str, Any]] = []
+    execution_minutes = TF_MINUTES.get(cfg.execution_timeframe, 5)
+    for _, setup in setups.iterrows():
+        setup_time = pd.Timestamp(setup["time"])
+        if setup_time.tzinfo is None:
+            raise ValueError("setup timestamps must be timezone-aware for open-price audit")
+        asof = setup_time + pd.Timedelta(minutes=execution_minutes)
+        if asof not in cache:
+            context = build_open_price_context(
+                symbol=symbol,
+                m5=timeframes["M5"],
+                d1=timeframes["D1"],
+                w1=timeframes.get("W1", empty_w1),
+                asof=asof,
+                config=open_cfg,
+            )
+            item: dict[str, Any] = {
+                "open_price_score": context.bullish_score,
+                "open_price_coverage": context.coverage,
+                "open_price_state": context.state.value,
+                "open_price_data_quality": "|".join(context.data_quality),
+                "open_price_crossed_levels": "|".join(context.crossed_levels),
+                "open_price_bullish_reclaims": "|".join(context.bullish_reclaims),
+                "open_price_bearish_reclaims": "|".join(context.bearish_reclaims),
+            }
+            for level_name, level in context.levels.items():
+                item[f"open_price_{level_name}"] = level.price
+                item[f"open_price_{level_name}_position"] = level.position
+                item[f"open_price_{level_name}_distance_atr"] = level.distance_atr
+                item[f"open_price_{level_name}_source"] = level.source
+                item[f"open_price_{level_name}_status"] = level.status
+            cache[asof] = item
+        rows.append(cache[asof])
+    diagnostics = pd.DataFrame(rows, index=setups.index)
+    return pd.concat([setups.copy(), diagnostics], axis=1)
+
+
 def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: Path,
                  trade_export: Optional[Path] = None) -> dict[str, Any]:
     """Run research detection, then execute all detected setups in one portfolio."""
@@ -1134,6 +1200,7 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
         setups = detect_setups(
             symbol, execution, tfs["H1"], tfs["H4"], tfs["D1"], cfg
         )
+        setups = _attach_open_price_diagnostics(symbol, setups, tfs, cfg)
         setups_by_symbol[symbol] = setups
         bars_by_symbol[symbol] = execution
         setup_counts[symbol] = int(len(setups))
@@ -1306,6 +1373,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--monte-carlo-runs", type=int, default=1000)
     p.add_argument("--monte-carlo-trades", type=int, default=100)
     p.add_argument("--graduation-min-trades", type=int, default=100)
+    p.add_argument(
+        "--disable-open-price-diagnostics", action="store_false",
+        dest="enable_open_price_diagnostics", default=True,
+        help="Disable observational multiple-open context columns in research outputs",
+    )
+    p.add_argument("--open-price-neutral-atr", type=float, default=0.05)
+    p.add_argument("--open-price-min-directional-score", type=float, default=0.50)
+    p.add_argument("--open-price-reclaim-lookback-bars", type=int, default=3)
+    p.add_argument("--open-price-session-max-delay-minutes", type=int, default=15)
     return p
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -1332,6 +1408,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         monte_carlo_runs=args.monte_carlo_runs,
         monte_carlo_trades=args.monte_carlo_trades,
         graduation_min_trades=args.graduation_min_trades,
+        enable_open_price_diagnostics=args.enable_open_price_diagnostics,
+        open_price_neutral_atr=args.open_price_neutral_atr,
+        open_price_min_directional_score=args.open_price_min_directional_score,
+        open_price_reclaim_lookback_bars=args.open_price_reclaim_lookback_bars,
+        open_price_session_max_delay_minutes=args.open_price_session_max_delay_minutes,
     )
     data = discover_data(args.data_dir, args.ohlcv, cfg.broker_gmt_offset)
     if not data and not args.trades_csv:
