@@ -216,9 +216,25 @@ def _expected_raw_snapshot(symbol, datasets, asof, delay):
     return expected
 
 
-def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int, tolerance: float):
+def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
+            tolerance: float, output_path: Path):
     audit, snapshot_count = parse_audit_logs(log_paths)
     rows = []
+    comparisons = matches = mismatches = 0
+    header_written = False
+
+    def flush_rows():
+        nonlocal rows, comparisons, matches, mismatches, header_written
+        if not rows:
+            return
+        batch = pd.DataFrame(rows)
+        batch.to_csv(output_path, mode="a", header=not header_written, index=False)
+        header_written = True
+        comparisons += len(batch)
+        batch_matches = int(batch["match"].sum())
+        matches += batch_matches
+        mismatches += len(batch) - batch_matches
+        rows = []
     for item in audit:
         symbol = item["symbol"]
         if symbol not in datasets or not {"M5", "D1", "W1"} <= datasets[symbol].keys():
@@ -272,8 +288,11 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int, toler
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": field, "mql5": mql, "python": py,
                              "match": ok, "delta": delta})
-    result = pd.DataFrame(rows)
-    return result, len(audit), snapshot_count
+        if len(rows) >= 50000:
+            flush_rows()
+    flush_rows()
+    return {"comparisons": comparisons, "matches": matches,
+            "mismatches": mismatches}, len(audit), snapshot_count
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -294,14 +313,15 @@ def main():
         if not sep or not colon or timeframe not in ("M5", "D1", "W1"):
             parser.error(f"invalid --data {spec!r}; expected SYMBOL:TF=CSV")
         datasets.setdefault(symbol, {})[timeframe] = load_ohlc(Path(filename), args.broker_gmt_offset)
-    result, complete, seen = compare(args.audit_log, datasets, args.broker_gmt_offset or 0,
-                                     args.session_max_delay_minutes, args.price_tolerance)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    result.to_csv(args.output, index=False)
-    mismatches = int((~result["match"]).sum()) if not result.empty else 0
+    if args.output.exists():
+        args.output.unlink()
+    totals, complete, seen = compare(
+        args.audit_log, datasets, args.broker_gmt_offset or 0,
+        args.session_max_delay_minutes, args.price_tolerance, args.output
+    )
     summary = {"audit_snapshots_complete": complete, "audit_snapshots_seen": seen,
-               "comparisons": len(result), "matches": len(result)-mismatches,
-               "mismatches": mismatches, "output": str(args.output)}
+               **totals, "output": str(args.output)}
     print(json.dumps(summary, indent=2))
     if mismatches:
         raise SystemExit(1)
