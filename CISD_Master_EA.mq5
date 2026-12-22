@@ -1219,12 +1219,18 @@ void AuditOpenPriceReferences(const string symbol)
    for(int j=0;j<4;j++)
       FindSessionOpenAudit(symbol,SessionBoundaryUtc(asof_utc,j),asof_server,prices[j],times[j],states[j]);
 
-   PrintFormat("CISD_OPEN_PRICE_AUDIT symbol=%s asof_utc=%s m5_close=%.8f d1_open=%.8f d1_time_utc=%s d1_status=%s w1_open=%.8f w1_time_utc=%s w1_status=%s ny_midnight=%.8f ny_midnight_time_utc=%s ny_midnight_status=%s asia=%.8f asia_time_utc=%s asia_status=%s london=%.8f london_time_utc=%s london_status=%s new_york=%.8f new_york_time_utc=%s new_york_status=%s",
-      symbol,TimeToString(asof_utc,TIME_DATE|TIME_MINUTES),current_price,
+   string asof_text=TimeToString(asof_utc,TIME_DATE|TIME_MINUTES);
+   // Keep each diagnostic record short enough to avoid terminal log truncation.
+   PrintFormat("CISD_OPEN_PRICE_CORE symbol=%s asof_utc=%s m5_close=%.8f d1_open=%.8f d1_time_utc=%s d1_status=%s w1_open=%.8f w1_time_utc=%s w1_status=%s",
+      symbol,asof_text,current_price,
       d1_price,(d1_time>0 ? AuditTimeUtc(d1_time) : "NA"),d1_status,
-      w1_price,(w1_time>0 ? AuditTimeUtc(w1_time) : "NA"),w1_status,
+      w1_price,(w1_time>0 ? AuditTimeUtc(w1_time) : "NA"),w1_status);
+   PrintFormat("CISD_OPEN_PRICE_SESSIONS_A symbol=%s asof_utc=%s ny_midnight=%.8f ny_midnight_time_utc=%s ny_midnight_status=%s asia=%.8f asia_time_utc=%s asia_status=%s",
+      symbol,asof_text,
       prices[0],(times[0]>0 ? AuditTimeUtc(times[0]) : "NA"),states[0],
-      prices[1],(times[1]>0 ? AuditTimeUtc(times[1]) : "NA"),states[1],
+      prices[1],(times[1]>0 ? AuditTimeUtc(times[1]) : "NA"),states[1]);
+   PrintFormat("CISD_OPEN_PRICE_SESSIONS_B symbol=%s asof_utc=%s london=%.8f london_time_utc=%s london_status=%s new_york=%.8f new_york_time_utc=%s new_york_status=%s",
+      symbol,asof_text,
       prices[2],(times[2]>0 ? AuditTimeUtc(times[2]) : "NA"),states[2],
       prices[3],(times[3]>0 ? AuditTimeUtc(times[3]) : "NA"),states[3]);
   }
