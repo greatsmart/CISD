@@ -46,9 +46,13 @@ def _decode_log(path: Path) -> str:
         return raw.decode("utf-16", errors="replace")
     return raw.decode("utf-8-sig", errors="replace")
 
-def parse_audit_log(path: Path):
+def parse_audit_logs(paths):
+    """Join split audit records across one or more sequential tester log files."""
     snapshots = {}
-    for line_no, line in enumerate(_decode_log(path).splitlines(), 1):
+    line_no = 0
+    for path in paths:
+      for line in _decode_log(Path(path)).splitlines():
+        line_no += 1
         tag = next((t for t in TAGS if t in line), None)
         if tag is None:
             continue
@@ -60,7 +64,10 @@ def parse_audit_log(path: Path):
         key = (fields["symbol"], fields["asof_utc"])
         item = snapshots.setdefault(key, {"symbol": key[0], "asof_utc": key[1], "_lines": {}})
         if tag in item["_lines"]:
-            raise ValueError(f"duplicate {tag} for {key} (line {line_no})")
+            prior = {k: v for k, v in item.items() if k not in ("_lines",)}
+            if any(prior.get(k) != v for k, v in fields.items()):
+                raise ValueError(f"conflicting duplicate {tag} for {key} (line {line_no})")
+            continue
         item["_lines"][tag] = line_no
         item.update(fields)
     complete = []
@@ -70,6 +77,12 @@ def parse_audit_log(path: Path):
             continue
         complete.append(item)
     return complete, len(snapshots)
+
+
+def parse_audit_log(path: Path):
+    """Backward-compatible single-file parser."""
+    return parse_audit_logs([path])
+
 
 def load_ohlc(path: Path, broker_gmt_offset: int):
     frame = pd.read_csv(path)
@@ -102,8 +115,8 @@ def _same_minute(left, right):
         return left in (None, "NA", "0", "") and right in (None, "NA", "0", "")
     return _utc_timestamp(left) == _utc_timestamp(right)
 
-def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, tolerance: float):
-    audit, snapshot_count = parse_audit_log(log_path)
+def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int, tolerance: float):
+    audit, snapshot_count = parse_audit_logs(log_paths)
     rows = []
     for item in audit:
         symbol = item["symbol"]
@@ -136,7 +149,8 @@ def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, 
                 delta = None
                 try:
                     a, b = float(mql), float(py)
-                    ok = abs(a - b) <= tolerance if pd.notna(b) else mql in ("0", "0.00000000")
+                    delta = a - b if pd.notna(b) else None
+                    ok = abs(delta) <= tolerance if delta is not None else mql in ("0", "0.00000000")
                 except (TypeError, ValueError):
                     ok = False
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
@@ -177,7 +191,8 @@ def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--audit-log", required=True, type=Path)
+    parser.add_argument("--audit-log", required=True, action="append", type=Path,
+                        help="tester log file; repeat to join split log parts")
     parser.add_argument("--data", action="append", required=True,
                         help="SYMBOL:TF=CSV; repeat for M5, D1 and W1 per symbol")
     parser.add_argument("--broker-gmt-offset", type=int, default=None,
