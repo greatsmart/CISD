@@ -96,6 +96,37 @@ execution decisions. Disable the output with
 An optional W1 CSV can be supplied as `SYMBOL:W1=path.csv` or named
 `SYMBOL_W1.csv`.
 
+## MQL5 Phase 0 reference audit
+
+`CISD_Master_EA.mq5` now contains an opt-in observational reference audit.
+Set `EnableOpenPriceDiagnostics=true` to emit one
+`CISD_OPEN_PRICE_AUDIT` record per newly closed M5 bar and symbol. The input
+defaults to false. The record includes broker D1/W1 opens, their UTC timestamps
+and availability states, the four session references, and the M5 history count.
+
+The audit uses the configured `BrokerGMTOffset` to translate broker-server
+timestamps to UTC. London and New York session boundaries use explicit current
+IANA-style DST transition rules (UK last-Sunday March/October; US second-Sunday
+March/first-Sunday November); Tokyo is fixed UTC+9. The session reference is
+the first available M5 bar at/after the boundary, subject to
+`OpenPriceSessionMaxDelayMinutes`. A UTC-calendar-day M5 fallback is labelled
+`M5_UTC_DAY_FALLBACK`. Weekly prior-open carry is labelled
+`ROLLOVER_GRACE` for at most 24 hours after nominal W1 expiry.
+
+This is a Phase 0 data/reference audit, not yet full Python/MQL5 parity:
+it does not yet calculate ATR-normalized positions, weighted scores, crosses,
+or reclaim states. Broker offset history, W1 rollover publication, and session
+bar timestamps must be checked against exported broker data. The audit is
+strictly observational and is called before the trading permission gate; it
+does not alter any decision or order parameter.
+
+Suggested tester check: enable the input, run a period spanning both UK and US
+DST transitions plus a Monday market reopen, and export all
+`CISD_OPEN_PRICE_AUDIT` lines. Compare the UTC-converted D1/W1 timestamps and
+session prices with the Python engine fed the same broker M5/D1/W1 history.
+Do not enable any future trading filter based on these fields until the
+timestamp/reference parity audit is independently reviewed.
+
 ## Validation and parity gates
 
 The Python tests cover broker D1/W1 open selection, current forming D1/W1 open
