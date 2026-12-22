@@ -155,6 +155,22 @@ def _atr(frame, period):
     value = tr.ewm(alpha=1.0 / period, adjust=False, min_periods=period).mean().iloc[-1]
     return float(value) if pd.notna(value) and value > 0 else None
 
+def _utc_day_open_fallback(m5, asof):
+    """Use the first M5 open of the UTC calendar day when broker D1 is not yet visible.
+
+    This is explicitly a fallback, not a substitute for a broker D1 candle when
+    the broker's trading-day boundary differs from UTC.
+    """
+    if m5.empty:
+        return None, None, "MISSING"
+    day_start = asof.normalize()
+    candidates = m5.loc[(m5.index >= day_start) & (m5.index <= asof)]
+    if candidates.empty:
+        return None, None, "MISSING"
+    source_time = candidates.index[0]
+    return float(candidates.iloc[0]["open"]), source_time, "M5_UTC_DAY_FALLBACK"
+
+
 def _session_level(m5, asof, definition, max_delay_minutes):
     zone = ZoneInfo(definition.timezone)
     local = asof.tz_convert(zone)
@@ -227,6 +243,18 @@ def build_open_price_context(*, symbol, m5, d1, w1, asof, config=None,
             (float(frame.iloc[-1]["open"]), frame.index[-1], source, "AVAILABLE")
             if not frame.empty else (None, None, source, "MISSING")
         )
+    # If the current D1 candle is not yet present in the supplied history,
+    # derive a clearly labelled UTC-day reference from observed M5 bars only.
+    # This preserves no-look-ahead behaviour; exact broker parity still
+    # requires the broker's D1 candle and server-day boundary.
+    if raw["daily"][0] is None:
+        fallback_price, fallback_time, fallback_status = _utc_day_open_fallback(
+            m5_closed, timestamp
+        )
+        if fallback_price is not None:
+            raw["daily"] = (
+                fallback_price, fallback_time, "M5_UTC_DAY_FALLBACK", fallback_status
+            )
     for name, definition in cfg.session_definitions.items():
         price, level_time, status = _session_level(
             m5_all, timestamp, definition, cfg.session_max_delay_minutes
@@ -262,6 +290,8 @@ def build_open_price_context(*, symbol, m5, d1, w1, asof, config=None,
         )
         if status not in ("AVAILABLE", "NOT_YET_OPEN"):
             quality.append(f"{name.upper()}_{status}")
+        if source == "M5_UTC_DAY_FALLBACK":
+            quality.append("DAILY_OPEN_APPROXIMATE_UTC_BOUNDARY")
 
     total_weight = sum(float(v) for v in cfg.weights.values())
     coverage = available_weight / total_weight
