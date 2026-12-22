@@ -1088,6 +1088,133 @@ void PrintScanDiagnostics(const string symbol,int slot)
       d.order_send_rejects,d.orders_placed);
   }
 
+//+------------------------------------------------------------------+
+//| Observational multiple-open reference audit (Phase 0)             |
+//+------------------------------------------------------------------+
+int LastSundayDay(const int year,const int month)
+  {
+   MqlDateTime d; d.year=year; d.mon=month; d.day=1; d.hour=0; d.min=0; d.sec=0;
+   datetime first=StructToTime(d); MqlDateTime p; TimeToStruct(first,p);
+   int days=31;
+   if(month==4 || month==6 || month==9 || month==11) days=30;
+   if(month==2)
+     { bool leap=((year%4==0 && year%100!=0) || year%400==0); days=(leap ? 29 : 28); }
+   d.day=days; datetime last=StructToTime(d); TimeToStruct(last,p);
+   return days-p.day_of_week;
+  }
+int NthSundayDay(const int year,const int month,const int nth)
+  {
+   MqlDateTime d; d.year=year; d.mon=month; d.day=1; d.hour=0; d.min=0; d.sec=0;
+   datetime first=StructToTime(d); MqlDateTime p; TimeToStruct(first,p);
+   return 1+((7-p.day_of_week)%7)+7*(nth-1);
+  }
+datetime CalendarUtc(const int year,const int month,const int day,const int hour)
+  {
+   MqlDateTime d; d.year=year; d.mon=month; d.day=day; d.hour=hour; d.min=0; d.sec=0;
+   return StructToTime(d);
+  }
+int LondonUtcOffsetHours(const datetime utc_time)
+  {
+   MqlDateTime p; TimeToStruct(utc_time,p);
+   datetime start=CalendarUtc(p.year,3,LastSundayDay(p.year,3),1);
+   datetime finish=CalendarUtc(p.year,10,LastSundayDay(p.year,10),1);
+   return (utc_time>=start && utc_time<finish ? 1 : 0);
+  }
+int NewYorkUtcOffsetHours(const datetime utc_time)
+  {
+   MqlDateTime p; TimeToStruct(utc_time,p);
+   datetime start=CalendarUtc(p.year,3,NthSundayDay(p.year,3,2),7);
+   datetime finish=CalendarUtc(p.year,11,NthSundayDay(p.year,11,1),6);
+   return (utc_time>=start && utc_time<finish ? -4 : -5);
+  }
+datetime SessionBoundaryUtc(const datetime asof_utc,const int zone_code)
+  {
+   int offset=0;
+   if(zone_code==0 || zone_code==3) offset=NewYorkUtcOffsetHours(asof_utc);
+   if(zone_code==1) offset=9;
+   if(zone_code==2) offset=LondonUtcOffsetHours(asof_utc);
+   datetime local_asof=asof_utc+offset*3600;
+   MqlDateTime local; TimeToStruct(local_asof,local);
+   local.hour=((zone_code==2 || zone_code==3) ? 8 : 0);
+   local.min=0; local.sec=0;
+   return StructToTime(local)-offset*3600;
+  }
+string AuditTimeUtc(const datetime server_time)
+  {
+   return TimeToString(server_time-BrokerGMTOffset*3600,TIME_DATE|TIME_MINUTES);
+  }
+bool FindSessionOpenAudit(const string symbol,const datetime boundary_utc,
+                          const datetime asof_server,double &price,
+                          datetime &bar_server_time,string &status)
+  {
+   price=0.0; bar_server_time=0; status="MISSING_OR_LATE";
+   datetime start=boundary_utc+BrokerGMTOffset*3600;
+   datetime finish=start+MathMax(0,OpenPriceSessionMaxDelayMinutes)*60;
+   if(asof_server<start) { status="NOT_YET_OPEN"; return false; }
+   if(asof_server<finish) { finish=asof_server; status="WAITING_FOR_FIRST_BAR"; }
+   MqlRates bars[]; ArraySetAsSeries(bars,false);
+   int copied=CopyRates(symbol,PERIOD_M5,start,finish,bars);
+   if(copied<=0) return false;
+   for(int i=0;i<copied;i++)
+     {
+      if(bars[i].time<start || bars[i].time>finish || bars[i].time>asof_server) continue;
+      price=bars[i].open; bar_server_time=bars[i].time; status="AVAILABLE"; return true;
+     }
+   if(asof_server<=start+MathMax(0,OpenPriceSessionMaxDelayMinutes)*60)
+      status="WAITING_FOR_FIRST_BAR";
+   return false;
+  }
+void AuditOpenPriceReferences(const string symbol)
+  {
+   if(!EnableOpenPriceDiagnostics) return;
+   datetime m5_open=iTime(symbol,PERIOD_M5,1);
+   if(m5_open<=0) return;
+   datetime asof_server=m5_open+PeriodSeconds(PERIOD_M5);
+   datetime asof_utc=asof_server-BrokerGMTOffset*3600;
+   double current_price=iClose(symbol,PERIOD_M5,1);
+
+   datetime d1_time=iTime(symbol,PERIOD_D1,0);
+   double d1_price=iOpen(symbol,PERIOD_D1,0);
+   string d1_status="MISSING";
+   if(d1_time>0 && d1_price>0.0)
+      d1_status=(asof_server<d1_time+86400 ? "AVAILABLE" : "STALE");
+   if(d1_status=="STALE" || d1_status=="MISSING")
+     {
+      datetime midnight=asof_utc-(asof_utc%86400);
+      datetime from=midnight+BrokerGMTOffset*3600;
+      MqlRates fallback[]; ArraySetAsSeries(fallback,false);
+      int count=CopyRates(symbol,PERIOD_M5,from,m5_open,fallback);
+      if(count>0)
+        for(int i=0;i<count;i++)
+          if(fallback[i].time>=from && fallback[i].time<=m5_open)
+            { d1_price=fallback[i].open; d1_time=fallback[i].time; d1_status="M5_UTC_DAY_FALLBACK"; break; }
+     }
+
+   datetime w1_time=iTime(symbol,PERIOD_W1,0);
+   double w1_price=iOpen(symbol,PERIOD_W1,0);
+   string w1_status="MISSING";
+   if(w1_time>0 && w1_price>0.0)
+     {
+      if(asof_server<w1_time+604800) w1_status="AVAILABLE";
+      else if(asof_server<w1_time+604800+86400) w1_status="ROLLOVER_GRACE";
+      else w1_status="STALE";
+     }
+
+   string names[4]={"ny_midnight","asia","london","new_york"};
+   string states[4]; double prices[4]; datetime times[4];
+   for(int j=0;j<4;j++)
+      FindSessionOpenAudit(symbol,SessionBoundaryUtc(asof_utc,j),asof_server,prices[j],times[j],states[j]);
+
+   PrintFormat("CISD_OPEN_PRICE_AUDIT symbol=%s asof_utc=%s m5_close=%.8f d1_open=%.8f d1_time_utc=%s d1_status=%s w1_open=%.8f w1_time_utc=%s w1_status=%s ny_midnight=%.8f ny_midnight_time_utc=%s ny_midnight_status=%s asia=%.8f asia_time_utc=%s asia_status=%s london=%.8f london_time_utc=%s london_status=%s new_york=%.8f new_york_time_utc=%s new_york_status=%s",
+      symbol,TimeToString(asof_utc,TIME_DATE|TIME_MINUTES),current_price,
+      d1_price,(d1_time>0 ? AuditTimeUtc(d1_time) : "NA"),d1_status,
+      w1_price,(w1_time>0 ? AuditTimeUtc(w1_time) : "NA"),w1_status,
+      prices[0],(times[0]>0 ? AuditTimeUtc(times[0]) : "NA"),states[0],
+      prices[1],(times[1]>0 ? AuditTimeUtc(times[1]) : "NA"),states[1],
+      prices[2],(times[2]>0 ? AuditTimeUtc(times[2]) : "NA"),states[2],
+      prices[3],(times[3]>0 ? AuditTimeUtc(times[3]) : "NA"),states[3]);
+  }
+
 void ProcessSymbol(const string symbol)
   {
    if(!SymbolSelect(symbol,true)) return;
@@ -1115,6 +1242,8 @@ void ProcessSymbol(const string symbol)
      }
    if(IsNewClosedBar(symbol,PERIOD_M5,g_last_m5[slot]))
      {
+      // Observational only; emit context before any trading gate can return.
+      AuditOpenPriceReferences(symbol);
       g_diag[slot].bars_scanned++;
       if(g_diag[slot].bars_scanned==1 || g_diag[slot].bars_scanned%288==0)
          PrintScanDiagnostics(symbol,slot);
