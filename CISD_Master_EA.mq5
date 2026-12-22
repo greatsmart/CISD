@@ -1182,8 +1182,12 @@ void AuditOpenPriceReferences(const string symbol)
    datetime asof_utc=asof_server-BrokerGMTOffset*3600;
    double current_price=iClose(symbol,PERIOD_M5,1);
 
-   datetime d1_time=iTime(symbol,PERIOD_D1,0);
-   double d1_price=iOpen(symbol,PERIOD_D1,0);
+   // Resolve the D1 candle by the audit timestamp, not shift 0. In tester
+   // history, shift 0 can point at a bar whose open is later than this M5
+   // snapshot; iBarShift(false) selects the latest candle open <= asof.
+   int d1_shift=iBarShift(symbol,PERIOD_D1,asof_server,false);
+   datetime d1_time=(d1_shift>=0 ? iTime(symbol,PERIOD_D1,d1_shift) : 0);
+   double d1_price=(d1_shift>=0 ? iOpen(symbol,PERIOD_D1,d1_shift) : 0.0);
    string d1_status="MISSING";
    if(d1_time>0 && d1_time<=asof_server && d1_price>0.0)
       d1_status=(asof_server<d1_time+86400 ? "AVAILABLE" : "STALE");
@@ -1201,8 +1205,11 @@ void AuditOpenPriceReferences(const string symbol)
             { d1_price=fallback[i].open; d1_time=fallback[i].time; d1_status="M5_UTC_DAY_FALLBACK"; break; }
      }
 
-   datetime w1_time=iTime(symbol,PERIOD_W1,0);
-   double w1_price=iOpen(symbol,PERIOD_W1,0);
+   // Select the W1 candle active at asof_server. Never use shift 0
+   // blindly: the tester's current series bar may be ahead of the replay time.
+   int w1_shift=iBarShift(symbol,PERIOD_W1,asof_server,false);
+   datetime w1_time=(w1_shift>=0 ? iTime(symbol,PERIOD_W1,w1_shift) : 0);
+   double w1_price=(w1_shift>=0 ? iOpen(symbol,PERIOD_W1,w1_shift) : 0.0);
    string w1_status="MISSING";
    if(w1_time>0 && w1_time<=asof_server && w1_price>0.0)
      {
