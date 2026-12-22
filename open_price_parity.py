@@ -53,6 +53,7 @@ def parse_audit_log(path: Path):
         if tag is None:
             continue
         payload = line.split(tag, 1)[1]
+        payload = re.sub(r"((?:asof_utc|[A-Za-z0-9_]+_time_utc)=\\d{4}\\.\\d{2}\\.\\d{2})\\s+(\\d{2}:\\d{2})", r"\\1T\\2", payload)
         fields = dict(FIELD_RE.findall(payload))
         if not {"symbol", "asof_utc"} <= fields.keys():
             continue
