@@ -52,6 +52,8 @@ input int                DeviationPoints=20;
 input int                TimerSeconds=1;
 input bool               EnableDashboard=true;
 input bool               EnableChartObjects=true;
+input bool               EnableOpenPriceDiagnostics=false; // observational only; never gates trading
+input int                OpenPriceSessionMaxDelayMinutes=15;
 
 #define RATES_H1 120
 #define RATES_M5 32
@@ -1359,6 +1361,178 @@ void PrintScanDiagnostics(const string symbol,int slot)
       d.probability_rejects,d.valid_signals,d.risk_permission_rejects,
       d.existing_exposure_skips,d.risk_volume_rejects,d.broker_stop_rejects,
       d.order_send_rejects,d.orders_placed);
+  }
+
+
+//+------------------------------------------------------------------+
+//| Open Price Engine: Phase 0 broker/session reference audit         |
+//| Observational only. No signal, order, risk or execution decisions. |
+//+------------------------------------------------------------------+
+int LastSundayOfMonth(int year,int month)
+  {
+   MqlDateTime d;
+   ZeroMemory(d);
+   d.year=year; d.mon=month+1; d.day=1;
+   if(month==12) { d.year=year+1; d.mon=1; }
+   datetime first_next=StructToTime(d);
+   datetime last_day=first_next-86400;
+   MqlDateTime last;
+   TimeToStruct(last_day,last);
+   return last.day-last.day_of_week;
+  }
+
+int NthSundayOfMonth(int year,int month,int nth)
+  {
+   MqlDateTime d;
+   ZeroMemory(d);
+   d.year=year; d.mon=month; d.day=1;
+   datetime first=StructToTime(d);
+   MqlDateTime f;
+   TimeToStruct(first,f);
+   int first_sunday=1+((7-f.day_of_week)%7);
+   return first_sunday+(nth-1)*7;
+  }
+
+int OpenPriceZoneOffsetMinutes(datetime utc,const string zone)
+  {
+   MqlDateTime d;
+   TimeToStruct(utc,d);
+   if(zone=="Europe/London")
+     {
+      MqlDateTime a,b;
+      ZeroMemory(a); ZeroMemory(b);
+      a.year=d.year; a.mon=3; a.day=LastSundayOfMonth(d.year,3); a.hour=1;
+      b.year=d.year; b.mon=10; b.day=LastSundayOfMonth(d.year,10); b.hour=1;
+      datetime start=StructToTime(a),finish=StructToTime(b);
+      return (utc>=start && utc<finish) ? 60 : 0;
+     }
+   if(zone=="America/New_York")
+     {
+      MqlDateTime a,b;
+      ZeroMemory(a); ZeroMemory(b);
+      a.year=d.year; a.mon=3; a.day=NthSundayOfMonth(d.year,3,2); a.hour=7;
+      b.year=d.year; b.mon=11; b.day=NthSundayOfMonth(d.year,11,1); b.hour=6;
+      datetime start=StructToTime(a),finish=StructToTime(b);
+      return (utc>=start && utc<finish) ? -240 : -300;
+     }
+   if(zone=="Asia/Tokyo") return 540;
+   return 0;
+  }
+
+datetime OpenPriceSessionBoundaryUTC(datetime asof_utc,const string zone,int hour_local)
+  {
+   int offset=OpenPriceZoneOffsetMinutes(asof_utc,zone);
+   datetime local_now=asof_utc+offset*60;
+   MqlDateTime d;
+   TimeToStruct(local_now,d);
+   d.hour=hour_local; d.min=0; d.sec=0;
+   datetime local_boundary=StructToTime(d);
+   datetime utc_boundary=local_boundary-offset*60;
+   // Re-evaluate the offset at the boundary itself (important around DST dates).
+   int boundary_offset=OpenPriceZoneOffsetMinutes(utc_boundary,zone);
+   return local_boundary-boundary_offset*60;
+  }
+
+bool FindOpenPriceSessionLevel(const MqlRates &bars[],int count,datetime asof_utc,
+                               const string zone,int hour_local,double &price,
+                               datetime &level_utc,string &status)
+  {
+   price=0.0; level_utc=0; status="MISSING";
+   datetime boundary=OpenPriceSessionBoundaryUTC(asof_utc,zone,hour_local);
+   if(asof_utc<boundary) { status="NOT_YET_OPEN"; return false; }
+   datetime deadline=boundary+OpenPriceSessionMaxDelayMinutes*60;
+   bool found=false;
+   // CopyRates series arrays are newest-first; walk oldest-to-newest.
+   for(int i=count-1;i>=0;i--)
+     {
+      datetime bar_utc=bars[i].time-BrokerGMTOffset*3600;
+      if(bar_utc<boundary || bar_utc>deadline || bar_utc>asof_utc) continue;
+      price=bars[i].open;
+      level_utc=bar_utc;
+      found=true;
+      break;
+     }
+   if(found) status="AVAILABLE";
+   else if(asof_utc<=deadline) status="WAITING_FOR_FIRST_BAR";
+   else status="MISSING_OR_LATE";
+   return found;
+  }
+
+void AuditOpenPriceReferences(const string symbol)
+  {
+   if(!EnableOpenPriceDiagnostics) return;
+   datetime signal_open=iTime(symbol,PERIOD_M5,1);
+   if(signal_open<=0) return;
+   datetime asof_utc=signal_open+PeriodSeconds(PERIOD_M5)-BrokerGMTOffset*3600;
+
+   MqlRates d1[],w1[],m5[];
+   ArraySetAsSeries(d1,true); ArraySetAsSeries(w1,true); ArraySetAsSeries(m5,true);
+   int nd=CopyRates(symbol,PERIOD_D1,0,2,d1);
+   int nw=CopyRates(symbol,PERIOD_W1,0,2,w1);
+   int nm=CopyRates(symbol,PERIOD_M5,0,600,m5);
+
+   double daily=0.0,weekly=0.0;
+   datetime daily_utc=0,weekly_utc=0;
+   string daily_status="MISSING",weekly_status="MISSING";
+   if(nd>0)
+     {
+      daily=d1[0].open;
+      daily_utc=d1[0].time-BrokerGMTOffset*3600;
+      daily_status=(asof_utc<daily_utc ? "NOT_YET_OPEN" : "AVAILABLE");
+      if(asof_utc>=daily_utc+86400) { daily=0.0; daily_status="STALE"; }
+     }
+   if(nw>0)
+     {
+      weekly=w1[0].open;
+      weekly_utc=w1[0].time-BrokerGMTOffset*3600;
+      weekly_status=(asof_utc<weekly_utc ? "NOT_YET_OPEN" : "AVAILABLE");
+      datetime weekly_expiry=weekly_utc+7*86400;
+      if(asof_utc>=weekly_expiry+86400) { weekly=0.0; weekly_status="STALE"; }
+      else if(asof_utc>=weekly_expiry) weekly_status="ROLLOVER_GRACE";
+     }
+
+   // Explicitly labelled UTC-day approximation only when broker D1 is unavailable.
+   if(daily<=0.0 && nm>0)
+     {
+      MqlDateTime day;
+      TimeToStruct(asof_utc,day);
+      int day_key=day.year*10000+day.mon*100+day.day;
+      for(int i=nm-1;i>=0;i--)
+        {
+         datetime bar_utc=m5[i].time-BrokerGMTOffset*3600;
+         MqlDateTime bd;
+         TimeToStruct(bar_utc,bd);
+         if(bd.year*10000+bd.mon*100+bd.day==day_key && bar_utc<=asof_utc)
+           {
+            daily=m5[i].open; daily_utc=bar_utc;
+            daily_status="M5_UTC_DAY_FALLBACK";
+            break;
+           }
+        }
+     }
+
+   double ny_midnight=0.0,asia=0.0,london=0.0,new_york=0.0;
+   datetime ny_time=0,asia_time=0,london_time=0,new_york_time=0;
+   string ny_status="NO_M5_DATA",asia_status="NO_M5_DATA";
+   string london_status="NO_M5_DATA",new_york_status="NO_M5_DATA";
+   if(nm>0)
+     {
+      FindOpenPriceSessionLevel(m5,nm,asof_utc,"America/New_York",0,
+                                ny_midnight,ny_time,ny_status);
+      FindOpenPriceSessionLevel(m5,nm,asof_utc,"Asia/Tokyo",0,
+                                asia,asia_time,asia_status);
+      FindOpenPriceSessionLevel(m5,nm,asof_utc,"Europe/London",8,
+                                london,london_time,london_status);
+      FindOpenPriceSessionLevel(m5,nm,asof_utc,"America/New_York",8,
+                                new_york,new_york_time,new_york_status);
+     }
+
+   PrintFormat("CISD_OPEN_PRICE_AUDIT symbol=%s asof_utc=%s broker_gmt_offset=%d d1=%.8f d1_time=%s d1_status=%s w1=%.8f w1_time=%s w1_status=%s ny_midnight=%.8f ny_status=%s asia=%.8f asia_status=%s london=%.8f london_status=%s new_york=%.8f new_york_status=%s m5_copied=%d",
+      symbol,TimeToString(asof_utc,TIME_DATE|TIME_MINUTES),BrokerGMTOffset,
+      daily,TimeToString(daily_utc,TIME_DATE|TIME_MINUTES),daily_status,
+      weekly,TimeToString(weekly_utc,TIME_DATE|TIME_MINUTES),weekly_status,
+      ny_midnight,ny_status,asia,asia_status,london,london_status,
+      new_york,new_york_status,nm);
   }
 
 void ProcessSymbol(const string symbol)
