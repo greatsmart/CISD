@@ -1189,6 +1189,8 @@ void AuditOpenPriceReferences(const string symbol)
       d1_status=(asof_server<d1_time+86400 ? "AVAILABLE" : "STALE");
    if(d1_status=="STALE" || d1_status=="MISSING")
      {
+      // Do not expose an expired/future broker D1 value as a usable level.
+      d1_price=0.0; d1_time=0;
       datetime midnight=asof_utc-(asof_utc%86400);
       datetime from=midnight+BrokerGMTOffset*3600;
       MqlRates fallback[]; ArraySetAsSeries(fallback,false);
@@ -1206,7 +1208,11 @@ void AuditOpenPriceReferences(const string symbol)
      {
       if(asof_server<w1_time+604800) w1_status="AVAILABLE";
       else if(asof_server<w1_time+604800+86400) w1_status="ROLLOVER_GRACE";
-      else w1_status="STALE";
+      else
+        {
+         w1_status="STALE";
+         w1_price=0.0; w1_time=0;
+        }
      }
 
    string states[4]; double prices[4]; datetime times[4];
