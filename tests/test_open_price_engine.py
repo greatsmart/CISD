@@ -33,7 +33,7 @@ def test_excludes_forming_m5_and_higher_timeframe_bars():
     bars = m5(periods=41)
     bars.iloc[-1, bars.columns.get_loc("close")] = 150.0
     d1, w1 = daily_weekly()
-    future_d1 = frame([pd.Timestamp("2026-01-05 00:00", tz="UTC")], [150.0])
+    future_d1 = frame([pd.Timestamp("2026-01-05 03:25", tz="UTC")], [150.0])
     ctx = build_open_price_context(
         symbol="EURUSD", m5=bars, d1=future_d1, w1=w1,
         asof=pd.Timestamp("2026-01-05 03:20", tz="UTC"),
@@ -129,7 +129,7 @@ def test_score_is_normalized_to_available_reference_weight():
         asof=pd.Timestamp("2026-01-05 03:20", tz="UTC"), config=cfg,
     )
     assert ctx.coverage == pytest.approx(0.5)
-    assert ctx.bullish_score == pytest.approx(1.0)
+    assert ctx.bullish_score == pytest.approx(0.5)
     assert ctx.state == OpenContextState.BULLISH_ALIGNED
 
 def test_invalid_config_is_rejected():
@@ -137,3 +137,14 @@ def test_invalid_config_is_rejected():
         OpenPriceConfig(neutral_atr=-0.1)
     with pytest.raises(ValueError, match="weights"):
         OpenPriceConfig(weights={"daily": 1.0})
+
+def test_current_forming_broker_daily_and_weekly_opens_are_available():
+    bars = m5()
+    d1 = frame([pd.Timestamp("2026-01-05 00:00", tz="UTC")], [101.0])
+    w1 = frame([pd.Timestamp("2026-01-05 00:00", tz="UTC")], [102.0])
+    ctx = build_open_price_context(
+        symbol="EURUSD", m5=bars, d1=d1, w1=w1,
+        asof=pd.Timestamp("2026-01-05 03:20", tz="UTC"),
+    )
+    assert ctx.levels["daily"].price == 101.0
+    assert ctx.levels["weekly"].price == 102.0
