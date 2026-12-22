@@ -243,10 +243,19 @@ def build_open_price_context(*, symbol, m5, d1, w1, asof, config=None,
             raw[name] = (None, None, source, "MISSING")
             continue
         latest_time = frame.index[-1]
-        # A previous D1/W1 candle is not the current period's open. The open
-        # remains valid only while its nominal period contains the as-of time.
-        if timestamp >= latest_time + pd.Timedelta(minutes=duration_minutes):
+        # A previous D1 candle must not be carried into a new broker day.
+        # W1 feeds can publish the new weekly candle late around the market
+        # reopen, so retain the last known weekly open for a bounded 24-hour
+        # rollover grace and label it explicitly. Older weekly references are
+        # stale; they are never silently treated as current-week data.
+        grace_minutes = 1440 if name == "weekly" else 0
+        expiry = latest_time + pd.Timedelta(minutes=duration_minutes)
+        if timestamp >= expiry + pd.Timedelta(minutes=grace_minutes):
             raw[name] = (None, None, source, "STALE")
+        elif timestamp >= expiry:
+            raw[name] = (
+                float(frame.iloc[-1]["open"]), latest_time, source, "ROLLOVER_GRACE"
+            )
         else:
             raw[name] = (
                 float(frame.iloc[-1]["open"]), latest_time, source, "AVAILABLE"
