@@ -122,3 +122,22 @@ def test_h4_sweep_and_target_lookbacks_are_separate_inputs(sweep_bars, target_ba
     )
     assert cfg.h4_sweep_lookback_bars == sweep_bars
     assert cfg.h4_target_lookback_bars == target_bars
+
+def test_logged_btcusd_short_candidate_is_rejected_without_previous_d1_high_sweep():
+    """Regression for 2026-10-25 BTCUSD: H4 high stayed below prior D1 high."""
+    cfg = Config(h4_sweep_lookback_bars=1, h4_target_lookback_bars=30)
+    frame = _h4_frame(short_sweep=False)
+    frame.loc[len(frame) - 1, "high"] = 80897.138
+    frame.loc[len(frame) - 1, "close"] = 80842.538
+
+    valid, target = _h4_liquidity_context(
+        frame,
+        pdh=81189.438,
+        pdl=79178.538,
+        direction=-1,
+        cfg=cfg,
+    )
+
+    assert not valid
+    assert np.isnan(target)
+
