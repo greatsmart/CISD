@@ -106,7 +106,7 @@ def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, 
         symbol = item["symbol"]
         if symbol not in datasets or not {"M5", "D1", "W1"} <= datasets[symbol].keys():
             continue
-        asof = pd.Timestamp(item["asof_utc"], tz="UTC")
+        asof = pd.Timestamp(item["asof_utc"].replace(".", "-", 2).replace("T", " "), tz="UTC")
         ctx = build_open_price_context(
             symbol=symbol, m5=datasets[symbol]["M5"], d1=datasets[symbol]["D1"],
             w1=datasets[symbol]["W1"], asof=asof,
