@@ -51,25 +51,25 @@ def parse_audit_logs(paths):
     snapshots = {}
     line_no = 0
     for path in paths:
-      for line in _decode_log(Path(path)).splitlines():
-        line_no += 1
-        tag = next((t for t in TAGS if t in line), None)
-        if tag is None:
-            continue
-        payload = line.split(tag, 1)[1]
-        payload = re.sub(r"((?:asof_utc|[A-Za-z0-9_]+_time_utc)=\d{4}\.\d{2}\.\d{2})\s+(\d{2}:\d{2})", r"\1T\2", payload)
-        fields = dict(FIELD_RE.findall(payload))
-        if not {"symbol", "asof_utc"} <= fields.keys():
-            continue
-        key = (fields["symbol"], fields["asof_utc"])
-        item = snapshots.setdefault(key, {"symbol": key[0], "asof_utc": key[1], "_lines": {}})
-        if tag in item["_lines"]:
-            prior = {k: v for k, v in item.items() if k not in ("_lines",)}
-            if any(prior.get(k) != v for k, v in fields.items()):
-                raise ValueError(f"conflicting duplicate {tag} for {key} (line {line_no})")
-            continue
-        item["_lines"][tag] = line_no
-        item.update(fields)
+        for line in _decode_log(Path(path)).splitlines():
+            line_no += 1
+            tag = next((t for t in TAGS if t in line), None)
+            if tag is None:
+                continue
+            payload = line.split(tag, 1)[1]
+            payload = re.sub(r"((?:asof_utc|[A-Za-z0-9_]+_time_utc)=\d{4}\.\d{2}\.\d{2})\s+(\d{2}:\d{2})", r"\1T\2", payload)
+            fields = dict(FIELD_RE.findall(payload))
+            if not {"symbol", "asof_utc"} <= fields.keys():
+                continue
+            key = (fields["symbol"], fields["asof_utc"])
+            item = snapshots.setdefault(key, {"symbol": key[0], "asof_utc": key[1], "_lines": {}, "_tag_fields": {}})
+            if tag in item["_lines"]:
+                prior = {k: v for k, v in item.items() if k not in ("_lines",)}
+                if any(prior.get(k) != v for k, v in fields.items()):
+                    raise ValueError(f"conflicting duplicate {tag} for {key} (line {line_no})")
+                continue
+            item["_lines"][tag] = line_no
+            item.update(fields)
     complete = []
     for key, item in snapshots.items():
         missing = set(TAGS) - item["_lines"].keys()
