@@ -1148,8 +1148,10 @@ bool FindSessionOpenAudit(const string symbol,const datetime boundary_utc,
                           datetime &bar_server_time,string &status)
   {
    price=0.0; bar_server_time=0; status="MISSING_OR_LATE";
+   int delay_minutes=OpenPriceSessionMaxDelayMinutes;
+   if(delay_minutes<0) delay_minutes=0;
    datetime start=boundary_utc+BrokerGMTOffset*3600;
-   datetime finish=start+MathMax(0,OpenPriceSessionMaxDelayMinutes)*60;
+   datetime finish=start+delay_minutes*60;
    if(asof_server<start) { status="NOT_YET_OPEN"; return false; }
    if(asof_server<finish) { finish=asof_server; status="WAITING_FOR_FIRST_BAR"; }
    MqlRates bars[]; ArraySetAsSeries(bars,false);
@@ -1160,7 +1162,7 @@ bool FindSessionOpenAudit(const string symbol,const datetime boundary_utc,
       if(bars[i].time<start || bars[i].time>finish || bars[i].time>asof_server) continue;
       price=bars[i].open; bar_server_time=bars[i].time; status="AVAILABLE"; return true;
      }
-   if(asof_server<=start+MathMax(0,OpenPriceSessionMaxDelayMinutes)*60)
+   if(asof_server<=start+delay_minutes*60)
       status="WAITING_FOR_FIRST_BAR";
    return false;
   }
@@ -1200,7 +1202,6 @@ void AuditOpenPriceReferences(const string symbol)
       else w1_status="STALE";
      }
 
-   string names[4]={"ny_midnight","asia","london","new_york"};
    string states[4]; double prices[4]; datetime times[4];
    for(int j=0;j<4;j++)
       FindSessionOpenAudit(symbol,SessionBoundaryUtc(asof_utc,j),asof_server,prices[j],times[j],states[j]);
