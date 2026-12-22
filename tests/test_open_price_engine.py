@@ -148,3 +148,53 @@ def test_current_forming_broker_daily_and_weekly_opens_are_available():
     )
     assert ctx.levels["daily"].price == 101.0
     assert ctx.levels["weekly"].price == 102.0
+
+
+def test_london_open_uses_british_summer_time_boundary():
+    # London is UTC+1 after the March DST transition.
+    idx = pd.date_range("2026-03-30 07:00", periods=4, freq="5min", tz="UTC")
+    bars = frame(idx, [201.0, 202.0, 203.0, 204.0])
+    d1, w1 = daily_weekly()
+    cfg = OpenPriceConfig(
+        session_definitions={"london": SessionDefinition("Europe/London", time(8, 0))}
+    )
+    ctx = build_open_price_context(
+        symbol="EURUSD", m5=bars, d1=d1, w1=w1,
+        asof=pd.Timestamp("2026-03-30 07:15", tz="UTC"), config=cfg,
+    )
+    assert ctx.levels["london"].price == 201.0
+    assert ctx.levels["london"].timestamp_utc == pd.Timestamp("2026-03-30 07:00", tz="UTC")
+
+
+def test_session_open_beyond_maximum_delay_is_rejected():
+    idx = pd.date_range("2026-01-05 08:20", periods=4, freq="5min", tz="UTC")
+    bars = frame(idx, [201.0, 202.0, 203.0, 204.0])
+    d1, w1 = daily_weekly()
+    cfg = OpenPriceConfig(
+        session_definitions={"london": SessionDefinition("Europe/London", time(8, 0))},
+        session_max_delay_minutes=15,
+    )
+    ctx = build_open_price_context(
+        symbol="EURUSD", m5=bars, d1=d1, w1=w1,
+        asof=pd.Timestamp("2026-01-05 08:35", tz="UTC"), config=cfg,
+    )
+    assert ctx.levels["london"].price is None
+    assert ctx.levels["london"].status == "MISSING_OR_LATE"
+
+
+def test_invalid_or_unsorted_ohlc_is_rejected():
+    bars = m5()
+    d1, w1 = daily_weekly()
+    bars.iloc[0, bars.columns.get_loc("open")] = float("inf")
+    with pytest.raises(ValueError, match="non-finite"):
+        build_open_price_context(
+            symbol="EURUSD", m5=bars, d1=d1, w1=w1,
+            asof=pd.Timestamp("2026-01-05 03:20", tz="UTC"),
+        )
+    bars = m5()
+    bars = bars.iloc[::-1]
+    with pytest.raises(ValueError, match="sorted and unique"):
+        build_open_price_context(
+            symbol="EURUSD", m5=bars, d1=d1, w1=w1,
+            asof=pd.Timestamp("2026-01-05 03:20", tz="UTC"),
+        )
