@@ -99,13 +99,16 @@ An optional W1 CSV can be supplied as `SYMBOL:W1=path.csv` or named
 ## MQL5 Phase 0 reference audit
 
 `CISD_Master_EA.mq5` now contains an observational reference audit.
-Set `EnableOpenPriceDiagnostics=true` to emit one
-`CISD_OPEN_PRICE_AUDIT` record per newly closed M5 bar and symbol. In the
+Set `EnableOpenPriceDiagnostics=true` to emit three short records per
+newly closed M5 bar and symbol: `CISD_OPEN_PRICE_CORE`,
+`CISD_OPEN_PRICE_SESSIONS_A`, and `CISD_OPEN_PRICE_SESSIONS_B`. In the
 current EA source the input default is `true`. The audit is called immediately
 after the new closed-M5 event is detected and before `RiskPermission()`, so
-risk/session halts do not suppress observational records. The record includes
-the closed-M5 reference price, broker D1/W1 opens and UTC timestamps, explicit
-availability states, and the four session references with their timestamps.
+risk/session halts do not suppress observational records. The core record
+contains the closed-M5 reference price and broker D1/W1 opens, UTC timestamps,
+and availability states. The two session records contain all four session
+references, timestamps, and availability states. They are split deliberately
+to stay below the MetaTrader log-line truncation limit.
 
 The audit uses the configured `BrokerGMTOffset` to translate broker-server
 timestamps to UTC. London and New York session boundaries use explicit current
@@ -126,8 +129,8 @@ strictly observational and is called before the trading permission gate; it
 does not alter any decision or order parameter.
 
 Suggested tester check: enable the input, run a period spanning both UK and US
-DST transitions plus a Monday market reopen, and export all
-`CISD_OPEN_PRICE_AUDIT` lines. Compare the UTC-converted D1/W1 timestamps and
+DST transitions plus a Monday market reopen, and export all three
+Open Price audit record types and join them by symbol and `asof_utc`. Compare the UTC-converted D1/W1 timestamps and
 session prices with the Python engine fed the same broker M5/D1/W1 history.
 Do not enable any future trading filter based on these fields until the
 timestamp/reference parity audit is independently reviewed.
