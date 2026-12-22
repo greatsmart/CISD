@@ -115,6 +115,107 @@ def _same_minute(left, right):
         return left in (None, "NA", "0", "") and right in (None, "NA", "0", "")
     return _utc_timestamp(left) == _utc_timestamp(right)
 
+def _time_text(value):
+    return value.strftime("%Y-%m-%d %H:%M") if value is not None else "NA"
+
+
+def _latest_index_at_or_before(index, timestamp):
+    pos = index.searchsorted(timestamp, side="right") - 1
+    return pos if pos >= 0 else None
+
+
+def _expected_raw_snapshot(symbol, datasets, asof, delay):
+    """Fast raw-reference lookup; avoids rebuilding the full context per snapshot."""
+    m5, d1, w1 = (datasets[symbol][tf] for tf in ("M5", "D1", "W1"))
+    expected = {}
+
+    # Python engine uses only M5 bars whose close time is <= asof.
+    m5_pos = m5.index.searchsorted(asof - pd.Timedelta(minutes=5), side="right") - 1
+    if m5_pos >= 0:
+        m5_close = float(m5.iloc[m5_pos]["close"])
+        expected["m5_close"] = m5_close
+    else:
+        expected["m5_close"] = None
+
+    # Broker D1/W1 candle opens become visible at their open timestamp.
+    d1_pos = _latest_index_at_or_before(d1.index, asof)
+    daily_price = daily_time = None
+    daily_status = "MISSING"
+    if d1_pos is not None:
+        daily_time = d1.index[d1_pos]
+        expiry = daily_time + pd.Timedelta(days=1)
+        if asof < expiry:
+            daily_price = float(d1.iloc[d1_pos]["open"])
+            daily_status = "AVAILABLE"
+        else:
+            daily_status = "STALE"
+
+    # Explicit UTC-day fallback from completed M5 bars when broker D1 is absent/stale.
+    if daily_price is None and m5_pos >= 0:
+        day_start = asof.normalize()
+        fallback_pos = m5.index.searchsorted(day_start, side="left")
+        if fallback_pos <= m5_pos:
+            daily_price = float(m5.iloc[fallback_pos]["open"])
+            daily_time = m5.index[fallback_pos]
+            daily_status = "M5_UTC_DAY_FALLBACK"
+
+    expected["daily_open"] = daily_price
+    expected["daily_time_utc"] = _time_text(daily_time)
+    expected["daily_status"] = daily_status
+
+    w1_pos = _latest_index_at_or_before(w1.index, asof)
+    weekly_price = weekly_time = None
+    weekly_status = "MISSING"
+    if w1_pos is not None:
+        weekly_time = w1.index[w1_pos]
+        expiry = weekly_time + pd.Timedelta(days=7)
+        if asof < expiry:
+            weekly_price = float(w1.iloc[w1_pos]["open"])
+            weekly_status = "AVAILABLE"
+        elif asof < expiry + pd.Timedelta(days=1):
+            weekly_price = float(w1.iloc[w1_pos]["open"])
+            weekly_status = "ROLLOVER_GRACE"
+        else:
+            weekly_status = "STALE"
+            weekly_time = None
+
+    expected["weekly_open"] = weekly_price
+    expected["weekly_time_utc"] = _time_text(weekly_time)
+    expected["weekly_status"] = weekly_status
+
+    definitions = {
+        "ny_midnight": ("America/New_York", "00:00"),
+        "asia": ("Asia/Tokyo", "00:00"),
+        "london": ("Europe/London", "08:00"),
+        "new_york": ("America/New_York", "08:00"),
+    }
+    for name, (timezone, start) in definitions.items():
+        local = asof.tz_convert(timezone)
+        hour, minute = (int(part) for part in start.split(":"))
+        boundary_local = pd.Timestamp.combine(
+            local.date(), pd.Timestamp(year=2000, month=1, day=1, hour=hour, minute=minute).time()
+        ).tz_localize(timezone)
+        boundary = boundary_local.tz_convert("UTC")
+        price = level_time = None
+        if asof < boundary:
+            status = "NOT_YET_OPEN"
+        else:
+            pos = m5.index.searchsorted(boundary, side="left")
+            cutoff = min(boundary + pd.Timedelta(minutes=delay), asof)
+            if pos < len(m5) and m5.index[pos] <= cutoff:
+                price = float(m5.iloc[pos]["open"])
+                level_time = m5.index[pos]
+                status = "AVAILABLE"
+            elif asof <= boundary + pd.Timedelta(minutes=delay):
+                status = "WAITING_FOR_FIRST_BAR"
+            else:
+                status = "MISSING_OR_LATE"
+        expected[name] = price
+        expected[f"{name}_time_utc"] = _time_text(level_time)
+        expected[f"{name}_status"] = status
+    return expected
+
+
 def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int, tolerance: float):
     audit, snapshot_count = parse_audit_logs(log_paths)
     rows = []
@@ -123,28 +224,15 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int, toler
         if symbol not in datasets or not {"M5", "D1", "W1"} <= datasets[symbol].keys():
             continue
         asof = _utc_timestamp(item["asof_utc"])
-        ctx = build_open_price_context(
-            symbol=symbol, m5=datasets[symbol]["M5"], d1=datasets[symbol]["D1"],
-            w1=datasets[symbol]["W1"], asof=asof,
-            config=OpenPriceConfig(session_max_delay_minutes=delay),
-        )
-        expected = {
-            "m5_close": ctx.reference_price,
+        expected = _expected_raw_snapshot(symbol, datasets, asof, delay)
+        aliases = {
+            "m5_close": "m5_close", "d1_open": "daily_open",
+            "d1_time_utc": "daily_time_utc", "d1_status": "daily_status",
+            "w1_open": "weekly_open", "w1_time_utc": "weekly_time_utc",
+            "w1_status": "weekly_status",
         }
-        for name, level in ctx.levels.items():
-            expected[f"{name}_open" if name in ("daily", "weekly") else name] = level.price
-            expected[f"{name}_time_utc" if name in ("daily", "weekly") else f"{name}_time_utc"] = (
-                level.timestamp_utc.isoformat(timespec="minutes").replace("+00:00", "")
-                if level.timestamp_utc is not None else "NA"
-            )
-            expected[f"{name}_status"] = level.status
-        # Align MQL5's d1/w1 field names with the shared level names.
-        aliases = {"m5_close": "m5_close", "d1_open": "daily_open", "d1_time_utc": "daily_time_utc",
-                   "d1_status": "daily_status", "w1_open": "weekly_open",
-                   "w1_time_utc": "weekly_time_utc", "w1_status": "weekly_status"}
         for raw_field, py_field in aliases.items():
-            mql = item.get(raw_field, "NA")
-            py = expected.get(py_field, "NA")
+            mql, py = item.get(raw_field, "NA"), expected.get(py_field, "NA")
             if raw_field.endswith("_open") or raw_field == "m5_close":
                 delta = None
                 try:
@@ -159,32 +247,30 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int, toler
             elif raw_field.endswith("_time_utc"):
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": raw_field, "mql5": mql, "python": py,
-                             "match": (mql == "NA" and py == "NA") or
-                                      (_same_minute(mql, py))})
+                             "match": _same_minute(mql, py), "delta": None})
             else:
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": raw_field, "mql5": mql, "python": py,
-                             "match": mql == py})
+                             "match": mql == py, "delta": None})
+
         for name in ("ny_midnight", "asia", "london", "new_york"):
             for suffix, kind in (("", "price"), ("_time_utc", "time"), ("_status", "status")):
                 field = name + suffix
-                mql = item.get(field, "NA")
-                py = expected.get(field if kind != "price" else name, None)
+                mql, py = item.get(field, "NA"), expected.get(field if kind != "price" else name)
                 if kind == "price":
                     delta = None
                     try:
                         a, b = float(mql), float(py)
-                        ok = abs(a-b) <= tolerance if py is not None else mql in ("0", "0.00000000")
+                        delta = a - b if py is not None else None
+                        ok = abs(delta) <= tolerance if delta is not None else mql in ("0", "0.00000000")
                     except (TypeError, ValueError):
                         ok = False
-                    delta = delta
                 elif kind == "time":
-                    ok = _same_minute(mql, py)
-                    delta = None
+                    ok, delta = _same_minute(mql, py), None
                 else:
                     ok, delta = mql == py, None
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
-                             "field": field or name, "mql5": mql, "python": py,
+                             "field": field, "mql5": mql, "python": py,
                              "match": ok, "delta": delta})
     result = pd.DataFrame(rows)
     return result, len(audit), snapshot_count
