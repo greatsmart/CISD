@@ -6,3 +6,5 @@ __pycache__/
 
 # MetaTrader compiled artifacts
 *.ex5
+
+*.log
