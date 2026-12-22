@@ -1,6 +1,9 @@
 from pathlib import Path
 
-from open_price_parity import _same_minute, parse_audit_log, parse_audit_logs
+import pandas as pd
+
+from open_price_engine import OpenPriceConfig, build_open_price_context
+from open_price_parity import _same_minute, parse_audit_log, parse_audit_logs, _expected_raw_snapshot
 
 
 def test_split_audit_records_join_by_symbol_and_asof(tmp_path):
@@ -68,3 +71,39 @@ def test_split_audit_records_join_across_multiple_log_parts(tmp_path):
     assert len(records) == 1
     assert records[0]["d1_open"] == "1.09"
     assert records[0]["london"] == "1.1"
+
+
+
+def test_fast_raw_lookup_matches_engine_reference_fields():
+    index = pd.date_range("2026-10-24 00:00", periods=600, freq="5min", tz="UTC")
+    m5 = pd.DataFrame({
+        "open": [1.1 + i * 0.00001 for i in range(len(index))],
+        "high": [1.101 + i * 0.00001 for i in range(len(index))],
+        "low": [1.099 + i * 0.00001 for i in range(len(index))],
+        "close": [1.1005 + i * 0.00001 for i in range(len(index))],
+    }, index=index)
+    d1_index = pd.date_range("2026-10-20", periods=7, freq="D", tz="UTC")
+    d1 = pd.DataFrame({"open": [1.08 + i * .001 for i in range(7)],
+                       "high": [1.09] * 7, "low": [1.07] * 7,
+                       "close": [1.085] * 7}, index=d1_index)
+    w1_index = pd.date_range("2026-10-04", periods=4, freq="7D", tz="UTC")
+    w1 = pd.DataFrame({"open": [1.05 + i * .01 for i in range(4)],
+                       "high": [1.10] * 4, "low": [1.04] * 4,
+                       "close": [1.08] * 4}, index=w1_index)
+    datasets = {"EURUSD": {"M5": m5, "D1": d1, "W1": w1}}
+    asof = pd.Timestamp("2026-10-25 09:00", tz="UTC")
+    fast = _expected_raw_snapshot("EURUSD", datasets, asof, 15)
+    ctx = build_open_price_context(
+        symbol="EURUSD", m5=m5, d1=d1, w1=w1, asof=asof,
+        config=OpenPriceConfig(session_max_delay_minutes=15),
+    )
+    assert fast["m5_close"] == ctx.reference_price
+    for name, level in ctx.levels.items():
+        if name in ("daily", "weekly"):
+            assert fast[f"{name}_open"] == level.price
+            assert fast[f"{name}_status"] == level.status
+            assert _same_minute(fast[f"{name}_time_utc"], level.timestamp_utc)
+        else:
+            assert fast[name] == level.price
+            assert fast[f"{name}_status"] == level.status
+            assert _same_minute(fast[f"{name}_time_utc"], level.timestamp_utc)
