@@ -64,11 +64,11 @@ def parse_audit_logs(paths):
             key = (fields["symbol"], fields["asof_utc"])
             item = snapshots.setdefault(key, {"symbol": key[0], "asof_utc": key[1], "_lines": {}, "_tag_fields": {}})
             if tag in item["_lines"]:
-                prior = {k: v for k, v in item.items() if k not in ("_lines",)}
-                if any(prior.get(k) != v for k, v in fields.items()):
+                if item["_tag_fields"][tag] != fields:
                     raise ValueError(f"conflicting duplicate {tag} for {key} (line {line_no})")
                 continue
             item["_lines"][tag] = line_no
+            item["_tag_fields"][tag] = fields
             item.update(fields)
     complete = []
     for key, item in snapshots.items():
