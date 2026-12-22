@@ -154,3 +154,48 @@ validated; fixed UTC offsets must not be assumed for London or New York.
 - No change to CISD, manipulation, sweep, FVG, H1/H4, RR or probability rules.
 - No changes to stops, targets, partial exits, trailing logic or risk controls.
 - No claim that the initial weights, session starts or thresholds are profitable.
+
+## Phase 1 raw-reference parity harness
+
+`open_price_parity.py` compares the split MQL5 audit records with the Python
+engine using exported history from the same broker/tester run. Supply one CSV
+for each of M5, D1 and W1 for every audited symbol. Each CSV must contain a
+`timestamp` (or `time`, `date`, `datetime`) column and `open`, `high`, `low`,
+`close` columns. Naive timestamps are treated as UTC unless
+`--broker-gmt-offset` is supplied; that option interprets naive timestamps as
+broker-server time and converts them to UTC.
+
+Example (repeat `--data` for each symbol/timeframe):
+
+```powershell
+python open_price_parity.py --audit-log .\tester_open_price.log `
+  --data EURUSD:M5=.\EURUSD_M5.csv `
+  --data EURUSD:D1=.\EURUSD_D1.csv `
+  --data EURUSD:W1=.\EURUSD_W1.csv `
+  --data XAUUSD:M5=.\XAUUSD_M5.csv `
+  --data XAUUSD:D1=.\XAUUSD_D1.csv `
+  --data XAUUSD:W1=.\XAUUSD_W1.csv `
+  --broker-gmt-offset 0 `
+  --price-tolerance 0.00000001 `
+  --output .\open_price_parity.csv
+```
+
+Omit `--broker-gmt-offset` when CSV timestamps are already UTC. The report
+contains one row per field and snapshot, with MQL5 value, Python value, match
+flag and price delta. Exit code 1 indicates at least one mismatch. Incomplete
+three-record snapshots are counted but excluded from comparisons; duplicate
+record types for the same symbol/time are treated as malformed input.
+
+Run the focused tests with:
+
+```powershell
+pytest -q tests/test_open_price_parity.py tests/test_open_price_engine.py
+```
+
+The first gate is exact timestamp/status agreement and price agreement within
+the symbol's verified tick precision. Do not widen tolerance to hide a
+systematic offset. Review mismatches by category (timezone, session boundary,
+broker bar availability, D1/W1 publication, or price precision) before
+changing either implementation. This harness does not yet compare ATR,
+distance/position, weighted score, crosses or reclaim states; those are the
+next gate after raw reference parity passes.
