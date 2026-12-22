@@ -29,6 +29,9 @@ input double             DailyMaxLossPercent=4.0;
 input double             WeeklyMaxLossPercent=10.0;
 input double             MinRR=2.0;
 input double             MinFVG_ATR_Ratio=0.0;
+input double             MaxAdjacentATRMultiplier=0.5; // max FVG-to-entry distance in ATR(14)
+input int                H4SweepLookbackBars=1; // closed H4 bars checked for D1 liquidity sweep
+input int                H4TargetLookbackBars=30; // closed H4 bars searched for directional swing target
 input double             MaxATR_Multiplier=3.0;
 input double             MinProbabilityThreshold=0.58;
 input int                BrokerGMTOffset=0;
@@ -44,15 +47,15 @@ input int                ManipulationMaxBars=3;
 input int                EurUsdSLBufferPoints=40;
 input int                XauUsdSLBufferPoints=200;
 input int                BtcUsdSLBufferPoints=20000;
-input double             MaxSpreadPoints=0.0; // 0 = use broker's current spread only
-input double             MaxSpreadToATR=0.15;
 input ulong              MagicNumber=20261220;
 input int                DeviationPoints=20;
 input int                TimerSeconds=1;
 input bool               EnableDashboard=true;
 input bool               EnableChartObjects=true;
+input bool               EnableOpenPriceDiagnostics=true;
+input int                OpenPriceSessionMaxDelayMinutes=15;
 
-#define RATES_H4 30
+
 #define RATES_H1 120
 #define RATES_M5 32
 #define OBJ_PREFIX "CISD_"
@@ -68,6 +71,32 @@ double   g_last_lots=0.0, g_last_risk_money=0.0, g_last_risk_pct=0.0;
 double   g_pdh=0.0, g_pdl=0.0, g_h1_sweep=0.0, g_cisd_level=0.0;
 double   g_fvg_low=0.0, g_fvg_high=0.0;
 datetime g_visual_time=0;
+long g_timer_calls=0;
+struct ScanDiagnostics
+  {
+   long bars_scanned,market_data_rejects,range_rejects;
+   long long_attempts,short_attempts,long_manip_rejects,short_manip_rejects;
+   long spread_samples;
+   double spread_ratio_sum,spread_ratio_max;
+   long manipulation_rejects,structure_rejects,sweep_rejects,cisd_rejects,fvg_rejects;
+   long manipulation_passes,structure_passes,sweep_passes,cisd_passes;
+   long manipulation_cap_hits,manipulation_extra_bars,manipulation_max_observed_run;
+   long fvg_pattern_passes,fvg_size_passes,fvg_pattern_rejects,fvg_size_rejects,fvg_debug_samples;
+   long fvg_insufficient_sequence,fvg_triplets_scanned,fvg_raw_gap_candidates;
+   long fvg_bullish_gap_candidates,fvg_bearish_gap_candidates,fvg_opposite_direction_candidates;
+   long fvg_triplet_debug_samples,fvg_opposite_debug_samples;
+   bool fvg_has_active_shortfall;
+   double fvg_closest_gap_shortfall,fvg_closest_gap_shortfall_atr;
+   long fvg_mitigated_rejects,fvg_adjacency_rejects,fvg_eligible_candidates;
+   long full_run_extended_setups,full_run_structure_rejects,full_run_sweep_rejects,full_run_cisd_rejects;
+   long full_run_triplets,full_run_active_gaps,full_run_mitigated,full_run_size_rejects;
+   long full_run_adjacency_rejects,full_run_eligible;
+   long full_run_beyond_cap_triplets,full_run_beyond_cap_active_gaps,full_run_beyond_cap_eligible;
+   long h1_passes,h4_passes,h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
+   long valid_signals,risk_permission_rejects,existing_exposure_skips;
+   long risk_volume_rejects,broker_stop_rejects,order_send_rejects,orders_placed;
+  };
+ScanDiagnostics g_diag[MAX_TRACKED_SYMBOLS];
 
 struct SignalData
   {
@@ -240,19 +269,19 @@ void RefreshCircuitBreakers()
    PersistRiskState();
   }
 
-double MoneyRiskPerLot(const string symbol,double entry,double sl)
+double MoneyRiskPerLot(const string symbol,double entry,double sl,double spread_price=0.0)
   {
    double tick_size=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
    double tick_value=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE_LOSS);
-   if(tick_size<=0.0 || tick_value<=0.0) return 0.0;
-   return MathAbs(entry-sl)/tick_size*tick_value;
+   if(tick_size<=0.0 || tick_value<=0.0 || spread_price<0.0) return 0.0;
+   return (MathAbs(entry-sl)+spread_price)/tick_size*tick_value;
   }
 
-double OrderRiskMoney(const string symbol,double volume,double entry,double sl)
+double OrderRiskMoney(const string symbol,double volume,double entry,double sl,double spread_price=0.0)
   {
    // Unknown stop or broker tick metadata means exposure cannot be bounded.
    if(sl<=0.0 || volume<=0.0) return 1.0e100;
-   double per_lot=MoneyRiskPerLot(symbol,entry,sl);
+   double per_lot=MoneyRiskPerLot(symbol,entry,sl,spread_price);
    if(per_lot<=0.0) return 1.0e100;
    return per_lot*volume;
   }
@@ -265,6 +294,8 @@ double CurrentCorrelatedRiskMoney()
       ulong ticket=PositionGetTicket(i);
       if(ticket==0) continue;
       string sym=PositionGetString(POSITION_SYMBOL);
+      // Correlated-risk budget is reserved for this CISD EA instance only.
+      if((ulong)PositionGetInteger(POSITION_MAGIC)!=MagicNumber) continue;
       if(!SymbolAllowed(sym)) continue;
       double vol=PositionGetDouble(POSITION_VOLUME);
       double open=PositionGetDouble(POSITION_PRICE_OPEN);
@@ -276,20 +307,27 @@ double CurrentCorrelatedRiskMoney()
       ulong ticket=OrderGetTicket(j);
       if(ticket==0) continue;
       string sym=OrderGetString(ORDER_SYMBOL);
+      // Ignore manual orders and orders submitted by other EAs.
+      if((ulong)OrderGetInteger(ORDER_MAGIC)!=MagicNumber) continue;
       if(!SymbolAllowed(sym)) continue;
       double vol=OrderGetDouble(ORDER_VOLUME_CURRENT);
       double entry=OrderGetDouble(ORDER_PRICE_OPEN);
       double sl=OrderGetDouble(ORDER_SL);
-      total+=OrderRiskMoney(sym,vol,entry,sl);
+      MqlTick pending_tick;
+      double pending_spread=-1.0;
+      if(SymbolInfoTick(sym,pending_tick) && pending_tick.ask>pending_tick.bid)
+         pending_spread=pending_tick.ask-pending_tick.bid;
+      // Missing quote metadata makes pending exposure unbounded; fail closed.
+      total+=OrderRiskMoney(sym,vol,entry,sl,pending_spread);
      }
    return total;
   }
 
-double CalculateLots(const string symbol,double entry,double sl,double &risk_money)
+double CalculateLots(const string symbol,double entry,double sl,double spread_price,double &risk_money)
   {
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    double risk_budget=equity*RiskPercent/100.0;
-   double per_lot=MoneyRiskPerLot(symbol,entry,sl);
+   double per_lot=MoneyRiskPerLot(symbol,entry,sl,spread_price);
    double vmin=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN);
    double step=SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
    if(equity<=0.0 || per_lot<=0.0 || step<=0.0)
@@ -374,20 +412,28 @@ double ATRValue(const string symbol,ENUM_TIMEFRAMES tf,int period=14)
 bool GetH4Target(const string symbol,int direction,double &target)
   {
    MqlRates h4[],d1[];
-   if(!CopySeries(symbol,PERIOD_H4,RATES_H4,h4)) return false;
+   if(H4SweepLookbackBars<1 || H4TargetLookbackBars<1) return false;
+   if(!CopySeries(symbol,PERIOD_H4,H4TargetLookbackBars,h4)) return false;
    if(!CopySeries(symbol,PERIOD_D1,2,d1)) return false;
-   double swing=0.0;
+   bool d1_sweep=false;
+   int sweep_count=(int)MathMin(H4SweepLookbackBars,ArraySize(h4));
    if(direction>0)
      {
-      if(h4[0].low>=d1[0].low) return false;
-      if(!FindLatestSwing(h4,RATES_H4,true,swing)) return false;
+      for(int i=0;i<sweep_count;i++)
+         if(h4[i].low<d1[0].low) { d1_sweep=true; break; }
+      if(!d1_sweep) return false;
+      double swing=0.0;
+      if(!FindLatestSwing(h4,H4TargetLookbackBars,true,swing)) return false;
       target=(d1[0].high>h4[0].close && d1[0].high<swing) ? d1[0].high : swing;
       if(target<=h4[0].close) target=MathMax(d1[0].high,swing);
      }
    else
      {
-      if(h4[0].high<=d1[0].high) return false;
-      if(!FindLatestSwing(h4,RATES_H4,false,swing)) return false;
+      for(int i=0;i<sweep_count;i++)
+         if(h4[i].high>d1[0].high) { d1_sweep=true; break; }
+      if(!d1_sweep) return false;
+      double swing=0.0;
+      if(!FindLatestSwing(h4,H4TargetLookbackBars,false,swing)) return false;
       target=(d1[0].low<h4[0].close && d1[0].low>swing) ? d1[0].low : swing;
       if(target>=h4[0].close) target=MathMin(d1[0].low,swing);
      }
@@ -437,40 +483,156 @@ double EstimateProbability(double fvg_atr,double wick_body,double target_atr,dou
    return MathMax(0.0,MathMin(0.95,score));
   }
 
-bool SpreadAllowed(const string symbol,double atr)
-  {
-   MqlTick tick;
-   if(!SymbolInfoTick(symbol,tick)) return false;
-   double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
-   if(point<=0.0) return false;
-   double spread=(tick.ask-tick.bid)/point;
-   if(MaxSpreadPoints>0.0 && spread>MaxSpreadPoints) return false;
-   if(atr>0.0 && (tick.ask-tick.bid)>atr*MaxSpreadToATR) return false;
-   return true;
-  }
-
 bool DetectSignal(const string symbol,SignalData &s)
   {
    s.valid=false;
+   int diag_slot=SymbolSlot(symbol);
    MqlRates m5[];
-   if(!CopySeries(symbol,PERIOD_M5,RATES_M5,m5)) return false;
+   if(!CopySeries(symbol,PERIOD_M5,RATES_M5,m5))
+     { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; return false; }
    double atr=ATRValue(symbol,PERIOD_M5,14);
-   if(atr<=0.0 || !SpreadAllowed(symbol,atr)) return false;
+   if(atr<=0.0)
+     { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; return false; }
+   MqlTick spread_tick;
+   if(diag_slot>=0 && SymbolInfoTick(symbol,spread_tick))
+     {
+      double spread_ratio=(spread_tick.ask-spread_tick.bid)/atr;
+      g_diag[diag_slot].spread_samples++;
+      g_diag[diag_slot].spread_ratio_sum+=spread_ratio;
+      g_diag[diag_slot].spread_ratio_max=MathMax(g_diag[diag_slot].spread_ratio_max,spread_ratio);
+     }
    double avg_range=AverageClosedRange(m5,20);
-   if(avg_range<=0.0 || atr/avg_range>MaxATR_Multiplier) return false;
+   if(avg_range<=0.0 || atr/avg_range>MaxATR_Multiplier)
+     { if(diag_slot>=0) g_diag[diag_slot].range_rejects++; return false; }
 
    // MqlRates arrays are series: [0] is most recently closed candle.
    // CISD displacement is [0], FVG first candle is [2], with [1] middle.
    for(int direction=1;direction>=-1;direction-=2)
      {
+      if(diag_slot>=0)
+        {
+         if(direction>0) g_diag[diag_slot].long_attempts++;
+         else g_diag[diag_slot].short_attempts++;
+        }
+      // Diagnostic only: measure the full contiguous opposing-candle run
+      // beyond the configured cap without changing the active strategy window.
+      int observed_manip_run=0;
+      for(int n=1;n<ArraySize(m5);n++)
+        {
+         if((m5[n-1].time-m5[n].time)!=PeriodSeconds(PERIOD_M5)) break;
+         bool opposing=(direction>0 ? m5[n].close<m5[n].open : m5[n].close>m5[n].open);
+         if(!opposing) break;
+         observed_manip_run++;
+        }
+      if(diag_slot>=0)
+        {
+         g_diag[diag_slot].manipulation_max_observed_run=
+            (long)MathMax(g_diag[diag_slot].manipulation_max_observed_run,observed_manip_run);
+         if(observed_manip_run>ManipulationMaxBars)
+           {
+            g_diag[diag_slot].manipulation_cap_hits++;
+            g_diag[diag_slot].manipulation_extra_bars+=observed_manip_run-ManipulationMaxBars;
+           }
+        }
+
       int nmanip=0;
       for(int n=1;n<=ManipulationMaxBars;n++)
         {
+         // Do not bridge missing market-data bars when defining the active M5 reversal leg.
+         if((m5[n-1].time-m5[n].time)!=PeriodSeconds(PERIOD_M5)) break;
          bool opposing=(direction>0 ? m5[n].close<m5[n].open : m5[n].close>m5[n].open);
          if(!opposing) break;
          nmanip++;
         }
-      if(nmanip<ManipulationMinBars) continue;
+      if(nmanip<ManipulationMinBars)
+        {
+         if(diag_slot>=0)
+           {
+            g_diag[diag_slot].manipulation_rejects++;
+            if(direction>0) g_diag[diag_slot].long_manip_rejects++;
+            else g_diag[diag_slot].short_manip_rejects++;
+           }
+         continue;
+        }
+      if(diag_slot>=0) g_diag[diag_slot].manipulation_passes++;
+      // Diagnostic-only counterfactual: scan the entire contiguous opposing run,
+      // even when it exceeds ManipulationMaxBars. Trading logic remains capped.
+      if(diag_slot>=0 && observed_manip_run>=2)
+        {
+         if(observed_manip_run>ManipulationMaxBars)
+            g_diag[diag_slot].full_run_extended_setups++;
+         double full_sweep=(direction>0 ? m5[1].low : m5[1].high);
+         for(int k=1;k<=observed_manip_run;k++)
+           {
+            if(direction>0) full_sweep=MathMin(full_sweep,m5[k].low);
+            else full_sweep=MathMax(full_sweep,m5[k].high);
+           }
+         bool full_run_valid=true;
+         double full_prior_swing=0.0;
+         if(!FindLatestSwing(m5,RATES_M5,direction<0,full_prior_swing,observed_manip_run+2))
+           {
+            g_diag[diag_slot].full_run_structure_rejects++;
+            full_run_valid=false;
+           }
+         bool full_swept=(direction>0 ? full_sweep<full_prior_swing : full_sweep>full_prior_swing);
+         if(full_run_valid && !full_swept)
+           {
+            g_diag[diag_slot].full_run_sweep_rejects++;
+            full_run_valid=false;
+           }
+         bool full_cisd=(direction>0
+                         ? m5[0].close>m5[observed_manip_run].open
+                         : m5[0].close<m5[observed_manip_run].open);
+         if(full_run_valid && !full_cisd)
+           {
+            g_diag[diag_slot].full_run_cisd_rejects++;
+            full_run_valid=false;
+           }
+         if(full_run_valid)
+           {
+         double full_entry=m5[observed_manip_run].open;
+         if(EntryModeForSymbol(symbol)==MODE_50_MIDPOINT)
+            full_entry=(full_entry+full_sweep)/2.0;
+         for(int full_start=0;full_start<=observed_manip_run-2;full_start++)
+           {
+            g_diag[diag_slot].full_run_triplets++;
+            int full_newest=full_start,full_oldest=full_start+2;
+            bool beyond_cap=(full_oldest>nmanip);
+            if(beyond_cap) g_diag[diag_slot].full_run_beyond_cap_triplets++;
+            double full_low=0.0,full_high=0.0;
+            bool full_gap=(direction>0
+                           ? m5[full_newest].low>m5[full_oldest].high
+                           : m5[full_newest].high<m5[full_oldest].low);
+            if(!full_gap) continue;
+            g_diag[diag_slot].full_run_active_gaps++;
+            if(beyond_cap) g_diag[diag_slot].full_run_beyond_cap_active_gaps++;
+            if(direction>0)
+              { full_low=m5[full_oldest].high; full_high=m5[full_newest].low; }
+            else
+              { full_low=m5[full_newest].high; full_high=m5[full_oldest].low; }
+            bool full_mitigated=false;
+            for(int full_later=full_start-1;full_later>=0;full_later--)
+              {
+               if(m5[full_later].low<=full_high && m5[full_later].high>=full_low)
+                 { full_mitigated=true; break; }
+              }
+            if(full_mitigated)
+              { g_diag[diag_slot].full_run_mitigated++; continue; }
+            double full_size_ratio=(full_high-full_low)/atr;
+            if(full_size_ratio<MinFVG_ATR_Ratio)
+              { g_diag[diag_slot].full_run_size_rejects++; continue; }
+            double full_distance=0.0;
+            if(full_entry<full_low) full_distance=full_low-full_entry;
+            else if(full_entry>full_high) full_distance=full_entry-full_high;
+            double full_tolerance=1e-12*MathMax(1.0,MathMax(MathAbs(full_entry),atr));
+            if(full_distance>MaxAdjacentATRMultiplier*atr+full_tolerance)
+              { g_diag[diag_slot].full_run_adjacency_rejects++; continue; }
+            g_diag[diag_slot].full_run_eligible++;
+            if(beyond_cap) g_diag[diag_slot].full_run_beyond_cap_eligible++;
+           }
+           }
+        }
+
       int first= nmanip;
       double sweep=direction>0 ? m5[1].low : m5[1].high;
       for(int k=1;k<=nmanip;k++)
@@ -479,42 +641,177 @@ bool DetectSignal(const string symbol,SignalData &s)
          else sweep=MathMax(sweep,m5[k].high);
         }
       double prior_swing=0.0;
-      if(!FindLatestSwing(m5,RATES_M5,direction<0,prior_swing,nmanip+2)) continue;
+      if(!FindLatestSwing(m5,RATES_M5,direction<0,prior_swing,nmanip+2))
+        { if(diag_slot>=0) g_diag[diag_slot].structure_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].structure_passes++;
       bool swept=(direction>0 ? sweep<prior_swing : sweep>prior_swing);
+      if(!swept)
+        { if(diag_slot>=0) g_diag[diag_slot].sweep_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].sweep_passes++;
       bool cisd=(direction>0 ? m5[0].close>m5[first].open : m5[0].close<m5[first].open);
-      bool fvg=(direction>0 ? m5[0].low>m5[2].high : m5[0].high<m5[2].low);
-      if(!swept || !cisd || !fvg) continue;
+      if(!cisd)
+        { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].cisd_passes++;
 
-      double fvg_low=direction>0 ? m5[2].high : m5[0].high;
-      double fvg_high=direction>0 ? m5[0].low : m5[2].low;
-      double fvg_size=MathAbs(fvg_high-fvg_low);
-      double fvg_ratio=fvg_size/atr;
-      if(fvg_ratio<MinFVG_ATR_Ratio) continue;
-
-      // A fresh FVG must not have been mitigated by any closed bar since formation.
-      bool mitigated=false;
-      for(int k=0;k<3;k++)
-        if(m5[k].low<=fvg_high && m5[k].high>=fvg_low) { if(k==0) continue; mitigated=true; }
-      if(mitigated) continue;
-
-      double h1poi=0.0,target=0.0;
-      if(!DetectH1Sweep(symbol,direction,h1poi)) continue;
-      if(!GetH4Target(symbol,direction,target)) continue;
-
+      // Preserve each candle separately; terminal log lines can truncate long sequences.
+      if(diag_slot>=0)
+        {
+         PrintFormat("CISD_SEQUENCE_AUDIT symbol=%s dir=%s nmanip=%d first_manip_index=%d first_manip_time=%s cisd_time=%s entry_anchor=%.8f sweep=%.8f prior_swing=%.8f",
+                     symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,first,
+                     TimeToString(m5[first].time,TIME_DATE|TIME_MINUTES),
+                     TimeToString(m5[0].time,TIME_DATE|TIME_MINUTES),
+                     m5[first].open,sweep,prior_swing);
+         for(int seq=first;seq>=0;seq--)
+           {
+            PrintFormat("CISD_SEQUENCE_BAR symbol=%s dir=%s nmanip=%d series_index=%d time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
+                        symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,seq,
+                        TimeToString(m5[seq].time,TIME_DATE|TIME_MINUTES),
+                        m5[seq].open,m5[seq].high,m5[seq].low,m5[seq].close);
+           }
+        }
       double manip_open=m5[first].open;
       double entry=manip_open;
       ENUM_CISD_ENTRY_MODE mode=EntryModeForSymbol(symbol);
       if(mode==MODE_50_MIDPOINT)
          entry=(manip_open+sweep)/2.0;
+
+      // Scan every triplet in the manipulation-to-CISD sequence.
+      // Series index 0 is the newest closed candle (CISD confirmation).
+      if(nmanip<2) g_diag[diag_slot].fvg_insufficient_sequence++;
+      else g_diag[diag_slot].fvg_triplets_scanned+=(nmanip-1);
+      bool fvg_found=false;
+      double fvg_low=0.0,fvg_high=0.0,fvg_ratio=0.0;
+      double best_fvg_distance=DBL_MAX;
+      for(int start=0;start<=nmanip-2;start++)
+        {
+         int newest=start,oldest=start+2;
+         double candidate_low=0.0,candidate_high=0.0;
+         bool candidate_gap=(direction>0
+                             ? m5[newest].low>m5[oldest].high
+                             : m5[newest].high<m5[oldest].low);
+         // Evaluate both directional definitions independently on the same
+         // chronological triplet, then select only the active signal direction.
+         double bullish_gap_delta=m5[newest].low-m5[oldest].high;
+         double bearish_gap_delta=m5[oldest].low-m5[newest].high;
+         double gap_delta=(direction>0 ? bullish_gap_delta : bearish_gap_delta);
+         if(diag_slot>=0)
+           {
+            if(bullish_gap_delta>0.0) g_diag[diag_slot].fvg_bullish_gap_candidates++;
+            if(bearish_gap_delta>0.0) g_diag[diag_slot].fvg_bearish_gap_candidates++;
+            bool opposite_gap=(!candidate_gap &&
+                               (direction>0 ? bearish_gap_delta>0.0 : bullish_gap_delta>0.0));
+            if(opposite_gap) g_diag[diag_slot].fvg_opposite_direction_candidates++;
+            // Track the smallest active-direction geometry deficit among triplets
+            // that do not form a gap. A true active gap has no geometry deficit.
+            if(gap_delta<=0.0)
+              {
+               double active_shortfall=-gap_delta;
+               if(!g_diag[diag_slot].fvg_has_active_shortfall ||
+                  active_shortfall<g_diag[diag_slot].fvg_closest_gap_shortfall)
+                 {
+                  g_diag[diag_slot].fvg_has_active_shortfall=true;
+                  g_diag[diag_slot].fvg_closest_gap_shortfall=active_shortfall;
+                  g_diag[diag_slot].fvg_closest_gap_shortfall_atr=active_shortfall/atr;
+                 }
+              }
+            g_diag[diag_slot].fvg_triplet_debug_samples++;
+            PrintFormat("CISD_FVG_TRIPLET symbol=%s dir=%s nmanip=%d start=%d oldest=%s newest=%s bull_delta=%.8f bear_delta=%.8f active_delta=%.8f active_gap=%s",
+                        symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,start,
+                        TimeToString(m5[oldest].time,TIME_DATE|TIME_MINUTES),
+                        TimeToString(m5[newest].time,TIME_DATE|TIME_MINUTES),
+                        bullish_gap_delta,bearish_gap_delta,gap_delta,
+                        (candidate_gap ? "true" : "false"));
+            // Preserve exact candle geometry for opposite-direction examples.
+            if(opposite_gap && g_diag[diag_slot].fvg_opposite_debug_samples<12)
+              {
+               g_diag[diag_slot].fvg_opposite_debug_samples++;
+               int middle=start+1;
+               PrintFormat("CISD_FVG_OPPOSITE_AUDIT symbol=%s active_dir=%s nmanip=%d oldest_time=%s oldest_o=%.8f oldest_h=%.8f oldest_l=%.8f oldest_c=%.8f middle_time=%s middle_o=%.8f middle_h=%.8f middle_l=%.8f middle_c=%.8f newest_time=%s newest_o=%.8f newest_h=%.8f newest_l=%.8f newest_c=%.8f bull_delta=%.8f bear_delta=%.8f",
+                           symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,
+                           TimeToString(m5[oldest].time,TIME_DATE|TIME_MINUTES),
+                           m5[oldest].open,m5[oldest].high,m5[oldest].low,m5[oldest].close,
+                           TimeToString(m5[middle].time,TIME_DATE|TIME_MINUTES),
+                           m5[middle].open,m5[middle].high,m5[middle].low,m5[middle].close,
+                           TimeToString(m5[newest].time,TIME_DATE|TIME_MINUTES),
+                           m5[newest].open,m5[newest].high,m5[newest].low,m5[newest].close,
+                           bullish_gap_delta,bearish_gap_delta);
+              }
+           }
+         if(!candidate_gap) continue;
+         g_diag[diag_slot].fvg_raw_gap_candidates++;
+         if(direction>0)
+           { candidate_low=m5[oldest].high; candidate_high=m5[newest].low; }
+         else
+           { candidate_low=m5[newest].high; candidate_high=m5[oldest].low; }
+         // Reject gaps touched by any later candle before CISD confirmation.
+         bool mitigated=false;
+         for(int later=start-1;later>=0;later--)
+           {
+            if(m5[later].low<=candidate_high && m5[later].high>=candidate_low)
+              { mitigated=true; break; }
+           }
+         if(mitigated)
+           { g_diag[diag_slot].fvg_mitigated_rejects++; continue; }
+         double candidate_size=candidate_high-candidate_low;
+         double candidate_ratio=candidate_size/atr;
+         if(candidate_ratio<MinFVG_ATR_Ratio)
+           { g_diag[diag_slot].fvg_size_rejects++; continue; }
+         double distance=0.0;
+         if(entry<candidate_low) distance=candidate_low-entry;
+         else if(entry>candidate_high) distance=entry-candidate_high;
+         double distance_tolerance=1e-12*MathMax(1.0,MathMax(MathAbs(entry),atr));
+         if(distance>MaxAdjacentATRMultiplier*atr+distance_tolerance)
+           { g_diag[diag_slot].fvg_adjacency_rejects++; continue; }
+         g_diag[diag_slot].fvg_eligible_candidates++;
+         // Newest-first iteration preserves the latest gap when distances tie.
+         if(!fvg_found || distance<best_fvg_distance)
+           {
+            fvg_found=true; best_fvg_distance=distance;
+            fvg_low=candidate_low; fvg_high=candidate_high;
+            fvg_ratio=candidate_ratio;
+           }
+        }
+      if(!fvg_found)
+        {
+         if(diag_slot>=0)
+           {
+            g_diag[diag_slot].fvg_rejects++;
+            g_diag[diag_slot].fvg_pattern_rejects++;
+            if(g_diag[diag_slot].fvg_debug_samples<3)
+              {
+               g_diag[diag_slot].fvg_debug_samples++;
+               PrintFormat("CISD_FVG_SEQUENCE_REJECT symbol=%s dir=%s nmanip=%d entry=%.8f atr=%.8f max_adjacent_atr=%.4f",
+                           symbol,(direction>0 ? "LONG" : "SHORT"),nmanip,entry,atr,MaxAdjacentATRMultiplier);
+              }
+           }
+         continue;
+        }
+      if(diag_slot>=0)
+        { g_diag[diag_slot].fvg_pattern_passes++; g_diag[diag_slot].fvg_size_passes++; }
+
+      double h1poi=0.0,target=0.0;
+      if(!DetectH1Sweep(symbol,direction,h1poi))
+        { if(diag_slot>=0) g_diag[diag_slot].h1_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].h1_passes++;
+      if(!GetH4Target(symbol,direction,target))
+        { if(diag_slot>=0) g_diag[diag_slot].h4_rejects++; continue; }
+      if(diag_slot>=0) g_diag[diag_slot].h4_passes++;
+
       double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
       double buffer=SLBufferPoints(symbol)*point;
       double sl=(direction>0 ? sweep-buffer : sweep+buffer);
-      double rr=MathAbs(target-entry)/MathAbs(entry-sl);
-      if(rr<MinRR) continue;
       MqlTick tick;
-      if(!SymbolInfoTick(symbol,tick)) continue;
-      if(direction>0 && entry>=tick.ask) continue;
-      if(direction<0 && entry<=tick.bid) continue;
+      if(!SymbolInfoTick(symbol,tick) || tick.ask<=tick.bid)
+        { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; continue; }
+      double spread_price=tick.ask-tick.bid;
+      double structural_risk=MathAbs(entry-sl);
+      double net_reward=MathAbs(target-entry)-spread_price;
+      double net_risk=structural_risk+spread_price;
+      double rr=(net_risk>0.0 ? net_reward/net_risk : 0.0);
+      if(net_reward<=0.0 || rr<MinRR)
+        { if(diag_slot>=0) g_diag[diag_slot].rr_rejects++; continue; }
+      if((direction>0 && entry>=tick.ask) || (direction<0 && entry<=tick.bid))
+        { if(diag_slot>=0) g_diag[diag_slot].entry_rejects++; continue; }
 
       double minutes_left=240.0;
       if(EnableWATSessionFilter)
@@ -528,9 +825,11 @@ bool DetectSignal(const string symbol,SignalData &s)
       double body=MathMax(MathAbs(m5[first].close-m5[first].open),point);
       double probability=EstimateProbability(fvg_ratio,wick/body,
                                                MathAbs(target-m5[0].close)/atr,minutes_left);
-      if(probability<MinProbabilityThreshold) continue;
+      if(probability<MinProbabilityThreshold)
+        { if(diag_slot>=0) g_diag[diag_slot].probability_rejects++; continue; }
 
       s.valid=true;
+      if(diag_slot>=0) g_diag[diag_slot].valid_signals++;
       s.direction=direction;
       s.entry=NormalizePrice(symbol,entry);
       s.sl=NormalizePrice(symbol,sl);
@@ -600,20 +899,33 @@ void CancelExpiredOrInvalidOrders()
 
 bool PlaceLimitOrder(const string symbol,const SignalData &s)
   {
+   int diag_slot=SymbolSlot(symbol);
+   MqlTick tick;
+   if(!SymbolInfoTick(symbol,tick) || tick.ask<=tick.bid)
+     { if(diag_slot>=0) g_diag[diag_slot].market_data_rejects++; return false; }
+   double spread_price=tick.ask-tick.bid;
+   double structural_risk=MathAbs(s.entry-s.sl);
+   double net_reward=MathAbs(s.tp-s.entry)-spread_price;
+   double net_risk=structural_risk+spread_price;
+   if(net_reward<=0.0 || net_risk<=0.0 || net_reward/net_risk<MinRR)
+     {
+      if(diag_slot>=0) g_diag[diag_slot].rr_rejects++;
+      g_status="SKIP: spread-adjusted RR below minimum";
+      return false;
+     }
    double risk_money=0.0;
-   double lots=CalculateLots(symbol,s.entry,s.sl,risk_money);
+   double lots=CalculateLots(symbol,s.entry,s.sl,spread_price,risk_money);
    g_last_lots=lots;
    g_last_risk_money=risk_money;
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    g_last_risk_pct=(equity>0.0 ? 100.0*risk_money/equity : 0.0);
-   if(lots<=0.0) { g_status="SKIP: risk/volume/portfolio cap"; return false; }
+   if(lots<=0.0)
+     { if(diag_slot>=0) g_diag[diag_slot].risk_volume_rejects++; g_status="SKIP: risk/volume/portfolio cap"; return false; }
 
    int stops=(int)SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL);
    double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
-   MqlTick tick;
-   if(!SymbolInfoTick(symbol,tick)) return false;
    if(MathAbs(s.entry-s.sl)<stops*point || MathAbs(s.tp-s.entry)<stops*point)
-     { g_status="SKIP: broker stops level"; return false; }
+     { if(diag_slot>=0) g_diag[diag_slot].broker_stop_rejects++; g_status="SKIP: broker stops level"; return false; }
 
    trade.SetExpertMagicNumber(MagicNumber);
    trade.SetDeviationInPoints(DeviationPoints);
@@ -644,9 +956,11 @@ bool PlaceLimitOrder(const string symbol,const SignalData &s)
      {
       PrintFormat("CISD pending order failed %s retcode=%u (%s) error=%d",
                   symbol,trade.ResultRetcode(),trade.ResultRetcodeDescription(),GetLastError());
+      if(diag_slot>=0) g_diag[diag_slot].order_send_rejects++;
       g_status="ORDER ERROR: "+trade.ResultRetcodeDescription();
       return false;
      }
+   if(diag_slot>=0) g_diag[diag_slot].orders_placed++;
    g_status="PENDING "+symbol;
    return true;
   }
@@ -743,6 +1057,178 @@ int SymbolSlot(const string symbol)
    return -1;
   }
 
+void PrintScanDiagnostics(const string symbol,int slot)
+  {
+   if(slot<0 || slot>=MAX_TRACKED_SYMBOLS) return;
+   ScanDiagnostics d=g_diag[slot];
+   double spread_avg=(d.spread_samples>0 ? d.spread_ratio_sum/d.spread_samples : 0.0);
+   PrintFormat("CISD_SCAN_STAGES symbol=%s manip_pass=%I64d structure_pass=%I64d sweep_pass=%I64d cisd_pass=%I64d fvg_pattern_reject=%I64d fvg_pattern_pass=%I64d fvg_size_reject=%I64d fvg_size_pass=%I64d h1_reject=%I64d h1_pass=%I64d h4_reject=%I64d h4_pass=%I64d",
+      symbol,d.manipulation_passes,d.structure_passes,d.sweep_passes,d.cisd_passes,d.fvg_pattern_rejects,d.fvg_pattern_passes,
+      d.fvg_size_rejects,d.fvg_size_passes,d.h1_rejects,d.h1_passes,d.h4_rejects,d.h4_passes);
+   PrintFormat("CISD_FVG_DIAG symbol=%s insufficient_sequence=%I64d triplets=%I64d active_raw_gaps=%I64d bullish_gaps=%I64d bearish_gaps=%I64d opposite_direction_gaps=%I64d closest_active_shortfall_found=%s closest_active_shortfall=%.8f closest_active_shortfall_atr=%.4f mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d",
+      symbol,d.fvg_insufficient_sequence,d.fvg_triplets_scanned,d.fvg_raw_gap_candidates,
+      d.fvg_bullish_gap_candidates,d.fvg_bearish_gap_candidates,d.fvg_opposite_direction_candidates,
+      (d.fvg_has_active_shortfall ? "true" : "false"),
+      d.fvg_closest_gap_shortfall,d.fvg_closest_gap_shortfall_atr,
+      d.fvg_mitigated_rejects,d.fvg_size_rejects,d.fvg_adjacency_rejects,d.fvg_eligible_candidates);
+   PrintFormat("CISD_FVG_FULLRUN_DIAG symbol=%s extended_setups=%I64d structure_reject=%I64d sweep_reject=%I64d cisd_reject=%I64d triplets=%I64d active_gaps=%I64d mitigated=%I64d size_reject=%I64d adjacency_reject=%I64d eligible=%I64d beyond_cap_triplets=%I64d beyond_cap_gaps=%I64d beyond_cap_eligible=%I64d",
+      symbol,d.full_run_extended_setups,d.full_run_structure_rejects,d.full_run_sweep_rejects,
+      d.full_run_cisd_rejects,d.full_run_triplets,d.full_run_active_gaps,
+      d.full_run_mitigated,d.full_run_size_rejects,d.full_run_adjacency_rejects,d.full_run_eligible,
+      d.full_run_beyond_cap_triplets,d.full_run_beyond_cap_active_gaps,d.full_run_beyond_cap_eligible);
+   PrintFormat("CISD_MANIP_CAP_DIAG symbol=%s configured_max=%d cap_hits=%I64d extra_bars=%I64d max_observed_run=%I64d",
+      symbol,ManipulationMaxBars,d.manipulation_cap_hits,d.manipulation_extra_bars,
+      d.manipulation_max_observed_run);
+   PrintFormat("CISD_SCAN_DIAG symbol=%s bars=%I64d data=%I64d spread_samples=%I64d spread_ratio_avg=%.4f spread_ratio_max=%.4f range=%I64d long_try=%I64d short_try=%I64d long_manip_reject=%I64d short_manip_reject=%I64d manip_total=%I64d structure=%I64d sweep=%I64d cisd=%I64d fvg=%I64d h1=%I64d h4=%I64d rr=%I64d entry=%I64d probability=%I64d valid=%I64d risk_gate=%I64d exposure=%I64d risk_volume=%I64d stops=%I64d send_fail=%I64d placed=%I64d",
+      symbol,d.bars_scanned,d.market_data_rejects,d.spread_samples,spread_avg,d.spread_ratio_max,d.range_rejects,
+      d.long_attempts,d.short_attempts,d.long_manip_rejects,d.short_manip_rejects,d.manipulation_rejects,d.structure_rejects,d.sweep_rejects,d.cisd_rejects,
+      d.fvg_rejects,d.h1_rejects,d.h4_rejects,d.rr_rejects,d.entry_rejects,
+      d.probability_rejects,d.valid_signals,d.risk_permission_rejects,
+      d.existing_exposure_skips,d.risk_volume_rejects,d.broker_stop_rejects,
+      d.order_send_rejects,d.orders_placed);
+  }
+
+//+------------------------------------------------------------------+
+//| Observational multiple-open reference audit (Phase 0)             |
+//+------------------------------------------------------------------+
+int LastSundayDay(const int year,const int month)
+  {
+   MqlDateTime d; d.year=year; d.mon=month; d.day=1; d.hour=0; d.min=0; d.sec=0;
+   datetime first=StructToTime(d); MqlDateTime p; TimeToStruct(first,p);
+   int days=31;
+   if(month==4 || month==6 || month==9 || month==11) days=30;
+   if(month==2)
+     { bool leap=((year%4==0 && year%100!=0) || year%400==0); days=(leap ? 29 : 28); }
+   d.day=days; datetime last=StructToTime(d); TimeToStruct(last,p);
+   return days-p.day_of_week;
+  }
+int NthSundayDay(const int year,const int month,const int nth)
+  {
+   MqlDateTime d; d.year=year; d.mon=month; d.day=1; d.hour=0; d.min=0; d.sec=0;
+   datetime first=StructToTime(d); MqlDateTime p; TimeToStruct(first,p);
+   return 1+((7-p.day_of_week)%7)+7*(nth-1);
+  }
+datetime CalendarUtc(const int year,const int month,const int day,const int hour)
+  {
+   MqlDateTime d; d.year=year; d.mon=month; d.day=day; d.hour=hour; d.min=0; d.sec=0;
+   return StructToTime(d);
+  }
+int LondonUtcOffsetHours(const datetime utc_time)
+  {
+   MqlDateTime p; TimeToStruct(utc_time,p);
+   datetime start=CalendarUtc(p.year,3,LastSundayDay(p.year,3),1);
+   datetime finish=CalendarUtc(p.year,10,LastSundayDay(p.year,10),1);
+   return (utc_time>=start && utc_time<finish ? 1 : 0);
+  }
+int NewYorkUtcOffsetHours(const datetime utc_time)
+  {
+   MqlDateTime p; TimeToStruct(utc_time,p);
+   datetime start=CalendarUtc(p.year,3,NthSundayDay(p.year,3,2),7);
+   datetime finish=CalendarUtc(p.year,11,NthSundayDay(p.year,11,1),6);
+   return (utc_time>=start && utc_time<finish ? -4 : -5);
+  }
+datetime SessionBoundaryUtc(const datetime asof_utc,const int zone_code)
+  {
+   int offset=0;
+   if(zone_code==0 || zone_code==3) offset=NewYorkUtcOffsetHours(asof_utc);
+   if(zone_code==1) offset=9;
+   if(zone_code==2) offset=LondonUtcOffsetHours(asof_utc);
+   datetime local_asof=asof_utc+offset*3600;
+   MqlDateTime local; TimeToStruct(local_asof,local);
+   local.hour=((zone_code==2 || zone_code==3) ? 8 : 0);
+   local.min=0; local.sec=0;
+   datetime boundary_guess=StructToTime(local)-offset*3600;
+   // On DST transition dates, the boundary's offset can differ from the
+   // offset at asof (notably NY midnight and 08:00 session opens).
+   if(zone_code==0 || zone_code==3)
+      offset=NewYorkUtcOffsetHours(boundary_guess);
+   else if(zone_code==2)
+      offset=LondonUtcOffsetHours(boundary_guess);
+   return StructToTime(local)-offset*3600;
+  }
+string AuditTimeUtc(const datetime server_time)
+  {
+   return TimeToString(server_time-BrokerGMTOffset*3600,TIME_DATE|TIME_MINUTES);
+  }
+bool FindSessionOpenAudit(const string symbol,const datetime boundary_utc,
+                          const datetime asof_server,double &price,
+                          datetime &bar_server_time,string &status)
+  {
+   price=0.0; bar_server_time=0; status="MISSING_OR_LATE";
+   int delay_minutes=OpenPriceSessionMaxDelayMinutes;
+   if(delay_minutes<0) delay_minutes=0;
+   datetime start=boundary_utc+BrokerGMTOffset*3600;
+   datetime finish=start+delay_minutes*60;
+   if(asof_server<start) { status="NOT_YET_OPEN"; return false; }
+   if(asof_server<finish) { finish=asof_server; status="WAITING_FOR_FIRST_BAR"; }
+   MqlRates bars[]; ArraySetAsSeries(bars,false);
+   int copied=CopyRates(symbol,PERIOD_M5,start,finish,bars);
+   if(copied<=0) return false;
+   for(int i=0;i<copied;i++)
+     {
+      if(bars[i].time<start || bars[i].time>finish || bars[i].time>asof_server) continue;
+      price=bars[i].open; bar_server_time=bars[i].time; status="AVAILABLE"; return true;
+     }
+   if(asof_server<=start+delay_minutes*60)
+      status="WAITING_FOR_FIRST_BAR";
+   return false;
+  }
+void AuditOpenPriceReferences(const string symbol)
+  {
+   if(!EnableOpenPriceDiagnostics) return;
+   datetime m5_open=iTime(symbol,PERIOD_M5,1);
+   if(m5_open<=0) return;
+   datetime asof_server=m5_open+PeriodSeconds(PERIOD_M5);
+   datetime asof_utc=asof_server-BrokerGMTOffset*3600;
+   double current_price=iClose(symbol,PERIOD_M5,1);
+
+   datetime d1_time=iTime(symbol,PERIOD_D1,0);
+   double d1_price=iOpen(symbol,PERIOD_D1,0);
+   string d1_status="MISSING";
+   if(d1_time>0 && d1_time<=asof_server && d1_price>0.0)
+      d1_status=(asof_server<d1_time+86400 ? "AVAILABLE" : "STALE");
+   if(d1_status=="STALE" || d1_status=="MISSING")
+     {
+      // Do not expose an expired/future broker D1 value as a usable level.
+      d1_price=0.0; d1_time=0;
+      datetime midnight=asof_utc-(asof_utc%86400);
+      datetime from=midnight+BrokerGMTOffset*3600;
+      MqlRates fallback[]; ArraySetAsSeries(fallback,false);
+      int count=CopyRates(symbol,PERIOD_M5,from,m5_open,fallback);
+      if(count>0)
+        for(int i=0;i<count;i++)
+          if(fallback[i].time>=from && fallback[i].time<=m5_open)
+            { d1_price=fallback[i].open; d1_time=fallback[i].time; d1_status="M5_UTC_DAY_FALLBACK"; break; }
+     }
+
+   datetime w1_time=iTime(symbol,PERIOD_W1,0);
+   double w1_price=iOpen(symbol,PERIOD_W1,0);
+   string w1_status="MISSING";
+   if(w1_time>0 && w1_time<=asof_server && w1_price>0.0)
+     {
+      if(asof_server<w1_time+604800) w1_status="AVAILABLE";
+      else if(asof_server<w1_time+604800+86400) w1_status="ROLLOVER_GRACE";
+      else
+        {
+         w1_status="STALE";
+         w1_price=0.0; w1_time=0;
+        }
+     }
+
+   string states[4]; double prices[4]; datetime times[4];
+   for(int j=0;j<4;j++)
+      FindSessionOpenAudit(symbol,SessionBoundaryUtc(asof_utc,j),asof_server,prices[j],times[j],states[j]);
+
+   PrintFormat("CISD_OPEN_PRICE_AUDIT symbol=%s asof_utc=%s m5_close=%.8f d1_open=%.8f d1_time_utc=%s d1_status=%s w1_open=%.8f w1_time_utc=%s w1_status=%s ny_midnight=%.8f ny_midnight_time_utc=%s ny_midnight_status=%s asia=%.8f asia_time_utc=%s asia_status=%s london=%.8f london_time_utc=%s london_status=%s new_york=%.8f new_york_time_utc=%s new_york_status=%s",
+      symbol,TimeToString(asof_utc,TIME_DATE|TIME_MINUTES),current_price,
+      d1_price,(d1_time>0 ? AuditTimeUtc(d1_time) : "NA"),d1_status,
+      w1_price,(w1_time>0 ? AuditTimeUtc(w1_time) : "NA"),w1_status,
+      prices[0],(times[0]>0 ? AuditTimeUtc(times[0]) : "NA"),states[0],
+      prices[1],(times[1]>0 ? AuditTimeUtc(times[1]) : "NA"),states[1],
+      prices[2],(times[2]>0 ? AuditTimeUtc(times[2]) : "NA"),states[2],
+      prices[3],(times[3]>0 ? AuditTimeUtc(times[3]) : "NA"),states[3]);
+  }
+
 void ProcessSymbol(const string symbol)
   {
    if(!SymbolSelect(symbol,true)) return;
@@ -755,11 +1241,11 @@ void ProcessSymbol(const string symbol)
    if(IsNewClosedBar(symbol,PERIOD_H4,g_last_h4[slot]))
      {
       MqlRates h4[];
-      if(CopySeries(symbol,PERIOD_H4,RATES_H4,h4))
+      if(CopySeries(symbol,PERIOD_H4,H4TargetLookbackBars,h4))
         {
          double hi=0.0,lo=0.0;
-         if(FindLatestSwing(h4,RATES_H4,true,hi)) DrawHLine("H4_SWING_HIGH",hi,clrOrange,"H4 swing high");
-         if(FindLatestSwing(h4,RATES_H4,false,lo)) DrawHLine("H4_SWING_LOW",lo,clrAqua,"H4 swing low");
+         if(FindLatestSwing(h4,H4TargetLookbackBars,true,hi)) DrawHLine("H4_SWING_HIGH",hi,clrOrange,"H4 swing high");
+         if(FindLatestSwing(h4,H4TargetLookbackBars,false,lo)) DrawHLine("H4_SWING_LOW",lo,clrAqua,"H4 swing low");
         }
      }
    if(IsNewClosedBar(symbol,PERIOD_H1,g_last_h1[slot]))
@@ -770,8 +1256,15 @@ void ProcessSymbol(const string symbol)
      }
    if(IsNewClosedBar(symbol,PERIOD_M5,g_last_m5[slot]))
      {
-      if(!RiskPermission()) return;
-      if(HasOurExposure(symbol)) { g_status="WAIT: existing exposure"; return; }
+      // Observational only; emit context before any trading gate can return.
+      AuditOpenPriceReferences(symbol);
+      g_diag[slot].bars_scanned++;
+      if(g_diag[slot].bars_scanned==1 || g_diag[slot].bars_scanned%288==0)
+         PrintScanDiagnostics(symbol,slot);
+      if(!RiskPermission())
+        { g_diag[slot].risk_permission_rejects++; return; }
+      if(HasOurExposure(symbol))
+        { g_diag[slot].existing_exposure_skips++; g_status="WAIT: existing exposure"; return; }
       SignalData signal;
       if(DetectSignal(symbol,signal))
         {
@@ -796,6 +1289,9 @@ void ProcessAllSymbols()
 
 int OnInit()
   {
+   PrintFormat("CISD_DIAG_INIT symbols=%s timer_seconds=%d wat_filter=%s magic=%I64u",
+               InpAllowedSymbols,MathMax(1,TimerSeconds),
+               (EnableWATSessionFilter ? "true" : "false"),MagicNumber);
    trade.SetExpertMagicNumber(MagicNumber);
    InitializeRiskState();
    EventSetTimer(MathMax(1,TimerSeconds));
@@ -808,12 +1304,22 @@ int OnInit()
 void OnDeinit(const int reason)
   {
    EventKillTimer();
+   string symbols[];
+   int n=StringSplit(InpAllowedSymbols,',',symbols);
+   for(int i=0;i<n;i++)
+     {
+      StringTrimLeft(symbols[i]); StringTrimRight(symbols[i]);
+      int slot=SymbolSlot(symbols[i]);
+      if(slot>=0) PrintScanDiagnostics(symbols[i],slot);
+     }
+   PrintFormat("CISD_DIAG_DEINIT timer_calls=%I64d reason=%d",g_timer_calls,reason);
    // Keep historical structure objects; remove only the live dashboard.
    ObjectDelete(0,OBJ_PREFIX+"DASHBOARD");
   }
 
 void OnTimer()
   {
+   g_timer_calls++;
    RefreshCircuitBreakers();
    CancelExpiredOrInvalidOrders();
    ProcessAllSymbols();
