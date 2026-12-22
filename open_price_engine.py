@@ -48,10 +48,10 @@ class OpenPriceConfig:
     })
 
     def __post_init__(self):
-        if self.neutral_atr < 0:
-            raise ValueError("neutral_atr must be non-negative")
-        if not 0 < self.min_directional_score <= 1:
-            raise ValueError("min_directional_score must be in (0, 1]")
+        if not np.isfinite(self.neutral_atr) or self.neutral_atr < 0:
+            raise ValueError("neutral_atr must be finite and non-negative")
+        if not np.isfinite(self.min_directional_score) or not 0 < self.min_directional_score <= 1:
+            raise ValueError("min_directional_score must be finite and in (0, 1]")
         if self.reclaim_lookback_bars < 1 or self.atr_period < 1:
             raise ValueError("lookback and ATR periods must be positive")
         if self.session_max_delay_minutes < 0:
@@ -121,16 +121,19 @@ def _utc_frame(frame, label):
     missing = {"open", "high", "low", "close"} - set(frame.columns)
     if missing:
         raise ValueError(f"{label} is missing OHLC columns: {sorted(missing)}")
-    if frame.index.tz is None:
+    if not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None:
         raise ValueError(f"{label} index must be timezone-aware")
+    if not frame.index.is_monotonic_increasing or frame.index.has_duplicates:
+        raise ValueError(f"{label} index must be sorted and unique")
     out = frame[["open", "high", "low", "close"]].copy()
     out.index = out.index.tz_convert("UTC")
-    out = out.sort_index()
-    if out.index.has_duplicates:
-        out = out[~out.index.duplicated(keep="last")]
     for col in ("open", "high", "low", "close"):
         out[col] = pd.to_numeric(out[col], errors="coerce")
-    out = out.dropna(subset=["open", "high", "low", "close"])
+    if out[list(("open", "high", "low", "close"))].isna().any().any():
+        raise ValueError(f"{label} contains missing or non-numeric OHLC values")
+    values = out[["open", "high", "low", "close"]].to_numpy(dtype=float)
+    if not np.isfinite(values).all() or (values <= 0).any():
+        raise ValueError(f"{label} contains non-finite or non-positive OHLC values")
     if (out["high"] < out["low"]).any():
         raise ValueError(f"{label} contains high < low")
     return out
