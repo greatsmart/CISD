@@ -98,7 +98,7 @@ An optional W1 CSV can be supplied as `SYMBOL:W1=path.csv` or named
 
 ## MQL5 Phase 0 reference audit
 
-`CISD_Master_EA.mq5` now contains an opt-in observational reference audit.
+`CISD_Master_EA.mq5` now contains an observational reference audit.
 Set `EnableOpenPriceDiagnostics=true` to emit one
 `CISD_OPEN_PRICE_AUDIT` record per newly closed M5 bar and symbol. In the
 current EA source the input default is `true`. The audit is called immediately
