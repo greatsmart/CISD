@@ -1205,6 +1205,21 @@ def run_research(data: dict[str, dict[str, pd.DataFrame]], cfg: Config, outdir: 
         bars_by_symbol[symbol] = execution
         setup_counts[symbol] = int(len(setups))
 
+    if cfg.enable_open_price_diagnostics:
+        context_frames = []
+        for symbol, frame in sorted(setups_by_symbol.items()):
+            context_columns = [
+                column for column in frame.columns
+                if column.startswith("open_price_")
+            ]
+            if context_columns:
+                selected = frame[["time", "symbol", "direction"] + context_columns].copy()
+                context_frames.append(selected)
+        if context_frames:
+            pd.concat(context_frames, ignore_index=True).to_csv(
+                outdir / "open_price_contexts.csv", index=False
+            )
+
     if setups_by_symbol:
         combined = simulate_portfolio(
             setups_by_symbol, bars_by_symbol, cfg.starting_equity, cfg
