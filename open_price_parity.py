@@ -130,6 +130,7 @@ def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, 
             mql = item.get(raw_field, "NA")
             py = expected.get(py_field, "NA")
             if raw_field.endswith("_open") or raw_field == "m5_close":
+                delta = None
                 try:
                     a, b = float(mql), float(py)
                     ok = abs(a - b) <= tolerance if pd.notna(b) else mql in ("0", "0.00000000")
@@ -137,7 +138,7 @@ def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, 
                     ok = False
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": raw_field, "mql5": mql, "python": py,
-                             "match": ok, "delta": (a-b) if "a" in locals() and "b" in locals() else None})
+                             "match": ok, "delta": delta})
             elif raw_field.endswith("_time_utc"):
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": raw_field, "mql5": mql, "python": py,
@@ -153,14 +154,15 @@ def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, 
                 mql = item.get(field, "NA")
                 py = expected.get(field if kind != "price" else name, None)
                 if kind == "price":
+                    delta = None
                     try:
                         a, b = float(mql), float(py)
                         ok = abs(a-b) <= tolerance if py is not None else mql in ("0", "0.00000000")
                     except (TypeError, ValueError):
                         ok = False
-                    delta = (a-b) if "a" in locals() and "b" in locals() else None
+                    delta = delta
                 elif kind == "time":
-                    ok = (mql == "NA" and py == "NA") or (py is not None and mql[:16] == str(py)[:16])
+                    ok = _same_minute(mql, py)
                     delta = None
                 else:
                     ok, delta = mql == py, None
