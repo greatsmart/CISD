@@ -3,7 +3,7 @@ from pathlib import Path
 import pandas as pd
 
 from open_price_engine import OpenPriceConfig, build_open_price_context
-from open_price_parity import _same_minute, parse_audit_log, parse_audit_logs, _expected_raw_snapshot
+from open_price_parity import _same_minute, _price_matches, parse_audit_log, parse_audit_logs, _expected_raw_snapshot
 
 
 def test_split_audit_records_join_by_symbol_and_asof(tmp_path):
@@ -107,3 +107,21 @@ def test_fast_raw_lookup_matches_engine_reference_fields():
             assert fast[name] == level.price
             assert fast[f"{name}_status"] == level.status
             assert _same_minute(fast[f"{name}_time_utc"], level.timestamp_utc)
+
+
+def test_zero_mql_price_matches_unavailable_python_reference():
+    assert _price_matches("0.00000000", None, 1e-8)
+    assert _price_matches("0", float("nan"), 1e-8)
+
+
+def test_zero_mql_price_does_not_match_available_python_reference():
+    assert not _price_matches("0.00000000", 1.23456, 1e-8)
+
+
+def test_available_mql_price_does_not_match_missing_python_reference():
+    assert not _price_matches("1.23456", None, 1e-8)
+
+
+def test_available_prices_use_configured_tolerance():
+    assert _price_matches("1.23456001", 1.23456, 1e-7)
+    assert not _price_matches("1.23456001", 1.23456, 1e-9)
