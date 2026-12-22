@@ -235,18 +235,25 @@ def build_open_price_context(*, symbol, m5, d1, w1, asof, config=None,
         quality.append("ATR_UNAVAILABLE")
 
     raw = {}
-    for name, frame, source in (
-        ("daily", d1_visible, "BROKER_D1_OPEN"),
-        ("weekly", w1_visible, "BROKER_W1_OPEN"),
+    for name, frame, source, duration_minutes in (
+        ("daily", d1_visible, "BROKER_D1_OPEN", daily_bar_minutes),
+        ("weekly", w1_visible, "BROKER_W1_OPEN", weekly_bar_minutes),
     ):
-        raw[name] = (
-            (float(frame.iloc[-1]["open"]), frame.index[-1], source, "AVAILABLE")
-            if not frame.empty else (None, None, source, "MISSING")
-        )
-    # If the current D1 candle is not yet present in the supplied history,
-    # derive a clearly labelled UTC-day reference from observed M5 bars only.
-    # This preserves no-look-ahead behaviour; exact broker parity still
-    # requires the broker's D1 candle and server-day boundary.
+        if frame.empty:
+            raw[name] = (None, None, source, "MISSING")
+            continue
+        latest_time = frame.index[-1]
+        # A previous D1/W1 candle is not the current period's open. The open
+        # remains valid only while its nominal period contains the as-of time.
+        if timestamp >= latest_time + pd.Timedelta(minutes=duration_minutes):
+            raw[name] = (None, None, source, "STALE")
+        else:
+            raw[name] = (
+                float(frame.iloc[-1]["open"]), latest_time, source, "AVAILABLE"
+            )
+    # If the current D1 candle is absent (or the latest supplied D1 candle
+    # has expired), derive a clearly labelled UTC-day reference from observed
+    # completed M5 bars only. This is an approximation, not broker parity.
     if raw["daily"][0] is None:
         fallback_price, fallback_time, fallback_status = _utc_day_open_fallback(
             m5_closed, timestamp
