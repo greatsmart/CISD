@@ -115,6 +115,25 @@ def _same_minute(left, right):
         return left in (None, "NA", "0", "") and right in (None, "NA", "0", "")
     return _utc_timestamp(left) == _utc_timestamp(right)
 
+def _price_matches(mql_value, python_value, tolerance):
+    """Compare prices while treating MQL5's zero sentinel as unavailable.
+
+    MQL5 audit fields emit 0.00000000 when a reference has no price; Python
+    represents the same unavailable reference as None. These are equivalent
+    only when Python also has no price. A zero must never match a real price.
+    """
+    try:
+        mql_price = float(mql_value)
+    except (TypeError, ValueError):
+        return python_value is None and mql_value in (None, "", "NA")
+    if python_value is None or pd.isna(python_value):
+        return mql_price == 0.0
+    try:
+        return abs(mql_price - float(python_value)) <= tolerance
+    except (TypeError, ValueError):
+        return False
+
+
 def _time_text(value):
     return value.strftime("%Y-%m-%d %H:%M") if value is not None else "NA"
 
@@ -252,11 +271,11 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
             if raw_field.endswith("_open") or raw_field == "m5_close":
                 delta = None
                 try:
-                    a, b = float(mql), float(py)
-                    delta = a - b if pd.notna(b) else None
-                    ok = abs(delta) <= tolerance if delta is not None else mql in ("0", "0.00000000")
+                    if py is not None and pd.notna(py):
+                        delta = float(mql) - float(py)
                 except (TypeError, ValueError):
-                    ok = False
+                    delta = None
+                ok = _price_matches(mql, py, tolerance)
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": raw_field, "mql5": mql, "python": py,
                              "match": ok, "delta": delta})
@@ -276,11 +295,11 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
                 if kind == "price":
                     delta = None
                     try:
-                        a, b = float(mql), float(py)
-                        delta = a - b if py is not None else None
-                        ok = abs(delta) <= tolerance if delta is not None else mql in ("0", "0.00000000")
+                        if py is not None and pd.notna(py):
+                            delta = float(mql) - float(py)
                     except (TypeError, ValueError):
-                        ok = False
+                        delta = None
+                    ok = _price_matches(mql, py, tolerance)
                 elif kind == "time":
                     ok, delta = _same_minute(mql, py), None
                 else:
