@@ -99,7 +99,9 @@ struct ScanDiagnostics
    long extended_geometry_triplets,extended_geometry_bullish_gaps,extended_geometry_bearish_gaps;
    long extended_geometry_active_gaps,extended_geometry_opposite_gaps;
    bool extended_geometry_has_shortfall;
+   int extended_geometry_direction;
    double extended_geometry_closest_shortfall,extended_geometry_closest_shortfall_atr;
+   double extended_geometry_signed_delta,extended_geometry_atr;
    datetime extended_geometry_oldest_time,extended_geometry_middle_time,extended_geometry_newest_time;
    double extended_geometry_oldest_open,extended_geometry_oldest_high,extended_geometry_oldest_low,extended_geometry_oldest_close;
    double extended_geometry_middle_open,extended_geometry_middle_high,extended_geometry_middle_low,extended_geometry_middle_close;
@@ -640,8 +642,11 @@ bool DetectSignal(const string symbol,SignalData &s)
                      shortfall<g_diag[diag_slot].extended_geometry_closest_shortfall)
                     {
                      g_diag[diag_slot].extended_geometry_has_shortfall=true;
+                     g_diag[diag_slot].extended_geometry_direction=direction;
                      g_diag[diag_slot].extended_geometry_closest_shortfall=shortfall;
                      g_diag[diag_slot].extended_geometry_closest_shortfall_atr=shortfall/atr;
+                     g_diag[diag_slot].extended_geometry_signed_delta=active_delta;
+                     g_diag[diag_slot].extended_geometry_atr=atr;
                      g_diag[diag_slot].extended_geometry_oldest_time=m5[geometry_oldest].time;
                      g_diag[diag_slot].extended_geometry_middle_time=m5[geometry_middle].time;
                      g_diag[diag_slot].extended_geometry_newest_time=m5[geometry_newest].time;
@@ -1267,15 +1272,19 @@ void PrintScanDiagnostics(const string symbol,int slot)
    PrintFormat("CISD_EXTENDED_ANCHOR_DIAG symbol=%s candidates=%I64d oldest_pass=%I64d newest_open_pass=%I64d newest_close_pass=%I64d oldest_avg_margin=%.8f newest_open_avg_margin=%.8f newest_close_avg_margin=%.8f",
       symbol,d.extended_anchor_candidates,d.extended_cisd_passes,d.extended_newest_open_passes,
       d.extended_newest_close_passes,oldest_margin_avg,newest_open_margin_avg,newest_close_margin_avg);
-   PrintFormat("CISD_EXTENDED_FVG_GEOMETRY symbol=%s triplets=%I64d bullish_gaps=%I64d bearish_gaps=%I64d active_gaps=%I64d opposite_gaps=%I64d closest_active_shortfall_found=%s closest_active_shortfall=%.8f closest_active_shortfall_atr=%.4f",
+   PrintFormat("CISD_EXTENDED_FVG_GEOMETRY symbol=%s triplets=%I64d bullish_gaps=%I64d bearish_gaps=%I64d active_gaps=%I64d opposite_gaps=%I64d closest_found=%s closest_direction=%s signed_delta=%.8f atr=%.8f shortfall=%.8f shortfall_atr=%.4f",
       symbol,d.extended_geometry_triplets,d.extended_geometry_bullish_gaps,d.extended_geometry_bearish_gaps,
       d.extended_geometry_active_gaps,d.extended_geometry_opposite_gaps,
       (d.extended_geometry_has_shortfall ? "true" : "false"),
+      (d.extended_geometry_direction>0 ? "LONG" : "SHORT"),
+      d.extended_geometry_signed_delta,d.extended_geometry_atr,
       d.extended_geometry_closest_shortfall,d.extended_geometry_closest_shortfall_atr);
    if(d.extended_geometry_has_shortfall)
      {
-      PrintFormat("CISD_EXTENDED_NEAR_GAP_OLDEST symbol=%s time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
-         symbol,TimeToString(d.extended_geometry_oldest_time,TIME_DATE|TIME_MINUTES),
+      PrintFormat("CISD_EXTENDED_NEAR_GAP_OLDEST symbol=%s direction=%s signed_delta=%.8f atr=%.8f time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
+         symbol,(d.extended_geometry_direction>0 ? "LONG" : "SHORT"),
+         d.extended_geometry_signed_delta,d.extended_geometry_atr,
+         TimeToString(d.extended_geometry_oldest_time,TIME_DATE|TIME_MINUTES),
          d.extended_geometry_oldest_open,d.extended_geometry_oldest_high,
          d.extended_geometry_oldest_low,d.extended_geometry_oldest_close);
       PrintFormat("CISD_EXTENDED_NEAR_GAP_MIDDLE symbol=%s time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
