@@ -52,8 +52,9 @@ input int                DeviationPoints=20;
 input int                TimerSeconds=1;
 input bool               EnableDashboard=true;
 input bool               EnableChartObjects=true;
-input bool               EnableOpenPriceDiagnostics=false; // observational only; never gates trading
+input bool               EnableOpenPriceDiagnostics=true;
 input int                OpenPriceSessionMaxDelayMinutes=15;
+
 
 #define RATES_H1 120
 #define RATES_M5 32
@@ -91,29 +92,6 @@ struct ScanDiagnostics
    long full_run_triplets,full_run_active_gaps,full_run_mitigated,full_run_size_rejects;
    long full_run_adjacency_rejects,full_run_eligible;
    long full_run_beyond_cap_triplets,full_run_beyond_cap_active_gaps,full_run_beyond_cap_eligible;
-   long extended_structure_passes,extended_structure_rejects;
-   long extended_sweep_passes,extended_sweep_rejects;
-   long extended_cisd_passes,extended_cisd_rejects,extended_valid_sequences;
-   long extended_triplets,extended_active_gaps,extended_mitigated;
-   long extended_size_rejects,extended_adjacency_rejects,extended_eligible,extended_cisd_audit_samples;
-   long extended_anchor_candidates,extended_newest_open_passes,extended_newest_close_passes;
-   double extended_oldest_margin_sum,extended_newest_open_margin_sum,extended_newest_close_margin_sum;
-   long extended_geometry_triplets,extended_geometry_bullish_gaps,extended_geometry_bearish_gaps;
-   long extended_geometry_active_gaps,extended_geometry_opposite_gaps;
-   bool extended_geometry_has_shortfall;
-   int extended_geometry_direction;
-   double extended_geometry_closest_shortfall,extended_geometry_closest_shortfall_atr;
-   double extended_geometry_signed_delta,extended_geometry_atr;
-   datetime extended_geometry_oldest_time,extended_geometry_middle_time,extended_geometry_newest_time;
-   double extended_geometry_oldest_open,extended_geometry_oldest_high,extended_geometry_oldest_low,extended_geometry_oldest_close;
-   double extended_geometry_middle_open,extended_geometry_middle_high,extended_geometry_middle_low,extended_geometry_middle_close;
-   double extended_geometry_newest_open,extended_geometry_newest_high,extended_geometry_newest_low,extended_geometry_newest_close;
-   long oldest_anchor_fvg_candidates,oldest_anchor_fvg_triplets,oldest_anchor_fvg_gaps;
-   long oldest_anchor_fvg_mitigated,oldest_anchor_fvg_size_rejects,oldest_anchor_fvg_adjacency_rejects,oldest_anchor_fvg_eligible;
-   long newest_open_anchor_fvg_candidates,newest_open_anchor_fvg_triplets,newest_open_anchor_fvg_gaps;
-   long newest_open_anchor_fvg_mitigated,newest_open_anchor_fvg_size_rejects,newest_open_anchor_fvg_adjacency_rejects,newest_open_anchor_fvg_eligible;
-   long newest_close_anchor_fvg_candidates,newest_close_anchor_fvg_triplets,newest_close_anchor_fvg_gaps;
-   long newest_close_anchor_fvg_mitigated,newest_close_anchor_fvg_size_rejects,newest_close_anchor_fvg_adjacency_rejects,newest_close_anchor_fvg_eligible;
    long h1_passes,h4_passes,h1_rejects,h4_rejects,rr_rejects,entry_rejects,probability_rejects;
    long valid_signals,risk_permission_rejects,existing_exposure_skips;
    long risk_volume_rejects,broker_stop_rejects,order_send_rejects,orders_placed;
@@ -431,80 +409,35 @@ double ATRValue(const string symbol,ENUM_TIMEFRAMES tf,int period=14)
    return b[0];
   }
 
-bool GetH4Target(const string symbol,int direction,double &target,datetime signal_time)
+bool GetH4Target(const string symbol,int direction,double &target)
   {
    MqlRates h4[],d1[];
-   string side=(direction>0 ? "LONG" : "SHORT");
-   if(H4SweepLookbackBars<1 || H4TargetLookbackBars<1)
-     {
-      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=INVALID_LOOKBACK sweep_bars=%d target_bars=%d",
-                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,
-                  H4SweepLookbackBars,H4TargetLookbackBars);
-      return false;
-     }
-   if(!CopySeries(symbol,PERIOD_H4,H4TargetLookbackBars,h4))
-     {
-      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=INSUFFICIENT_H4 requested=%d available=%d",
-                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,
-                  H4TargetLookbackBars,Bars(symbol,PERIOD_H4)-1);
-      return false;
-     }
-   if(!CopySeries(symbol,PERIOD_D1,2,d1))
-     {
-      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=INSUFFICIENT_D1 requested=2 available=%d",
-                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,
-                  Bars(symbol,PERIOD_D1)-1);
-      return false;
-     }
+   if(H4SweepLookbackBars<1 || H4TargetLookbackBars<1) return false;
+   if(!CopySeries(symbol,PERIOD_H4,H4TargetLookbackBars,h4)) return false;
+   if(!CopySeries(symbol,PERIOD_D1,2,d1)) return false;
    bool d1_sweep=false;
    int sweep_count=(int)MathMin(H4SweepLookbackBars,ArraySize(h4));
-   for(int i=0;i<sweep_count;i++)
-     {
-      bool swept=(direction>0 ? h4[i].low<d1[0].low : h4[i].high>d1[0].high);
-      if(swept) d1_sweep=true;
-      PrintFormat("CISD_H4_BAR_AUDIT symbol=%s signal=%s dir=%s shift=%d time=%s open=%.8f high=%.8f low=%.8f close=%.8f d1_sweep=%s",
-                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,i,
-                  TimeToString(h4[i].time,TIME_DATE|TIME_MINUTES),
-                  h4[i].open,h4[i].high,h4[i].low,h4[i].close,
-                  (swept ? "true" : "false"));
-     }
-   PrintFormat("CISD_H4_CONTEXT symbol=%s signal=%s dir=%s d1_time=%s pdh=%.8f pdl=%.8f pdc=%.8f h4_close=%.8f sweep_lookback=%d sweep_found=%s",
-               symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,
-               TimeToString(d1[0].time,TIME_DATE|TIME_MINUTES),
-               d1[0].high,d1[0].low,d1[0].close,h4[0].close,sweep_count,
-               (d1_sweep ? "true" : "false"));
-   if(!d1_sweep)
-     {
-      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=NO_PREVIOUS_D1_EXTREME_SWEEP",
-                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side);
-      return false;
-     }
-   double swing=0.0;
-   bool swing_found=FindLatestSwing(h4,H4TargetLookbackBars,(direction>0),swing);
-   if(!swing_found)
-     {
-      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=NO_DIRECTIONAL_H4_SWING",
-                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side);
-      return false;
-     }
    if(direction>0)
      {
+      for(int i=0;i<sweep_count;i++)
+         if(h4[i].low<d1[0].low) { d1_sweep=true; break; }
+      if(!d1_sweep) return false;
+      double swing=0.0;
+      if(!FindLatestSwing(h4,H4TargetLookbackBars,true,swing)) return false;
       target=(d1[0].high>h4[0].close && d1[0].high<swing) ? d1[0].high : swing;
       if(target<=h4[0].close) target=MathMax(d1[0].high,swing);
      }
    else
      {
+      for(int i=0;i<sweep_count;i++)
+         if(h4[i].high>d1[0].high) { d1_sweep=true; break; }
+      if(!d1_sweep) return false;
+      double swing=0.0;
+      if(!FindLatestSwing(h4,H4TargetLookbackBars,false,swing)) return false;
       target=(d1[0].low<h4[0].close && d1[0].low>swing) ? d1[0].low : swing;
       if(target>=h4[0].close) target=MathMin(d1[0].low,swing);
      }
-   bool valid=(target>0.0);
-   PrintFormat("CISD_H4_TARGET_AUDIT symbol=%s signal=%s dir=%s swing=%.8f selected_target=%.8f valid=%s",
-               symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,
-               swing,target,(valid ? "true" : "false"));
-   if(!valid)
-      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=NONPOSITIVE_TARGET",
-                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side);
-   return valid;
+   return (target>0.0);
   }
 
 bool DetectH1Sweep(const string symbol,int direction,double &poi_level)
@@ -626,195 +559,43 @@ bool DetectSignal(const string symbol,SignalData &s)
       // even when it exceeds ManipulationMaxBars. Trading logic remains capped.
       if(diag_slot>=0 && observed_manip_run>=2)
         {
-         bool is_extended_run=(observed_manip_run>ManipulationMaxBars);
-         if(is_extended_run) g_diag[diag_slot].full_run_extended_setups++;
+         if(observed_manip_run>ManipulationMaxBars)
+            g_diag[diag_slot].full_run_extended_setups++;
          double full_sweep=(direction>0 ? m5[1].low : m5[1].high);
          for(int k=1;k<=observed_manip_run;k++)
            {
             if(direction>0) full_sweep=MathMin(full_sweep,m5[k].low);
             else full_sweep=MathMax(full_sweep,m5[k].high);
            }
-         double full_entry=m5[observed_manip_run].open;
-         if(EntryModeForSymbol(symbol)==MODE_50_MIDPOINT)
-            full_entry=(full_entry+full_sweep)/2.0;
          bool full_run_valid=true;
          double full_prior_swing=0.0;
          if(!FindLatestSwing(m5,RATES_M5,direction<0,full_prior_swing,observed_manip_run+2))
            {
             g_diag[diag_slot].full_run_structure_rejects++;
-            if(is_extended_run) g_diag[diag_slot].extended_structure_rejects++;
             full_run_valid=false;
            }
-         else if(is_extended_run) g_diag[diag_slot].extended_structure_passes++;
          bool full_swept=(direction>0 ? full_sweep<full_prior_swing : full_sweep>full_prior_swing);
          if(full_run_valid && !full_swept)
            {
             g_diag[diag_slot].full_run_sweep_rejects++;
-            if(is_extended_run) g_diag[diag_slot].extended_sweep_rejects++;
             full_run_valid=false;
            }
-         else if(full_run_valid && is_extended_run) g_diag[diag_slot].extended_sweep_passes++;
-         double full_cisd_margin=(direction>0
-                                   ? m5[0].close-m5[observed_manip_run].open
-                                   : m5[observed_manip_run].open-m5[0].close);
-         double newest_open_margin=(direction>0
-                                    ? m5[0].close-m5[1].open
-                                    : m5[1].open-m5[0].close);
-         double newest_close_margin=(direction>0
-                                     ? m5[0].close-m5[1].close
-                                     : m5[1].close-m5[0].close);
-         bool full_cisd=(full_cisd_margin>0.0);
-         // Audit directional three-candle gap geometry independently of CISD anchor.
-         // MQL series indices are reversed relative to chronological Python rows:
-         // oldest= start+2, middle=start+1, newest=start.
-         if(is_extended_run && full_run_valid)
-           {
-            for(int geometry_start=0;geometry_start<=observed_manip_run-2;geometry_start++)
-              {
-               int geometry_newest=geometry_start;
-               int geometry_middle=geometry_start+1;
-               int geometry_oldest=geometry_start+2;
-               g_diag[diag_slot].extended_geometry_triplets++;
-               double bullish_delta=m5[geometry_newest].low-m5[geometry_oldest].high;
-               double bearish_delta=m5[geometry_oldest].low-m5[geometry_newest].high;
-               if(bullish_delta>0.0) g_diag[diag_slot].extended_geometry_bullish_gaps++;
-               if(bearish_delta>0.0) g_diag[diag_slot].extended_geometry_bearish_gaps++;
-               double active_delta=(direction>0 ? bullish_delta : bearish_delta);
-               bool active_gap=(active_delta>0.0);
-               if(active_gap) g_diag[diag_slot].extended_geometry_active_gaps++;
-               else
-                 {
-                  double shortfall=-active_delta;
-                  if(!g_diag[diag_slot].extended_geometry_has_shortfall ||
-                     shortfall<g_diag[diag_slot].extended_geometry_closest_shortfall)
-                    {
-                     g_diag[diag_slot].extended_geometry_has_shortfall=true;
-                     g_diag[diag_slot].extended_geometry_direction=direction;
-                     g_diag[diag_slot].extended_geometry_closest_shortfall=shortfall;
-                     g_diag[diag_slot].extended_geometry_closest_shortfall_atr=shortfall/atr;
-                     g_diag[diag_slot].extended_geometry_signed_delta=active_delta;
-                     g_diag[diag_slot].extended_geometry_atr=atr;
-                     g_diag[diag_slot].extended_geometry_oldest_time=m5[geometry_oldest].time;
-                     g_diag[diag_slot].extended_geometry_middle_time=m5[geometry_middle].time;
-                     g_diag[diag_slot].extended_geometry_newest_time=m5[geometry_newest].time;
-                     g_diag[diag_slot].extended_geometry_oldest_open=m5[geometry_oldest].open;
-                     g_diag[diag_slot].extended_geometry_oldest_high=m5[geometry_oldest].high;
-                     g_diag[diag_slot].extended_geometry_oldest_low=m5[geometry_oldest].low;
-                     g_diag[diag_slot].extended_geometry_oldest_close=m5[geometry_oldest].close;
-                     g_diag[diag_slot].extended_geometry_middle_open=m5[geometry_middle].open;
-                     g_diag[diag_slot].extended_geometry_middle_high=m5[geometry_middle].high;
-                     g_diag[diag_slot].extended_geometry_middle_low=m5[geometry_middle].low;
-                     g_diag[diag_slot].extended_geometry_middle_close=m5[geometry_middle].close;
-                     g_diag[diag_slot].extended_geometry_newest_open=m5[geometry_newest].open;
-                     g_diag[diag_slot].extended_geometry_newest_high=m5[geometry_newest].high;
-                     g_diag[diag_slot].extended_geometry_newest_low=m5[geometry_newest].low;
-                     g_diag[diag_slot].extended_geometry_newest_close=m5[geometry_newest].close;
-                    }
-                 }
-               if((direction>0 && bearish_delta>0.0) ||
-                  (direction<0 && bullish_delta>0.0))
-                  g_diag[diag_slot].extended_geometry_opposite_gaps++;
-              }
-           }
-         // Compare three candidate anchors over every extended sequence passing structure and sweep.
-         // These are counterfactual diagnostics only; the active CISD gate remains oldest-open.
-         if(is_extended_run && full_run_valid)
-           {
-            g_diag[diag_slot].extended_anchor_candidates++;
-            g_diag[diag_slot].extended_oldest_margin_sum+=full_cisd_margin;
-            g_diag[diag_slot].extended_newest_open_margin_sum+=newest_open_margin;
-            g_diag[diag_slot].extended_newest_close_margin_sum+=newest_close_margin;
-            if(newest_open_margin>0.0) g_diag[diag_slot].extended_newest_open_passes++;
-            if(newest_close_margin>0.0) g_diag[diag_slot].extended_newest_close_passes++;
-            if(g_diag[diag_slot].extended_cisd_audit_samples<8)
-              {
-               g_diag[diag_slot].extended_cisd_audit_samples++;
-               PrintFormat("CISD_EXTENDED_ANCHOR_SAMPLE symbol=%s dir=%s run=%d oldest_open=%.8f newest_open=%.8f newest_close=%.8f cisd_close=%.8f oldest_margin=%.8f newest_open_margin=%.8f newest_close_margin=%.8f",
-                           symbol,(direction>0 ? "LONG" : "SHORT"),observed_manip_run,
-                           m5[observed_manip_run].open,m5[1].open,m5[1].close,m5[0].close,
-                           full_cisd_margin,newest_open_margin,newest_close_margin);
-              }
-           }
-         // Counterfactual FVG evaluation for each CISD anchor that passes.
-         // Entry coordinate, FVG geometry, mitigation, size and adjacency rules are identical
-         // across anchors; only the CISD confirmation anchor changes.
-         if(is_extended_run && full_run_valid)
-           {
-            for(int anchor_idx=0;anchor_idx<3;anchor_idx++)
-              {
-               double anchor_margin=(anchor_idx==0 ? full_cisd_margin
-                                      : (anchor_idx==1 ? newest_open_margin : newest_close_margin));
-               if(anchor_margin<=0.0) continue;
-               if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_candidates++;
-               else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_candidates++;
-               else g_diag[diag_slot].newest_close_anchor_fvg_candidates++;
-               for(int anchor_start=0;anchor_start<=observed_manip_run-2;anchor_start++)
-                 {
-                  if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_triplets++;
-                  else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_triplets++;
-                  else g_diag[diag_slot].newest_close_anchor_fvg_triplets++;
-                  int anchor_newest=anchor_start,anchor_oldest=anchor_start+2;
-                  bool anchor_gap=(direction>0
-                                   ? m5[anchor_newest].low>m5[anchor_oldest].high
-                                   : m5[anchor_newest].high<m5[anchor_oldest].low);
-                  if(!anchor_gap) continue;
-                  if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_gaps++;
-                  else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_gaps++;
-                  else g_diag[diag_slot].newest_close_anchor_fvg_gaps++;
-                  double anchor_low=(direction>0 ? m5[anchor_oldest].high : m5[anchor_newest].high);
-                  double anchor_high=(direction>0 ? m5[anchor_newest].low : m5[anchor_oldest].low);
-                  bool anchor_mitigated=false;
-                  for(int anchor_later=anchor_start-1;anchor_later>=0;anchor_later--)
-                    {
-                     if(m5[anchor_later].low<=anchor_high && m5[anchor_later].high>=anchor_low)
-                       { anchor_mitigated=true; break; }
-                    }
-                  if(anchor_mitigated)
-                    {
-                     if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_mitigated++;
-                     else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_mitigated++;
-                     else g_diag[diag_slot].newest_close_anchor_fvg_mitigated++;
-                     continue;
-                    }
-                  double anchor_size_ratio=(anchor_high-anchor_low)/atr;
-                  if(anchor_size_ratio<MinFVG_ATR_Ratio)
-                    {
-                     if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_size_rejects++;
-                     else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_size_rejects++;
-                     else g_diag[diag_slot].newest_close_anchor_fvg_size_rejects++;
-                     continue;
-                    }
-                  double anchor_distance=0.0;
-                  if(full_entry<anchor_low) anchor_distance=anchor_low-full_entry;
-                  else if(full_entry>anchor_high) anchor_distance=full_entry-anchor_high;
-                  double anchor_tolerance=1e-12*MathMax(1.0,MathMax(MathAbs(full_entry),atr));
-                  if(anchor_distance>MaxAdjacentATRMultiplier*atr+anchor_tolerance)
-                    {
-                     if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_adjacency_rejects++;
-                     else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_adjacency_rejects++;
-                     else g_diag[diag_slot].newest_close_anchor_fvg_adjacency_rejects++;
-                     continue;
-                    }
-                  if(anchor_idx==0) g_diag[diag_slot].oldest_anchor_fvg_eligible++;
-                  else if(anchor_idx==1) g_diag[diag_slot].newest_open_anchor_fvg_eligible++;
-                  else g_diag[diag_slot].newest_close_anchor_fvg_eligible++;
-                 }
-              }
-           }
+         bool full_cisd=(direction>0
+                         ? m5[0].close>m5[observed_manip_run].open
+                         : m5[0].close<m5[observed_manip_run].open);
          if(full_run_valid && !full_cisd)
            {
             g_diag[diag_slot].full_run_cisd_rejects++;
-            if(is_extended_run) g_diag[diag_slot].extended_cisd_rejects++;
             full_run_valid=false;
            }
-         else if(full_run_valid && is_extended_run) g_diag[diag_slot].extended_cisd_passes++;
          if(full_run_valid)
            {
-         if(is_extended_run) g_diag[diag_slot].extended_valid_sequences++;
+         double full_entry=m5[observed_manip_run].open;
+         if(EntryModeForSymbol(symbol)==MODE_50_MIDPOINT)
+            full_entry=(full_entry+full_sweep)/2.0;
          for(int full_start=0;full_start<=observed_manip_run-2;full_start++)
            {
             g_diag[diag_slot].full_run_triplets++;
-            if(is_extended_run) g_diag[diag_slot].extended_triplets++;
             int full_newest=full_start,full_oldest=full_start+2;
             bool beyond_cap=(full_oldest>nmanip);
             if(beyond_cap) g_diag[diag_slot].full_run_beyond_cap_triplets++;
@@ -824,7 +605,6 @@ bool DetectSignal(const string symbol,SignalData &s)
                            : m5[full_newest].high<m5[full_oldest].low);
             if(!full_gap) continue;
             g_diag[diag_slot].full_run_active_gaps++;
-            if(is_extended_run) g_diag[diag_slot].extended_active_gaps++;
             if(beyond_cap) g_diag[diag_slot].full_run_beyond_cap_active_gaps++;
             if(direction>0)
               { full_low=m5[full_oldest].high; full_high=m5[full_newest].low; }
@@ -837,30 +617,17 @@ bool DetectSignal(const string symbol,SignalData &s)
                  { full_mitigated=true; break; }
               }
             if(full_mitigated)
-              {
-               g_diag[diag_slot].full_run_mitigated++;
-               if(is_extended_run) g_diag[diag_slot].extended_mitigated++;
-               continue;
-              }
+              { g_diag[diag_slot].full_run_mitigated++; continue; }
             double full_size_ratio=(full_high-full_low)/atr;
             if(full_size_ratio<MinFVG_ATR_Ratio)
-              {
-               g_diag[diag_slot].full_run_size_rejects++;
-               if(is_extended_run) g_diag[diag_slot].extended_size_rejects++;
-               continue;
-              }
+              { g_diag[diag_slot].full_run_size_rejects++; continue; }
             double full_distance=0.0;
             if(full_entry<full_low) full_distance=full_low-full_entry;
             else if(full_entry>full_high) full_distance=full_entry-full_high;
             double full_tolerance=1e-12*MathMax(1.0,MathMax(MathAbs(full_entry),atr));
             if(full_distance>MaxAdjacentATRMultiplier*atr+full_tolerance)
-              {
-               g_diag[diag_slot].full_run_adjacency_rejects++;
-               if(is_extended_run) g_diag[diag_slot].extended_adjacency_rejects++;
-               continue;
-              }
+              { g_diag[diag_slot].full_run_adjacency_rejects++; continue; }
             g_diag[diag_slot].full_run_eligible++;
-            if(is_extended_run) g_diag[diag_slot].extended_eligible++;
             if(beyond_cap) g_diag[diag_slot].full_run_beyond_cap_eligible++;
            }
            }
@@ -1026,7 +793,7 @@ bool DetectSignal(const string symbol,SignalData &s)
       if(!DetectH1Sweep(symbol,direction,h1poi))
         { if(diag_slot>=0) g_diag[diag_slot].h1_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].h1_passes++;
-      if(!GetH4Target(symbol,direction,target,m5[0].time))
+      if(!GetH4Target(symbol,direction,target))
         { if(diag_slot>=0) g_diag[diag_slot].h4_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].h4_passes++;
 
@@ -1309,48 +1076,6 @@ void PrintScanDiagnostics(const string symbol,int slot)
       d.full_run_cisd_rejects,d.full_run_triplets,d.full_run_active_gaps,
       d.full_run_mitigated,d.full_run_size_rejects,d.full_run_adjacency_rejects,d.full_run_eligible,
       d.full_run_beyond_cap_triplets,d.full_run_beyond_cap_active_gaps,d.full_run_beyond_cap_eligible);
-   PrintFormat("CISD_FVG_EXTENDED_DIAG symbol=%s attempts=%I64d structure_pass=%I64d structure_reject=%I64d sweep_pass=%I64d sweep_reject=%I64d cisd_pass=%I64d cisd_reject=%I64d valid_sequences=%I64d triplets=%I64d active_gaps=%I64d eligible=%I64d",
-      symbol,d.full_run_extended_setups,d.extended_structure_passes,d.extended_structure_rejects,
-      d.extended_sweep_passes,d.extended_sweep_rejects,d.extended_cisd_passes,d.extended_cisd_rejects,
-      d.extended_valid_sequences,d.extended_triplets,d.extended_active_gaps,d.extended_eligible);
-   double oldest_margin_avg=(d.extended_anchor_candidates>0 ? d.extended_oldest_margin_sum/d.extended_anchor_candidates : 0.0);
-   double newest_open_margin_avg=(d.extended_anchor_candidates>0 ? d.extended_newest_open_margin_sum/d.extended_anchor_candidates : 0.0);
-   double newest_close_margin_avg=(d.extended_anchor_candidates>0 ? d.extended_newest_close_margin_sum/d.extended_anchor_candidates : 0.0);
-   PrintFormat("CISD_EXTENDED_ANCHOR_DIAG symbol=%s candidates=%I64d oldest_pass=%I64d newest_open_pass=%I64d newest_close_pass=%I64d oldest_avg_margin=%.8f newest_open_avg_margin=%.8f newest_close_avg_margin=%.8f",
-      symbol,d.extended_anchor_candidates,d.extended_cisd_passes,d.extended_newest_open_passes,
-      d.extended_newest_close_passes,oldest_margin_avg,newest_open_margin_avg,newest_close_margin_avg);
-   PrintFormat("CISD_EXTENDED_FVG_GEOMETRY symbol=%s triplets=%I64d bullish_gaps=%I64d bearish_gaps=%I64d active_gaps=%I64d opposite_gaps=%I64d closest_found=%s closest_direction=%s signed_delta=%.8f atr=%.8f shortfall=%.8f shortfall_atr=%.4f",
-      symbol,d.extended_geometry_triplets,d.extended_geometry_bullish_gaps,d.extended_geometry_bearish_gaps,
-      d.extended_geometry_active_gaps,d.extended_geometry_opposite_gaps,
-      (d.extended_geometry_has_shortfall ? "true" : "false"),
-      (d.extended_geometry_direction>0 ? "LONG" : "SHORT"),
-      d.extended_geometry_signed_delta,d.extended_geometry_atr,
-      d.extended_geometry_closest_shortfall,d.extended_geometry_closest_shortfall_atr);
-   if(d.extended_geometry_has_shortfall)
-     {
-      PrintFormat("CISD_EXTENDED_NEAR_GAP_OLDEST symbol=%s direction=%s signed_delta=%.8f atr=%.8f time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
-         symbol,(d.extended_geometry_direction>0 ? "LONG" : "SHORT"),
-         d.extended_geometry_signed_delta,d.extended_geometry_atr,
-         TimeToString(d.extended_geometry_oldest_time,TIME_DATE|TIME_MINUTES),
-         d.extended_geometry_oldest_open,d.extended_geometry_oldest_high,
-         d.extended_geometry_oldest_low,d.extended_geometry_oldest_close);
-      PrintFormat("CISD_EXTENDED_NEAR_GAP_MIDDLE symbol=%s time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
-         symbol,TimeToString(d.extended_geometry_middle_time,TIME_DATE|TIME_MINUTES),
-         d.extended_geometry_middle_open,d.extended_geometry_middle_high,
-         d.extended_geometry_middle_low,d.extended_geometry_middle_close);
-      PrintFormat("CISD_EXTENDED_NEAR_GAP_NEWEST symbol=%s time=%s open=%.8f high=%.8f low=%.8f close=%.8f",
-         symbol,TimeToString(d.extended_geometry_newest_time,TIME_DATE|TIME_MINUTES),
-         d.extended_geometry_newest_open,d.extended_geometry_newest_high,
-         d.extended_geometry_newest_low,d.extended_geometry_newest_close);
-     }
-   PrintFormat("CISD_ANCHOR_FVG_DIAG symbol=%s oldest_candidates=%I64d oldest_triplets=%I64d oldest_gaps=%I64d oldest_mitigated=%I64d oldest_size_reject=%I64d oldest_adjacency_reject=%I64d oldest_eligible=%I64d newest_open_candidates=%I64d newest_open_triplets=%I64d newest_open_gaps=%I64d newest_open_mitigated=%I64d newest_open_size_reject=%I64d newest_open_adjacency_reject=%I64d newest_open_eligible=%I64d newest_close_candidates=%I64d newest_close_triplets=%I64d newest_close_gaps=%I64d newest_close_mitigated=%I64d newest_close_size_reject=%I64d newest_close_adjacency_reject=%I64d newest_close_eligible=%I64d",
-      symbol,
-      d.oldest_anchor_fvg_candidates,d.oldest_anchor_fvg_triplets,d.oldest_anchor_fvg_gaps,
-      d.oldest_anchor_fvg_mitigated,d.oldest_anchor_fvg_size_rejects,d.oldest_anchor_fvg_adjacency_rejects,d.oldest_anchor_fvg_eligible,
-      d.newest_open_anchor_fvg_candidates,d.newest_open_anchor_fvg_triplets,d.newest_open_anchor_fvg_gaps,
-      d.newest_open_anchor_fvg_mitigated,d.newest_open_anchor_fvg_size_rejects,d.newest_open_anchor_fvg_adjacency_rejects,d.newest_open_anchor_fvg_eligible,
-      d.newest_close_anchor_fvg_candidates,d.newest_close_anchor_fvg_triplets,d.newest_close_anchor_fvg_gaps,
-      d.newest_close_anchor_fvg_mitigated,d.newest_close_anchor_fvg_size_rejects,d.newest_close_anchor_fvg_adjacency_rejects,d.newest_close_anchor_fvg_eligible);
    PrintFormat("CISD_MANIP_CAP_DIAG symbol=%s configured_max=%d cap_hits=%I64d extra_bars=%I64d max_observed_run=%I64d",
       symbol,ManipulationMaxBars,d.manipulation_cap_hits,d.manipulation_extra_bars,
       d.manipulation_max_observed_run);
@@ -1361,178 +1086,6 @@ void PrintScanDiagnostics(const string symbol,int slot)
       d.probability_rejects,d.valid_signals,d.risk_permission_rejects,
       d.existing_exposure_skips,d.risk_volume_rejects,d.broker_stop_rejects,
       d.order_send_rejects,d.orders_placed);
-  }
-
-
-//+------------------------------------------------------------------+
-//| Open Price Engine: Phase 0 broker/session reference audit         |
-//| Observational only. No signal, order, risk or execution decisions. |
-//+------------------------------------------------------------------+
-int LastSundayOfMonth(int year,int month)
-  {
-   MqlDateTime d;
-   ZeroMemory(d);
-   d.year=year; d.mon=month+1; d.day=1;
-   if(month==12) { d.year=year+1; d.mon=1; }
-   datetime first_next=StructToTime(d);
-   datetime last_day=first_next-86400;
-   MqlDateTime last;
-   TimeToStruct(last_day,last);
-   return last.day-last.day_of_week;
-  }
-
-int NthSundayOfMonth(int year,int month,int nth)
-  {
-   MqlDateTime d;
-   ZeroMemory(d);
-   d.year=year; d.mon=month; d.day=1;
-   datetime first=StructToTime(d);
-   MqlDateTime f;
-   TimeToStruct(first,f);
-   int first_sunday=1+((7-f.day_of_week)%7);
-   return first_sunday+(nth-1)*7;
-  }
-
-int OpenPriceZoneOffsetMinutes(datetime utc,const string zone)
-  {
-   MqlDateTime d;
-   TimeToStruct(utc,d);
-   if(zone=="Europe/London")
-     {
-      MqlDateTime a,b;
-      ZeroMemory(a); ZeroMemory(b);
-      a.year=d.year; a.mon=3; a.day=LastSundayOfMonth(d.year,3); a.hour=1;
-      b.year=d.year; b.mon=10; b.day=LastSundayOfMonth(d.year,10); b.hour=1;
-      datetime start=StructToTime(a),finish=StructToTime(b);
-      return (utc>=start && utc<finish) ? 60 : 0;
-     }
-   if(zone=="America/New_York")
-     {
-      MqlDateTime a,b;
-      ZeroMemory(a); ZeroMemory(b);
-      a.year=d.year; a.mon=3; a.day=NthSundayOfMonth(d.year,3,2); a.hour=7;
-      b.year=d.year; b.mon=11; b.day=NthSundayOfMonth(d.year,11,1); b.hour=6;
-      datetime start=StructToTime(a),finish=StructToTime(b);
-      return (utc>=start && utc<finish) ? -240 : -300;
-     }
-   if(zone=="Asia/Tokyo") return 540;
-   return 0;
-  }
-
-datetime OpenPriceSessionBoundaryUTC(datetime asof_utc,const string zone,int hour_local)
-  {
-   int offset=OpenPriceZoneOffsetMinutes(asof_utc,zone);
-   datetime local_now=asof_utc+offset*60;
-   MqlDateTime d;
-   TimeToStruct(local_now,d);
-   d.hour=hour_local; d.min=0; d.sec=0;
-   datetime local_boundary=StructToTime(d);
-   datetime utc_boundary=local_boundary-offset*60;
-   // Re-evaluate the offset at the boundary itself (important around DST dates).
-   int boundary_offset=OpenPriceZoneOffsetMinutes(utc_boundary,zone);
-   return local_boundary-boundary_offset*60;
-  }
-
-bool FindOpenPriceSessionLevel(const MqlRates &bars[],int count,datetime asof_utc,
-                               const string zone,int hour_local,double &price,
-                               datetime &level_utc,string &status)
-  {
-   price=0.0; level_utc=0; status="MISSING";
-   datetime boundary=OpenPriceSessionBoundaryUTC(asof_utc,zone,hour_local);
-   if(asof_utc<boundary) { status="NOT_YET_OPEN"; return false; }
-   datetime deadline=boundary+OpenPriceSessionMaxDelayMinutes*60;
-   bool found=false;
-   // CopyRates series arrays are newest-first; walk oldest-to-newest.
-   for(int i=count-1;i>=0;i--)
-     {
-      datetime bar_utc=bars[i].time-BrokerGMTOffset*3600;
-      if(bar_utc<boundary || bar_utc>deadline || bar_utc>asof_utc) continue;
-      price=bars[i].open;
-      level_utc=bar_utc;
-      found=true;
-      break;
-     }
-   if(found) status="AVAILABLE";
-   else if(asof_utc<=deadline) status="WAITING_FOR_FIRST_BAR";
-   else status="MISSING_OR_LATE";
-   return found;
-  }
-
-void AuditOpenPriceReferences(const string symbol)
-  {
-   if(!EnableOpenPriceDiagnostics) return;
-   datetime signal_open=iTime(symbol,PERIOD_M5,1);
-   if(signal_open<=0) return;
-   datetime asof_utc=signal_open+PeriodSeconds(PERIOD_M5)-BrokerGMTOffset*3600;
-
-   MqlRates d1[],w1[],m5[];
-   ArraySetAsSeries(d1,true); ArraySetAsSeries(w1,true); ArraySetAsSeries(m5,true);
-   int nd=CopyRates(symbol,PERIOD_D1,0,2,d1);
-   int nw=CopyRates(symbol,PERIOD_W1,0,2,w1);
-   int nm=CopyRates(symbol,PERIOD_M5,0,600,m5);
-
-   double daily=0.0,weekly=0.0;
-   datetime daily_utc=0,weekly_utc=0;
-   string daily_status="MISSING",weekly_status="MISSING";
-   if(nd>0)
-     {
-      daily=d1[0].open;
-      daily_utc=d1[0].time-BrokerGMTOffset*3600;
-      daily_status=(asof_utc<daily_utc ? "NOT_YET_OPEN" : "AVAILABLE");
-      if(asof_utc>=daily_utc+86400) { daily=0.0; daily_status="STALE"; }
-     }
-   if(nw>0)
-     {
-      weekly=w1[0].open;
-      weekly_utc=w1[0].time-BrokerGMTOffset*3600;
-      weekly_status=(asof_utc<weekly_utc ? "NOT_YET_OPEN" : "AVAILABLE");
-      datetime weekly_expiry=weekly_utc+7*86400;
-      if(asof_utc>=weekly_expiry+86400) { weekly=0.0; weekly_status="STALE"; }
-      else if(asof_utc>=weekly_expiry) weekly_status="ROLLOVER_GRACE";
-     }
-
-   // Explicitly labelled UTC-day approximation only when broker D1 is unavailable.
-   if(daily<=0.0 && nm>0)
-     {
-      MqlDateTime day;
-      TimeToStruct(asof_utc,day);
-      int day_key=day.year*10000+day.mon*100+day.day;
-      for(int i=nm-1;i>=0;i--)
-        {
-         datetime bar_utc=m5[i].time-BrokerGMTOffset*3600;
-         MqlDateTime bd;
-         TimeToStruct(bar_utc,bd);
-         if(bd.year*10000+bd.mon*100+bd.day==day_key && bar_utc<=asof_utc)
-           {
-            daily=m5[i].open; daily_utc=bar_utc;
-            daily_status="M5_UTC_DAY_FALLBACK";
-            break;
-           }
-        }
-     }
-
-   double ny_midnight=0.0,asia=0.0,london=0.0,new_york=0.0;
-   datetime ny_time=0,asia_time=0,london_time=0,new_york_time=0;
-   string ny_status="NO_M5_DATA",asia_status="NO_M5_DATA";
-   string london_status="NO_M5_DATA",new_york_status="NO_M5_DATA";
-   if(nm>0)
-     {
-      FindOpenPriceSessionLevel(m5,nm,asof_utc,"America/New_York",0,
-                                ny_midnight,ny_time,ny_status);
-      FindOpenPriceSessionLevel(m5,nm,asof_utc,"Asia/Tokyo",0,
-                                asia,asia_time,asia_status);
-      FindOpenPriceSessionLevel(m5,nm,asof_utc,"Europe/London",8,
-                                london,london_time,london_status);
-      FindOpenPriceSessionLevel(m5,nm,asof_utc,"America/New_York",8,
-                                new_york,new_york_time,new_york_status);
-     }
-
-   PrintFormat("CISD_OPEN_PRICE_AUDIT symbol=%s asof_utc=%s broker_gmt_offset=%d d1=%.8f d1_time=%s d1_status=%s w1=%.8f w1_time=%s w1_status=%s ny_midnight=%.8f ny_status=%s asia=%.8f asia_status=%s london=%.8f london_status=%s new_york=%.8f new_york_status=%s m5_copied=%d",
-      symbol,TimeToString(asof_utc,TIME_DATE|TIME_MINUTES),BrokerGMTOffset,
-      daily,TimeToString(daily_utc,TIME_DATE|TIME_MINUTES),daily_status,
-      weekly,TimeToString(weekly_utc,TIME_DATE|TIME_MINUTES),weekly_status,
-      ny_midnight,ny_status,asia,asia_status,london,london_status,
-      new_york,new_york_status,nm);
   }
 
 void ProcessSymbol(const string symbol)
