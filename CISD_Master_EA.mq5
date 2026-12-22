@@ -1137,6 +1137,13 @@ datetime SessionBoundaryUtc(const datetime asof_utc,const int zone_code)
    MqlDateTime local; TimeToStruct(local_asof,local);
    local.hour=((zone_code==2 || zone_code==3) ? 8 : 0);
    local.min=0; local.sec=0;
+   datetime boundary_guess=StructToTime(local)-offset*3600;
+   // On DST transition dates, the boundary's offset can differ from the
+   // offset at asof (notably NY midnight and 08:00 session opens).
+   if(zone_code==0 || zone_code==3)
+      offset=NewYorkUtcOffsetHours(boundary_guess);
+   else if(zone_code==2)
+      offset=LondonUtcOffsetHours(boundary_guess);
    return StructToTime(local)-offset*3600;
   }
 string AuditTimeUtc(const datetime server_time)
