@@ -92,12 +92,15 @@ def load_ohlc(path: Path, broker_gmt_offset: int):
     out.index = pd.DatetimeIndex(ts)
     return out.sort_index()
 
+def _utc_timestamp(value):
+    ts = pd.Timestamp(str(value).replace(".", "-", 2).replace("T", " "))
+    return ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+
+
 def _same_minute(left, right):
     if left in (None, "NA", "0", "") or right in (None, "NA", "0", ""):
         return left in (None, "NA", "0", "") and right in (None, "NA", "0", "")
-    def parse(value):
-        return pd.Timestamp(str(value).replace(".", "-", 2).replace("T", " "), tz="UTC")
-    return parse(left) == parse(right)
+    return _utc_timestamp(left) == _utc_timestamp(right)
 
 def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, tolerance: float):
     audit, snapshot_count = parse_audit_log(log_path)
@@ -106,7 +109,7 @@ def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, 
         symbol = item["symbol"]
         if symbol not in datasets or not {"M5", "D1", "W1"} <= datasets[symbol].keys():
             continue
-        asof = pd.Timestamp(item["asof_utc"].replace(".", "-", 2).replace("T", " "), tz="UTC")
+        asof = _utc_timestamp(item["asof_utc"])
         ctx = build_open_price_context(
             symbol=symbol, m5=datasets[symbol]["M5"], d1=datasets[symbol]["D1"],
             w1=datasets[symbol]["W1"], asof=asof,
