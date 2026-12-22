@@ -123,7 +123,7 @@ def compare(log_path: Path, datasets: dict, broker_gmt_offset: int, delay: int, 
             )
             expected[f"{name}_status"] = level.status
         # Align MQL5's d1/w1 field names with the shared level names.
-        aliases = {"d1_open": "daily_open", "d1_time_utc": "daily_time_utc",
+        aliases = {"m5_close": "m5_close", "d1_open": "daily_open", "d1_time_utc": "daily_time_utc",
                    "d1_status": "daily_status", "w1_open": "weekly_open",
                    "w1_time_utc": "weekly_time_utc", "w1_status": "weekly_status"}
         for raw_field, py_field in aliases.items():
