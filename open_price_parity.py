@@ -323,7 +323,7 @@ def main():
     summary = {"audit_snapshots_complete": complete, "audit_snapshots_seen": seen,
                **totals, "output": str(args.output)}
     print(json.dumps(summary, indent=2))
-    if mismatches:
+    if totals["mismatches"]:
         raise SystemExit(1)
 
 if __name__ == "__main__":
