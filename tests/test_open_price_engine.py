@@ -198,3 +198,32 @@ def test_invalid_or_unsorted_ohlc_is_rejected():
             symbol="EURUSD", m5=bars, d1=d1, w1=w1,
             asof=pd.Timestamp("2026-01-05 03:20", tz="UTC"),
         )
+
+
+def test_stale_previous_daily_open_uses_explicit_utc_m5_fallback():
+    bars = m5(start="2026-01-05 00:00", periods=41)
+    stale_d1 = frame(
+        [pd.Timestamp("2026-01-04 00:00", tz="UTC")], [90.0]
+    )
+    w1 = frame([pd.Timestamp("2025-12-29 00:00", tz="UTC")], [99.0])
+    ctx = build_open_price_context(
+        symbol="EURUSD", m5=bars, d1=stale_d1, w1=w1,
+        asof=pd.Timestamp("2026-01-05 03:20", tz="UTC"),
+    )
+    assert ctx.levels["daily"].price == 100.0
+    assert ctx.levels["daily"].source == "M5_UTC_DAY_FALLBACK"
+    assert "DAILY_OPEN_APPROXIMATE_UTC_BOUNDARY" in ctx.data_quality
+
+
+def test_stale_weekly_open_is_not_reused_as_current_week_open():
+    bars = m5(start="2026-01-05 00:00", periods=41)
+    d1 = frame([pd.Timestamp("2026-01-05 00:00", tz="UTC")], [100.0])
+    stale_w1 = frame(
+        [pd.Timestamp("2025-12-15 00:00", tz="UTC")], [99.0]
+    )
+    ctx = build_open_price_context(
+        symbol="EURUSD", m5=bars, d1=d1, w1=stale_w1,
+        asof=pd.Timestamp("2026-01-05 03:20", tz="UTC"),
+    )
+    assert ctx.levels["weekly"].price is None
+    assert ctx.levels["weekly"].status == "STALE"
