@@ -100,9 +100,12 @@ An optional W1 CSV can be supplied as `SYMBOL:W1=path.csv` or named
 
 `CISD_Master_EA.mq5` now contains an opt-in observational reference audit.
 Set `EnableOpenPriceDiagnostics=true` to emit one
-`CISD_OPEN_PRICE_AUDIT` record per newly closed M5 bar and symbol. The input
-defaults to false. The record includes broker D1/W1 opens, their UTC timestamps
-and availability states, the four session references, and the M5 history count.
+`CISD_OPEN_PRICE_AUDIT` record per newly closed M5 bar and symbol. In the
+current EA source the input default is `true`. The audit is called immediately
+after the new closed-M5 event is detected and before `RiskPermission()`, so
+risk/session halts do not suppress observational records. The record includes
+the closed-M5 reference price, broker D1/W1 opens and UTC timestamps, explicit
+availability states, and the four session references with their timestamps.
 
 The audit uses the configured `BrokerGMTOffset` to translate broker-server
 timestamps to UTC. London and New York session boundaries use explicit current
@@ -115,8 +118,10 @@ the first available M5 bar at/after the boundary, subject to
 
 This is a Phase 0 data/reference audit, not yet full Python/MQL5 parity:
 it does not yet calculate ATR-normalized positions, weighted scores, crosses,
-or reclaim states. Broker offset history, W1 rollover publication, and session
-bar timestamps must be checked against exported broker data. The audit is
+or reclaim states. `BrokerGMTOffset` is a single configured offset and is
+applied to historical broker timestamps; it does not model historical broker
+server-offset changes. Broker offset history, W1 rollover publication, and
+session bar timestamps must be checked against exported broker data. The audit is
 strictly observational and is called before the trading permission gate; it
 does not alter any decision or order parameter.
 
