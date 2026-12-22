@@ -1185,7 +1185,7 @@ void AuditOpenPriceReferences(const string symbol)
    datetime d1_time=iTime(symbol,PERIOD_D1,0);
    double d1_price=iOpen(symbol,PERIOD_D1,0);
    string d1_status="MISSING";
-   if(d1_time>0 && d1_price>0.0)
+   if(d1_time>0 && d1_time<=asof_server && d1_price>0.0)
       d1_status=(asof_server<d1_time+86400 ? "AVAILABLE" : "STALE");
    if(d1_status=="STALE" || d1_status=="MISSING")
      {
@@ -1202,7 +1202,7 @@ void AuditOpenPriceReferences(const string symbol)
    datetime w1_time=iTime(symbol,PERIOD_W1,0);
    double w1_price=iOpen(symbol,PERIOD_W1,0);
    string w1_status="MISSING";
-   if(w1_time>0 && w1_price>0.0)
+   if(w1_time>0 && w1_time<=asof_server && w1_price>0.0)
      {
       if(asof_server<w1_time+604800) w1_status="AVAILABLE";
       else if(asof_server<w1_time+604800+86400) w1_status="ROLLOVER_GRACE";
