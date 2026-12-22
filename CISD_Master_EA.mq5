@@ -429,35 +429,80 @@ double ATRValue(const string symbol,ENUM_TIMEFRAMES tf,int period=14)
    return b[0];
   }
 
-bool GetH4Target(const string symbol,int direction,double &target)
+bool GetH4Target(const string symbol,int direction,double &target,datetime signal_time)
   {
    MqlRates h4[],d1[];
-   if(H4SweepLookbackBars<1 || H4TargetLookbackBars<1) return false;
-   if(!CopySeries(symbol,PERIOD_H4,H4TargetLookbackBars,h4)) return false;
-   if(!CopySeries(symbol,PERIOD_D1,2,d1)) return false;
+   string side=(direction>0 ? "LONG" : "SHORT");
+   if(H4SweepLookbackBars<1 || H4TargetLookbackBars<1)
+     {
+      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=INVALID_LOOKBACK sweep_bars=%d target_bars=%d",
+                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,
+                  H4SweepLookbackBars,H4TargetLookbackBars);
+      return false;
+     }
+   if(!CopySeries(symbol,PERIOD_H4,H4TargetLookbackBars,h4))
+     {
+      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=INSUFFICIENT_H4 requested=%d available=%d",
+                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,
+                  H4TargetLookbackBars,Bars(symbol,PERIOD_H4)-1);
+      return false;
+     }
+   if(!CopySeries(symbol,PERIOD_D1,2,d1))
+     {
+      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=INSUFFICIENT_D1 requested=2 available=%d",
+                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,
+                  Bars(symbol,PERIOD_D1)-1);
+      return false;
+     }
    bool d1_sweep=false;
    int sweep_count=(int)MathMin(H4SweepLookbackBars,ArraySize(h4));
+   for(int i=0;i<sweep_count;i++)
+     {
+      bool swept=(direction>0 ? h4[i].low<d1[0].low : h4[i].high>d1[0].high);
+      if(swept) d1_sweep=true;
+      PrintFormat("CISD_H4_BAR_AUDIT symbol=%s signal=%s dir=%s shift=%d time=%s open=%.8f high=%.8f low=%.8f close=%.8f d1_sweep=%s",
+                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,i,
+                  TimeToString(h4[i].time,TIME_DATE|TIME_MINUTES),
+                  h4[i].open,h4[i].high,h4[i].low,h4[i].close,
+                  (swept ? "true" : "false"));
+     }
+   PrintFormat("CISD_H4_CONTEXT symbol=%s signal=%s dir=%s d1_time=%s pdh=%.8f pdl=%.8f pdc=%.8f h4_close=%.8f sweep_lookback=%d sweep_found=%s",
+               symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,
+               TimeToString(d1[0].time,TIME_DATE|TIME_MINUTES),
+               d1[0].high,d1[0].low,d1[0].close,h4[0].close,sweep_count,
+               (d1_sweep ? "true" : "false"));
+   if(!d1_sweep)
+     {
+      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=NO_PREVIOUS_D1_EXTREME_SWEEP",
+                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side);
+      return false;
+     }
+   double swing=0.0;
+   bool swing_found=FindLatestSwing(h4,H4TargetLookbackBars,(direction>0),swing);
+   if(!swing_found)
+     {
+      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=NO_DIRECTIONAL_H4_SWING",
+                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side);
+      return false;
+     }
    if(direction>0)
      {
-      for(int i=0;i<sweep_count;i++)
-         if(h4[i].low<d1[0].low) { d1_sweep=true; break; }
-      if(!d1_sweep) return false;
-      double swing=0.0;
-      if(!FindLatestSwing(h4,H4TargetLookbackBars,true,swing)) return false;
       target=(d1[0].high>h4[0].close && d1[0].high<swing) ? d1[0].high : swing;
       if(target<=h4[0].close) target=MathMax(d1[0].high,swing);
      }
    else
      {
-      for(int i=0;i<sweep_count;i++)
-         if(h4[i].high>d1[0].high) { d1_sweep=true; break; }
-      if(!d1_sweep) return false;
-      double swing=0.0;
-      if(!FindLatestSwing(h4,H4TargetLookbackBars,false,swing)) return false;
       target=(d1[0].low<h4[0].close && d1[0].low>swing) ? d1[0].low : swing;
       if(target>=h4[0].close) target=MathMin(d1[0].low,swing);
      }
-   return (target>0.0);
+   bool valid=(target>0.0);
+   PrintFormat("CISD_H4_TARGET_AUDIT symbol=%s signal=%s dir=%s swing=%.8f selected_target=%.8f valid=%s",
+               symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side,
+               swing,target,(valid ? "true" : "false"));
+   if(!valid)
+      PrintFormat("CISD_H4_AUDIT symbol=%s signal=%s dir=%s reason=NONPOSITIVE_TARGET",
+                  symbol,TimeToString(signal_time,TIME_DATE|TIME_MINUTES),side);
+   return valid;
   }
 
 bool DetectH1Sweep(const string symbol,int direction,double &poi_level)
@@ -979,7 +1024,7 @@ bool DetectSignal(const string symbol,SignalData &s)
       if(!DetectH1Sweep(symbol,direction,h1poi))
         { if(diag_slot>=0) g_diag[diag_slot].h1_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].h1_passes++;
-      if(!GetH4Target(symbol,direction,target))
+      if(!GetH4Target(symbol,direction,target,m5[0].time))
         { if(diag_slot>=0) g_diag[diag_slot].h4_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].h4_passes++;
 
