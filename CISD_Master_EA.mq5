@@ -1371,19 +1371,19 @@ void PrintOpenPriceSignalShadow(const string symbol,const SignalData &signal)
    if(!EnableOpenPriceDiagnostics) return;
    int slot=SymbolSlot(symbol);
    if(slot<0 || !g_open_price_shadow[slot].valid) return;
-   OpenPriceShadowData context=g_open_price_shadow[slot];
-   if(context.asof_utc!=signal.signal_time+PeriodSeconds(PERIOD_M5)-BrokerGMTOffset*3600) return;
-   double directional_score=signal.direction*context.score;
+   if(g_open_price_shadow[slot].asof_utc!=signal.signal_time+PeriodSeconds(PERIOD_M5)-BrokerGMTOffset*3600) return;
+   double directional_score=signal.direction*g_open_price_shadow[slot].score;
    string alignment="NON_DIRECTIONAL";
-   if(context.state=="TRANSITIONING") alignment="TRANSITIONING";
-   else if(context.state=="INSUFFICIENT_DATA") alignment="INSUFFICIENT";
+   if(g_open_price_shadow[slot].state=="TRANSITIONING") alignment="TRANSITIONING";
+   else if(g_open_price_shadow[slot].state=="INSUFFICIENT_DATA") alignment="INSUFFICIENT";
    else if(directional_score>=0.50) alignment="ALIGNED";
    else if(directional_score<=-0.50) alignment="OPPOSED";
-   string asof_text=TimeToString(context.asof_utc,TIME_DATE|TIME_MINUTES);
+   string asof_text=TimeToString(g_open_price_shadow[slot].asof_utc,TIME_DATE|TIME_MINUTES);
    PrintFormat("CISD_OPEN_PRICE_SIGNAL_SHADOW symbol=%s asof_utc=%s direction=%s score=%.8f directional_score=%.8f coverage=%.8f state=%s alignment=%s crossed_mask=%d bullish_reclaim_mask=%d bearish_reclaim_mask=%d",
       symbol,asof_text,(signal.direction>0 ? "LONG" : "SHORT"),
-      context.score,directional_score,context.coverage,context.state,alignment,
-      context.crossed_mask,context.bullish_reclaim_mask,context.bearish_reclaim_mask);
+      g_open_price_shadow[slot].score,directional_score,g_open_price_shadow[slot].coverage,
+      g_open_price_shadow[slot].state,alignment,g_open_price_shadow[slot].crossed_mask,
+      g_open_price_shadow[slot].bullish_reclaim_mask,g_open_price_shadow[slot].bearish_reclaim_mask);
   }
 
 void ProcessSymbol(const string symbol)
