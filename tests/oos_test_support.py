@@ -92,6 +92,20 @@ def evidence_files(tmp_path: Path):
         "events_with_confirmation_bar": 20,
         "complete_12_bar_windows": 20, "incomplete_12_bar_windows": 0,
         "complete_24_bar_windows": 20, "incomplete_24_bar_windows": 0,
+        "m5_snapshot_coverage_by_symbol": {
+            symbol: {
+                "first_m5_close_in_evaluation_window_utc": "2026-12-20T00:05:00+00:00",
+                "last_m5_close_in_evaluation_window_utc": "2027-03-19T23:55:00+00:00",
+                "audit_span_start_asof_utc": "2026-12-20T00:05:00+00:00",
+                "audit_span_end_asof_utc": "2027-03-19T23:55:00+00:00",
+                "m5_bars_closing_within_audit_span": 100,
+                "matching_audit_snapshots": 100,
+                "missing_audit_snapshots": 0,
+                "m5_bars_before_first_audit_snapshot": 0,
+                "m5_bars_after_latest_audit_snapshot": 0,
+            }
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+        },
     }))
     parity_path = tmp_path / "parity.json"
     symbol_counts = {"EURUSD": 33, "XAUUSD": 33, "BTCUSD": 34}
