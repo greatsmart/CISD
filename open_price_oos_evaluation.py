@@ -246,12 +246,9 @@ def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
     ohlc_inputs_match = (
         isinstance(event_ohlc, dict)
         and set(expected_m5).issubset(event_ohlc)
-        and all(event_ohlc.get(key) == value
-                for key, value in event_ohlc.items()
-                if key in bindings.get("ohlc_data", {}))
         and all(key in bindings.get("ohlc_data", {})
-                and event_ohlc.get(key) == bindings["ohlc_data"].get(key)
-                for key in event_ohlc)
+                and value == bindings["ohlc_data"].get(key)
+                for key, value in event_ohlc.items())
     )
     provenance_ok = (
         provenance.get("preflight_manifest_sha256") == bindings.get("manifest_sha256")
