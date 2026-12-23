@@ -8,6 +8,7 @@ checks whether the M5 history contains its confirmation candle and full
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -126,6 +127,23 @@ def main() -> None:
 
     audit, seen = parse_audit_logs(args.audit_log)
     report = reconcile_coverage(audit, seen, m5_data)
+    def sha256_file(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    report["input_sha256"] = {
+        "audit_logs": {
+            str(path.expanduser().resolve()): sha256_file(path.expanduser().resolve())
+            for path in args.audit_log
+        },
+        "m5_data": {
+            f"{spec.split('=', 1)[0].split(':', 1)[0].upper()}:M5":
+                sha256_file(Path(spec.split('=', 1)[1]).expanduser().resolve())
+            for spec in args.data
+        },
+    }
     args.json_output.parent.mkdir(parents=True, exist_ok=True)
     args.json_output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({k: v for k, v in report.items() if k not in ("event_coverage", "unresolved")}, indent=2))
