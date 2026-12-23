@@ -173,17 +173,21 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     audit_snapshots_by_symbol = parity.get("audit_snapshot_counts_by_symbol", {})
     derived_snapshots_by_symbol = parity.get("derived_snapshot_counts_by_symbol", {})
     snapshot_records_complete = (
-        parity.get("derived_snapshots_complete") == parity.get("audit_snapshots_complete")
+        _positive_int(parity.get("derived_snapshots_complete"))
+        and _positive_int(parity.get("event_snapshots_complete"))
+        and parity.get("derived_snapshots_complete") == parity.get("audit_snapshots_complete")
         and parity.get("event_snapshots_complete") == parity.get("audit_snapshots_complete")
         and isinstance(audit_snapshots_by_symbol, dict)
         and set(audit_snapshots_by_symbol) == set(SYMBOLS)
-        and all(_nonnegative_int(value)
+        and all(_positive_int(value)
                 for value in audit_snapshots_by_symbol.values())
         and isinstance(derived_snapshots_by_symbol, dict)
         and set(derived_snapshots_by_symbol) == set(SYMBOLS)
         and sum(audit_snapshots_by_symbol.values()) == parity.get("audit_snapshots_complete")
         and all(
             isinstance(derived_snapshots_by_symbol.get(symbol), dict)
+            and _positive_int(derived_snapshots_by_symbol[symbol].get("derived_snapshots"))
+            and _positive_int(derived_snapshots_by_symbol[symbol].get("event_snapshots"))
             and derived_snapshots_by_symbol[symbol].get("derived_snapshots")
                 == audit_snapshots_by_symbol.get(symbol)
             and derived_snapshots_by_symbol[symbol].get("event_snapshots")
@@ -267,12 +271,14 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         and coverage.get("primary_horizon_m5_bars") == 12
         and coverage.get("coverage_pass") is True
         and coverage.get("audit_snapshots_seen") == coverage.get("complete_audit_snapshots")
-        and coverage.get("unresolved_events") == 0
-        and coverage.get("unresolved_audit_snapshots") == 0
-        and coverage.get("audit_snapshot_unresolved") == []
+        and _positive_int(coverage.get("audit_snapshots_in_evaluation_window"))
+        and _positive_int(coverage.get("audit_snapshots_with_m5_confirmation"))
         and coverage.get("audit_snapshots_with_m5_confirmation")
             == coverage.get("audit_snapshots_in_evaluation_window")
-        and coverage.get("incomplete_12_bar_windows") == 0
+        and _zero_int(coverage.get("unresolved_events"))
+        and _zero_int(coverage.get("unresolved_audit_snapshots"))
+        and coverage.get("audit_snapshot_unresolved") == []
+        and _zero_int(coverage.get("incomplete_12_bar_windows"))
         and coverage.get("pre_fvg_shadow_events_reconciled")
             == coverage.get("events_with_confirmation_bar")
     )
