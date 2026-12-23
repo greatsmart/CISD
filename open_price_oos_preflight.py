@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from open_price_oos_verify import verify_manifest
+
 START = pd.Timestamp("2026-12-20T00:00:00Z")
 END_EXCLUSIVE = pd.Timestamp("2027-03-20T00:00:00Z")
 OHLC_REQUIRED_THROUGH = pd.Timestamp("2027-03-20T02:00:00Z")
@@ -115,12 +117,23 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     integrity_bound = bool(integrity_manifest) and (
         Path(integrity_manifest).expanduser().resolve() == manifest_path.expanduser().resolve()
     )
+    try:
+        integrity_recheck = verify_manifest(manifest_path)
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+        integrity_recheck = {"integrity_pass": False, "files_checked": 0,
+                             "files_verified": 0, "failures": ["RECHECK_FAILED"]}
+    integrity_matches_recheck = (
+        integrity_recheck.get("integrity_pass") is True
+        and integrity.get("files_checked") == integrity_recheck.get("files_checked")
+        and integrity.get("files_verified") == integrity_recheck.get("files_verified")
+        and integrity.get("failures") == integrity_recheck.get("failures")
+    )
     check("manifest_integrity", integrity.get("integrity_pass") is True
           and not integrity.get("failures")
           and isinstance(integrity.get("files_verified"), int)
           and integrity.get("files_verified", 0) > 0
           and integrity.get("files_checked") == integrity.get("files_verified")
-          and integrity_bound,
+          and integrity_bound and integrity_matches_recheck,
           f"verified={integrity.get('files_verified')}/{integrity.get('files_checked')}, "
           f"manifest_bound={integrity_bound}, failures={len(integrity.get('failures', []))}")
 
