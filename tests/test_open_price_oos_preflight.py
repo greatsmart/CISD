@@ -196,6 +196,28 @@ def test_preflight_blocks_tampered_full_parity_csv(tmp_path):
     }
 
 
+def test_preflight_rejects_rehashed_parity_csv_with_invalid_match_flag(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text(encoding="utf-8"))
+    output = Path(parity["output"])
+    output.write_text(
+        "symbol,asof_utc,field,mql5,python,match,delta\\n"
+        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,UNKNOWN,0\\n"
+        + "".join(
+            f"EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\\n"
+            for _ in range(999)
+        ),
+        encoding="utf-8",
+    )
+    parity["output_sha256"]["parity_csv"] = hashlib.sha256(output.read_bytes()).hexdigest()
+    paths[3] = _write_json(tmp_path / "parity.json", parity)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "parity_artifacts_integrity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
 def test_preflight_blocks_tampered_mismatch_extract(tmp_path):
     paths = list(_evidence(tmp_path))
     parity = json.loads(paths[3].read_text(encoding="utf-8"))
