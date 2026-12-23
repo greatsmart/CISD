@@ -2,6 +2,7 @@ import pandas as pd
 
 from open_price_event_study import build_event_study, _require_preflight_for_oos_events, _validate_oos_horizons
 from open_price_oos_evaluation import REQUIRED_PREFLIGHT_CHECKS
+from oos_test_support import evidence_files
 
 
 def test_event_study_uses_next_bar_and_direction_adjusted_excursions():
@@ -86,38 +87,17 @@ def test_event_study_allows_development_events_without_oos_preflight():
 
 
 def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_path):
-    import hashlib
     import json
 
-    def write(path, content):
-        path.write_text(content, encoding="utf-8")
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-
-    manifest_path = tmp_path / "manifest.json"
-    manifest_hash = write(manifest_path, "manifest")
-    gate_reports = {}
-    for label in ("integrity", "coverage", "parity"):
-        path = tmp_path / f"{label}.json"
-        gate_reports[label] = {"path": str(path.resolve()), "sha256": write(path, label)}
-    audit_logs = {}
-    for i in range(1, 4):
-        path = tmp_path / f"audit{i}.log"
-        audit_logs[str(path.resolve())] = write(path, f"audit{i}")
-    ohlc_data, ohlc_paths = {}, {}
-    for symbol in ("EURUSD", "XAUUSD", "BTCUSD"):
-        for timeframe in ("M5", "D1", "W1"):
-            key = f"{symbol}:{timeframe}"
-            path = tmp_path / f"{symbol}_{timeframe}.csv"
-            ohlc_data[key] = write(path, key)
-            ohlc_paths[key] = str(path.resolve())
-
+    manifest_path, manifest_hash, gate_reports, audit_logs, ohlc_data, ohlc_paths = evidence_files(tmp_path)
     audit = [{
         "symbol": "EURUSD", "asof_utc": "2026.12.20T00:05",
         "_tag_fields": {"CISD_OPEN_PRICE_CISD_LONG_SHADOW": {}},
     }]
     report = {
         "preflight_pass": True, "evaluator_may_run": True,
-        "checks_passed": len(REQUIRED_PREFLIGHT_CHECKS), "checks_total": len(REQUIRED_PREFLIGHT_CHECKS),
+        "checks_passed": len(REQUIRED_PREFLIGHT_CHECKS),
+        "checks_total": len(REQUIRED_PREFLIGHT_CHECKS),
         "checks": [{"check": name, "passed": True} for name in sorted(REQUIRED_PREFLIGHT_CHECKS)],
         "evaluation_window_utc": {
             "start_inclusive": "2026-12-20T00:00:00+00:00",
@@ -135,7 +115,9 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
     }
     path = tmp_path / "preflight.json"
     path.write_text(json.dumps(report), encoding="utf-8")
-    assert _require_preflight_for_oos_events(audit, path) == report
+    assert _require_preflight_for_oos_events(
+        audit, path, now_utc=pd.Timestamp("2027-03-20T03:00:00Z")
+    ) == report
 
 
 def test_oos_event_study_requires_exact_frozen_horizon_set():
