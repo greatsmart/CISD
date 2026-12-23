@@ -186,20 +186,19 @@ def run_collection_cycle(
         current_time = current_time.tz_localize("UTC") if current_time.tzinfo is None else current_time.tz_convert("UTC")
         previous_time = previous_time.tz_localize("UTC") if previous_time.tzinfo is None else previous_time.tz_convert("UTC")
         same_inputs = previous.get("input_sha256") == report.get("input_sha256")
-        if not same_inputs:
-            if current_time <= previous_time:
-                raise ValueError("collection timestamp must advance beyond the existing ledger")
-            for symbol in SYMBOLS:
-                current_tail = pd.Timestamp(
-                    report["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
-                )
-                previous_tail = pd.Timestamp(
-                    previous["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
-                )
-                current_tail = current_tail.tz_localize("UTC") if current_tail.tzinfo is None else current_tail.tz_convert("UTC")
-                previous_tail = previous_tail.tz_localize("UTC") if previous_tail.tzinfo is None else previous_tail.tz_convert("UTC")
-                if current_tail < previous_tail:
-                    raise ValueError(f"{symbol} M5 tail regressed; progress snapshot not replaced")
+        for symbol in SYMBOLS:
+            current_tail = pd.Timestamp(
+                report["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+            )
+            previous_tail = pd.Timestamp(
+                previous["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+            )
+            current_tail = current_tail.tz_localize("UTC") if current_tail.tzinfo is None else current_tail.tz_convert("UTC")
+            previous_tail = previous_tail.tz_localize("UTC") if previous_tail.tzinfo is None else previous_tail.tz_convert("UTC")
+            if current_tail < previous_tail:
+                raise ValueError(f"{symbol} M5 tail regressed; progress snapshot not replaced")
+        if not same_inputs and current_time <= previous_time:
+            raise ValueError("collection timestamp must advance beyond the existing ledger")
 
     previous_progress = (
         resolved_progress.read_bytes() if resolved_progress.exists() else None
