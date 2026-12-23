@@ -143,6 +143,7 @@ def _provenance_fixture(tmp_path):
     preflight = {
         "preflight_pass": True, "evaluator_may_run": True,
         "checks_passed": 12, "checks_total": 12,
+        "checks": [{"check": f"gate_{i}", "passed": True} for i in range(12)],
         "evaluation_window_utc": {
             "start_inclusive": "2026-12-20T00:00:00+00:00",
             "end_exclusive": "2027-03-20T00:00:00+00:00",
