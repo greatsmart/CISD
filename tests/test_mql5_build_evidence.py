@@ -81,3 +81,23 @@ def test_verify_rejects_artifact_path_aliases(tmp_path):
     output.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError, match="aliased"):
         verify_manifest(output)
+
+
+
+def test_create_rejects_wrong_source_or_binary_extensions(tmp_path):
+    source, binary, log, output = _inputs(tmp_path)
+    wrong_source = tmp_path / "source.txt"
+    wrong_source.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    with pytest.raises(ValueError, match=".mq5"):
+        create_manifest(wrong_source, binary, log, "f" * 40, output)
+    wrong_binary = tmp_path / "compiled.bin"
+    wrong_binary.write_bytes(binary.read_bytes())
+    with pytest.raises(ValueError, match=".ex5"):
+        create_manifest(source, wrong_binary, log, "f" * 40, output)
+
+
+def test_create_rejects_empty_compiled_binary(tmp_path):
+    source, binary, log, output = _inputs(tmp_path)
+    binary.write_bytes(b"")
+    with pytest.raises(ValueError, match="empty"):
+        create_manifest(source, binary, log, "f" * 40, output)
