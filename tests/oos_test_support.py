@@ -14,6 +14,10 @@ def evidence_files(tmp_path: Path):
 
     ea_source = tmp_path / "CISD_Master_EA.mq5"
     write(ea_source, "void OnTick() {}\n")
+    ea_binary = tmp_path / "CISD_Master_EA.ex5"
+    write(ea_binary, "compiled EA binary fixture")
+    compile_report = tmp_path / "MetaEditor_compile_report.txt"
+    write(compile_report, "0 errors, 0 warnings, 1234 ms elapsed\n")
     source_labels = (
         "open_price_engine.py", "open_price_parity.py",
         "open_price_event_study.py", "open_price_oos_evaluation.py",
