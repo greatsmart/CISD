@@ -7,7 +7,7 @@ SYMBOLS=("EURUSD","XAUUSD","BTCUSD")
 def report(generated="2026-12-23T19:30:00+00:00",tail="2026-12-23T19:25:00+00:00"):
     return {
       "protocol":"CISD Open Price Engine Phase 6","report_type":"collection_progress_only",
-      "generated_at_utc":generated,"evaluation_window_utc":{"start_inclusive":"2026-12-20T00:00:00+00:00"},
+      "generated_at_utc":generated,"evaluation_window_utc":{"start_inclusive":"2026-12-20T00:00:00+00:00","end_exclusive":"2027-03-20T00:00:00+00:00","ohlc_required_through":"2027-03-20T02:00:00+00:00"},
       "collection_status":"COLLECTING","calendar_window_progress_pct":4.2,
       "audit_snapshots_seen":100,"complete_audit_snapshots":100,"incomplete_audit_snapshots":0,
       "latest_audit_timestamp_by_symbol_utc":{s:tail for s in SYMBOLS},
@@ -123,3 +123,40 @@ def test_ledger_append_repairs_missing_final_jsonl_newline(tmp_path):
     result = append_progress(progress, ledger)
     assert result["appended"] is True
     assert verify_ledger(ledger)["entries"] == 2
+
+
+
+def test_ledger_rejects_progress_with_non_frozen_evaluation_window():
+    value = report()
+    value["evaluation_window_utc"]["end_exclusive"] = "2027-03-21T00:00:00+00:00"
+    with pytest.raises(ValueError, match="frozen OOS evaluation window"):
+        build_entry(value)
+
+
+def test_ledger_rejects_duplicate_audit_log_hashes():
+    value = report()
+    value["input_sha256"]["audit_logs"]["second.log"] = value["input_sha256"]["audit_logs"]["tester.log"]
+    with pytest.raises(ValueError, match="duplicate audit-log content hashes"):
+        build_entry(value)
+
+
+def test_ledger_rejects_self_consistent_entry_with_invalid_input_hash(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    entry = build_entry(report())
+    entry["input_sha256"]["m5_data"]["EURUSD:M5"] = "bad"
+    from open_price_oos_ledger import _entry_hash
+    entry["entry_sha256"] = _entry_hash(entry)
+    path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid M5 SHA-256"):
+        verify_ledger(path)
+
+
+def test_ledger_rejects_unexpected_outcome_field_even_with_valid_hash(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    entry = build_entry(report())
+    entry["mean_forward_return_atr"] = 0.5
+    from open_price_oos_ledger import _entry_hash
+    entry["entry_sha256"] = _entry_hash(entry)
+    path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid fields"):
+        verify_ledger(path)
