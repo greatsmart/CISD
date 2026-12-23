@@ -82,6 +82,9 @@ def _evidence(tmp_path):
         "complete_audit_snapshots": 100, "unresolved_events": 0,
         "incomplete_12_bar_windows": 0, "pre_fvg_shadow_events_reconciled": 20,
         "events_with_confirmation_bar": 20,
+        "audit_snapshots_in_evaluation_window": 100,
+        "audit_snapshots_with_m5_confirmation": 100,
+        "unresolved_audit_snapshots": 0,
     })
     parity_path = _write_json(tmp_path / "parity.json", {
         "input_sha256": {
