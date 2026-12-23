@@ -115,7 +115,7 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
     }
     path = tmp_path / "preflight.json"
     path.write_text(json.dumps(report), encoding="utf-8")
-    assert _require_preflight_for_oos_events(audit, path) == report
+    assert _require_preflight_for_oos_events(audit, path, now_utc=pd.Timestamp('2027-03-20T03:00:00Z')) == report
 
 
 def test_oos_event_study_requires_exact_frozen_horizon_set():
@@ -137,3 +137,16 @@ def test_development_event_study_can_use_custom_horizons():
         "_tag_fields": {"CISD_OPEN_PRICE_CISD_LONG_SHADOW": {}},
     }]
     _validate_oos_horizons(audit, (2, 4))
+
+
+def test_event_study_preflight_blocks_before_window_end(tmp_path):
+    audit = [{
+        "symbol": "EURUSD", "asof_utc": "2027.01.01T00:05",
+        "_tag_fields": {"CISD_OPEN_PRICE_CISD_LONG_SHADOW": {}},
+    }]
+    import pytest
+    with pytest.raises(ValueError, match="until the frozen evaluation window has fully elapsed"):
+        _require_preflight_for_oos_events(
+            audit, tmp_path / "not-needed.json",
+            now_utc=pd.Timestamp("2027-03-19T23:59:59Z"),
+        )
