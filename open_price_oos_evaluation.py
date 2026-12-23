@@ -301,7 +301,7 @@ def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
         and ohlc_inputs_match
         and all(event_ohlc.get(key) == value for key, value in expected_m5.items())
         and provenance.get("audit_snapshots_seen") == provenance.get("complete_audit_snapshots")
-        and HORIZON in horizons
+        and horizons == list(FROZEN_HORIZONS)
         and detail_bound
     )
     if not provenance_ok:
