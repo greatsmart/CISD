@@ -190,8 +190,10 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     parity_ohlc = parity_inputs.get("ohlc_data", {})
     parity_binding_ok = (
         parity_inputs.get("audit_logs") == manifest_log_hashes
-        and all(parity_ohlc.get(key) == value
-                for key, value in data_records.items())
+        and all(
+            isinstance(record, dict) and parity_ohlc.get(key) == record.get("sha256")
+            for key, record in data_records.items()
+        )
         and set(parity_ohlc) == set(data_records)
     )
     check("coverage_input_hash_binding", coverage_binding_ok,
