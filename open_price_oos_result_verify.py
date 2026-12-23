@@ -115,6 +115,12 @@ def main() -> None:
         default=Path("open_price_oos_result_verification.json"),
     )
     args = parser.parse_args()
+    inputs = [
+        args.result, args.preflight, args.provenance, args.detail, args.counts,
+    ]
+    input_paths = {path.expanduser().resolve() for path in inputs}
+    if len(input_paths) != len(inputs) or args.json_output.expanduser().resolve() in input_paths:
+        parser.error("verification output and all evidence input paths must be distinct")
     try:
         report = verify_oos_result(
             result_path=args.result,
