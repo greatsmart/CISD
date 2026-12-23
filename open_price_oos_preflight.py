@@ -8,6 +8,7 @@ never invokes the OOS evaluator.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -232,6 +233,15 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         "m5_latest_timestamps_utc": {
             symbol: value.isoformat() if value is not None else None
             for symbol, value in tails.items()
+        },
+        "evidence_bindings": {
+            "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+            "audit_logs": manifest_log_hashes,
+            "ohlc_data": {
+                key: record.get("sha256")
+                for key, record in data_records.items()
+                if isinstance(record, dict)
+            },
         },
         "safety": "Metadata and timestamp gate only. No event-study outcomes were read and the evaluator was not run.",
     }
