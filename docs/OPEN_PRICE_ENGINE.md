@@ -856,3 +856,34 @@ outcomes were read and no evaluator was authorized.
 These checks strengthen evidence custody only. They do not read market outcome
 values, execute parity or evaluation, alter strategy logic, or authorize
 deployment. The frozen OOS window and final preflight remain mandatory.
+
+
+## Three-batch evidence-chain hardening (2026-12-23)
+
+### Batch 1 — Collection ledger reconciliation
+The outcome-blind ledger now validates arithmetic relationships when the
+corresponding coverage counters are present: matched plus missing M5 audit
+snapshots must equal expected snapshots; confirmed plus unresolved audit
+snapshots must equal in-window audit snapshots; and complete plus incomplete
+12-/24-bar windows must equal events with confirmation bars. It also rejects
+12-bar complete-window totals greater than 24-bar totals. Minimal legacy
+fixtures without the related totals remain parseable, while final preflight
+requires the complete final snapshot fields.
+
+### Batch 2 — Independent preflight cross-check
+Final preflight now cross-checks the latest hash-chained ledger entry against
+the independently supplied coverage report. Audit snapshot seen/complete/
+incomplete totals and all four complete/incomplete 12-/24-bar window counters
+must agree exactly. A valid ledger from a different collection snapshot is
+therefore not accepted merely because its audit/M5 input hashes match.
+
+### Batch 3 — Result verifier input isolation
+The post-evaluation result verifier now rejects aliased input paths before
+reading evidence, including aliases that resolve to the same canonical path.
+Evidence hashing is streamed in bounded chunks rather than loading entire
+artifacts into memory. This verifier remains strictly post-evaluation and
+must only be used after the frozen window and all preflight gates have passed.
+
+These are evidence-integrity controls only. They do not inspect outcomes during
+collection, run the evaluator, alter strategy/risk rules, or authorize live
+deployment.
