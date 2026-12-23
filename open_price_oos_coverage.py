@@ -91,7 +91,12 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
         "events_by_symbol": by_symbol,
         "unresolved": unresolved,
         "event_coverage": events,
-        "coverage_pass": len(unresolved) == 0 and len(events) == len(complete_events) + len(incomplete_events),
+        "coverage_pass": (
+            len(unresolved) == 0
+            and len(audit) == int(snapshots_seen)
+            and len(events) == len(complete_events) + len(incomplete_events)
+            and len(incomplete_events) == 0
+        ),
         "interpretation": "Structural event/window coverage only; no OHLC prices, forward returns, or outcomes were read.",
     }
 
