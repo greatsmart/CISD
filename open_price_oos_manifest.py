@@ -233,7 +233,8 @@ def main() -> None:
     parser.add_argument("--tester-build", required=True)
     parser.add_argument("--broker", required=True)
     parser.add_argument("--account-server", required=True)
-    parser.add_argument("--tester-period", required=True,\n                        help="Exact UTC interval: 2026-12-20T00:00:00Z/2027-03-19T23:59:59Z")
+    parser.add_argument("--tester-period", required=True,
+                        help="Exact UTC interval: 2026-12-20T00:00:00Z/2027-03-19T23:59:59Z")
     parser.add_argument("--test-model", required=True)
     parser.add_argument("--output", type=Path, default=Path("open_price_oos_evidence_manifest.json"))
     args = parser.parse_args()
