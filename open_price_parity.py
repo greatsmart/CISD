@@ -252,6 +252,75 @@ def _expected_raw_snapshot(symbol, datasets, asof, delay):
     return expected
 
 
+def _prepare_derived_history(m5, config):
+    """Precompute the Python engine's causal ATR series once per symbol."""
+    previous = m5["close"].shift(1)
+    true_range = pd.concat([
+        m5["high"] - m5["low"],
+        (m5["high"] - previous).abs(),
+        (m5["low"] - previous).abs(),
+    ], axis=1).max(axis=1)
+    atr = true_range.ewm(alpha=1.0 / config.atr_period, adjust=False,
+                         min_periods=config.atr_period).mean()
+    return {"atr": atr, "config": config}
+
+
+def _expected_derived_snapshot(symbol, datasets, asof, raw, prepared):
+    """Fast equivalent of build_open_price_context for derived parity fields."""
+    m5 = datasets[symbol]["M5"]
+    config = prepared["config"]
+    m5_pos = m5.index.searchsorted(asof - pd.Timedelta(minutes=5), side="right") - 1
+    current = float(m5.iloc[m5_pos]["close"]) if m5_pos >= 0 else None
+    atr_value = prepared["atr"].iloc[m5_pos] if m5_pos >= 0 else None
+    atr = float(atr_value) if atr_value is not None and pd.notna(atr_value) and atr_value > 0 else None
+    recent = m5.iloc[max(0, m5_pos - config.reclaim_lookback_bars):m5_pos + 1] if m5_pos >= 0 else m5.iloc[:0]
+    names = ("weekly", "daily", "ny_midnight", "asia", "london", "new_york")
+    raw_keys = {"weekly": "weekly_open", "daily": "daily_open",
+                "ny_midnight": "ny_midnight", "asia": "asia",
+                "london": "london", "new_york": "new_york"}
+    positions, distances = {}, {}
+    weights = config.weights
+    weighted = available_weight = 0.0
+    all_neutral = True
+    crossed_mask = bullish_mask = bearish_mask = 0
+    for bit, name in enumerate(names):
+        price = raw[raw_keys[name]]
+        distance = position = None
+        if price is not None and current is not None:
+            delta = current - float(price)
+            distance = delta / atr if atr is not None else None
+            position = (0 if distance is not None and abs(distance) <= config.neutral_atr
+                        else (1 if delta > 0 else (-1 if delta < 0 else 0)))
+            weighted += float(weights[name]) * position
+            available_weight += float(weights[name])
+            all_neutral = all_neutral and position == 0
+            cross, bullish, bearish = _event_flags(recent, float(price), config.reclaim_lookback_bars)
+            if cross: crossed_mask |= 1 << bit
+            if bullish: bullish_mask |= 1 << bit
+            if bearish: bearish_mask |= 1 << bit
+        positions[name], distances[name] = position, distance
+    score = weighted / available_weight if available_weight > 0 else None
+    coverage = available_weight / sum(float(v) for v in weights.values())
+    if current is None or available_weight <= 0:
+        state = "INSUFFICIENT_DATA"
+    elif crossed_mask or bullish_mask or bearish_mask:
+        state = "TRANSITIONING"
+    elif score >= config.min_directional_score:
+        state = "BULLISH_ALIGNED"
+    elif score <= -config.min_directional_score:
+        state = "BEARISH_ALIGNED"
+    elif all_neutral:
+        state = "NEUTRAL"
+    else:
+        state = "MIXED"
+    expected = {"atr": atr, "score": score, "coverage": coverage, "state": state,
+                "crossed_mask": crossed_mask, "bullish_reclaim_mask": bullish_mask,
+                "bearish_reclaim_mask": bearish_mask}
+    for name in names:
+        expected[name + "_pos"] = positions[name]
+        expected[name + "_dist"] = distances[name]
+    return expected
+
 def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
             tolerance: float, output_path: Path):
     audit, snapshot_count = parse_audit_logs(log_paths)
