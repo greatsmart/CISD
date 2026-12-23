@@ -170,6 +170,10 @@ def _provenance_fixture(tmp_path):
     provenance = {
         "schema": "cisd-open-price-event-study-provenance-v1",
         "preflight_manifest_sha256": manifest_hash,
+        "preflight_report": {
+            "path": str(preflight_path.resolve()),
+            "sha256": hashlib.sha256(preflight_path.read_bytes()).hexdigest(),
+        },
         "audit_snapshots_seen": 100, "complete_audit_snapshots": 100,
         "horizons_m5_bars": [1, 3, 6, 12, 24],
         "inputs_sha256": {
@@ -354,3 +358,11 @@ def test_evaluator_rejects_preflight_without_gate_report_hashes(tmp_path):
     path.write_text(json.dumps(report), encoding="utf-8")
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
         _require_passed_preflight(path)
+
+
+def test_evaluator_rejects_preflight_report_changed_after_event_study(tmp_path):
+    paths = list(_provenance_fixture(tmp_path))
+    preflight = paths[0]
+    preflight.write_text(preflight.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    with pytest.raises(ValueError, match="provenance does not match"):
+        _require_valid_provenance(*paths)
