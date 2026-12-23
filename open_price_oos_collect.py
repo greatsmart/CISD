@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from open_price_oos_coverage import SYMBOLS, load_m5_timestamps
-from open_price_oos_ledger import _validate_progress, append_progress, verify_ledger
+from open_price_oos_ledger import (\n    _same_collection_snapshot, _validate_progress, append_progress, verify_ledger,\n)
 from open_price_oos_progress import build_progress_report
 from open_price_parity import parse_audit_logs
 
@@ -187,7 +187,7 @@ def run_collection_cycle(
         previous_time = pd.Timestamp(previous["generated_at_utc"])
         current_time = current_time.tz_localize("UTC") if current_time.tzinfo is None else current_time.tz_convert("UTC")
         previous_time = previous_time.tz_localize("UTC") if previous_time.tzinfo is None else previous_time.tz_convert("UTC")
-        same_inputs = previous.get("input_sha256") == report.get("input_sha256")
+        same_snapshot = _same_collection_snapshot(previous, report)
         for symbol in SYMBOLS:
             current_tail = pd.Timestamp(
                 report["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
@@ -200,7 +200,7 @@ def run_collection_cycle(
             if current_tail < previous_tail:
                 raise ValueError(f"{symbol} M5 tail regressed; progress snapshot not replaced")
         if current_time < previous_time or (
-            not same_inputs and current_time == previous_time
+            not same_snapshot and current_time == previous_time
         ):
             raise ValueError("collection timestamp must not regress and must advance for changed evidence")
 
