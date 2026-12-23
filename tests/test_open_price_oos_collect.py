@@ -308,3 +308,35 @@ def test_collection_discards_snapshot_if_input_changes_during_parse(tmp_path, mo
         )
     assert not progress.exists()
     assert not ledger.exists()
+
+
+
+def test_collection_rejects_audit_logs_without_parseable_snapshots(tmp_path, monkeypatch):
+    audits, data = _inputs(tmp_path)
+    _patch_collection(monkeypatch)
+
+    def no_snapshots(paths):
+        return [], 0
+
+    monkeypatch.setattr(collect, "parse_audit_logs", no_snapshots)
+    progress = tmp_path / "progress.json"
+    ledger = tmp_path / "collection.jsonl"
+    with pytest.raises(ValueError, match="no parseable Open Price audit snapshots"):
+        collect.run_collection_cycle(
+            audit_logs=audits, data_files=data, progress_path=progress,
+            ledger_path=ledger, now_utc=pd.Timestamp("2026-12-23T20:00:00Z"),
+        )
+    assert not progress.exists()
+    assert not ledger.exists()
+
+
+def test_collection_rejects_same_progress_and_ledger_path(tmp_path, monkeypatch):
+    audits, data = _inputs(tmp_path)
+    _patch_collection(monkeypatch)
+    output = tmp_path / "same-output.json"
+    with pytest.raises(ValueError, match="different paths"):
+        collect.run_collection_cycle(
+            audit_logs=audits, data_files=data, progress_path=output,
+            ledger_path=output,
+        )
+    assert not output.exists()
