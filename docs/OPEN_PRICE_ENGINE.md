@@ -523,7 +523,9 @@ parity, and only then consider running the preregistered evaluator.
 After creating the evidence manifest, verify it before the OOS gate:
 
 ```powershell
-python .\\open_price_oos_verify.py --manifest .\\open_price_oos_evidence_manifest.json
+python .\\open_price_oos_verify.py `
+  --manifest .\\open_price_oos_evidence_manifest.json `
+  --json-output .\\open_price_oos_integrity.json
 ```
 
 The verifier re-hashes every recorded file as raw bytes and checks file size,
