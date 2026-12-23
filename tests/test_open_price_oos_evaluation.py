@@ -400,3 +400,14 @@ def test_oos_evaluation_rejects_unregistered_horizon():
     frame.loc[0, "horizon_m5_bars"] = 18
     with pytest.raises(ValueError, match="frozen M5 bar set"):
         build_oos_evaluation(frame, bootstrap_samples=200, seed=3)
+
+
+def test_oos_evaluation_missing_symbol_label_is_json_serializable():
+    import json
+    frame = _detail()
+    frame = frame[~((frame["symbol"] == "XAUUSD") & (frame["alignment"] == "OPPOSED"))]
+    report, _ = build_oos_evaluation(frame, bootstrap_samples=200, seed=3)
+    assert report["minimum_evidence_met"] is False
+    assert report["classification"] == "INSUFFICIENT DATA"
+    assert report["symbol_effects_atr"]["XAUUSD"] is None
+    json.dumps(report, allow_nan=False)
