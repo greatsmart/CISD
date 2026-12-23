@@ -157,6 +157,23 @@ def build_progress_report(
             "all_audit_snapshots_complete": incomplete_snapshots == 0,
             "all_in_window_audit_snapshots_reconciled": bool(snapshots_reconciled),
             "all_pre_fvg_events_have_12_and_24_bar_windows": bool(all_event_windows_complete),
+            "no_unresolved_audit_snapshots": coverage["unresolved_audit_snapshots"] == 0,
+            "all_audit_snapshots_have_confirmation_bars": (
+                coverage["audit_snapshots_in_evaluation_window"]
+                == coverage["audit_snapshots_with_m5_confirmation"]
+            ),
+            "no_unresolved_pre_fvg_events": coverage["unresolved_events"] == 0,
+            "no_incomplete_12_bar_windows": coverage["incomplete_12_bar_windows"] == 0,
+            "no_incomplete_24_bar_windows": coverage["incomplete_24_bar_windows"] == 0,
+        },
+        "readiness_diagnostics": {
+            "snapshots_reconciled": bool(snapshots_reconciled),
+            "all_event_windows_complete": bool(all_event_windows_complete),
+            "coverage_pass": bool(coverage["coverage_pass"]),
+            "latest_m5_timestamps": {
+                symbol: values["latest_timestamp_utc"]
+                for symbol, values in m5_summary.items()
+            },
         },
         "evaluator_authorized": False,
         "outcome_values_read": False,
