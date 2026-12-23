@@ -117,6 +117,23 @@ def build_event_study(audit, datasets, horizons=DEFAULT_HORIZONS):
     return detail, summary
 
 
+
+def _validate_oos_horizons(audit, horizons) -> None:
+    has_oos_events = any(
+        tag in item.get("_tag_fields", {})
+        and OOS_START <= _utc_timestamp(item["asof_utc"]) < OOS_END_EXCLUSIVE
+        for item in audit
+        for tag in (
+            "CISD_OPEN_PRICE_CISD_LONG_SHADOW",
+            "CISD_OPEN_PRICE_CISD_SHORT_SHADOW",
+        )
+    )
+    if has_oos_events and tuple(horizons) != DEFAULT_HORIZONS:
+        raise ValueError(
+            f"OOS event study requires the frozen horizons {DEFAULT_HORIZONS}"
+        )
+
+
 def _require_preflight_for_oos_events(audit, preflight_path: Path | None) -> None:
     has_oos_events = any(
         tag in item.get("_tag_fields", {})
@@ -169,9 +186,10 @@ def main():
             parser.error(f"duplicate dataset for {symbol}:{timeframe}")
         datasets[symbol][timeframe] = load_ohlc(Path(filename), args.broker_gmt_offset)
         input_data_paths[f"{symbol}:{timeframe}"] = Path(filename)
-    horizons = tuple(int(value) for value in args.horizons.split(",") if value.strip())
+    horizons = tuple(sorted(set(int(value) for value in args.horizons.split(",") if value.strip())))
     audit, seen = parse_audit_logs(args.audit_log)
     try:
+        _validate_oos_horizons(audit, horizons)
         preflight_report = _require_preflight_for_oos_events(audit, args.preflight)
     except ValueError as exc:
         parser.error(str(exc))
