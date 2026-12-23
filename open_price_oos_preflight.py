@@ -268,6 +268,9 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         and coverage.get("coverage_pass") is True
         and coverage.get("audit_snapshots_seen") == coverage.get("complete_audit_snapshots")
         and coverage.get("unresolved_events") == 0
+        and coverage.get("unresolved_audit_snapshots") == 0
+        and coverage.get("audit_snapshots_with_m5_confirmation")
+            == coverage.get("audit_snapshots_in_evaluation_window")
         and coverage.get("incomplete_12_bar_windows") == 0
         and coverage.get("pre_fvg_shadow_events_reconciled")
             == coverage.get("events_with_confirmation_bar")
@@ -277,6 +280,8 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
           f"events={coverage.get('pre_fvg_shadow_events_reconciled')}, "
           f"unresolved={coverage.get('unresolved_events')}, "
           f"incomplete_windows={coverage.get('incomplete_12_bar_windows')}, "
+          f"audit_m5={coverage.get('audit_snapshots_with_m5_confirmation')}/"
+          f"{coverage.get('audit_snapshots_in_evaluation_window')}, "
           f"snapshots={coverage.get('complete_audit_snapshots')}/{coverage.get('audit_snapshots_seen')}")
 
     passed = all(item["passed"] for item in checks)
