@@ -226,12 +226,17 @@ def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
     outputs = provenance.get("outputs_sha256", {})
     if not all(isinstance(value, dict) for value in (bindings, inputs, outputs)):
         raise ValueError("event-study provenance is missing structured evidence bindings")
+    binding_ohlc = bindings.get("ohlc_data", {})
+    if not isinstance(binding_ohlc, dict):
+        raise ValueError("preflight report is missing OHLC hash bindings")
     expected_m5 = {
-        f"{symbol}:M5": bindings.get("ohlc_data", {}).get(f"{symbol}:M5")
+        f"{symbol}:M5": binding_ohlc.get(f"{symbol}:M5")
         for symbol in SYMBOLS
     }
     detail_record = outputs.get("detail", {})
-    if not isinstance(detail_record, dict):
+    if (not isinstance(detail_record, dict)
+            or not isinstance(detail_record.get("path"), str)
+            or not detail_record.get("sha256")):
         raise ValueError("event-study provenance is missing detail output hash")
     try:
         detail_hash = hashlib.sha256(detail_path.read_bytes()).hexdigest()
@@ -246,8 +251,7 @@ def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
     ohlc_inputs_match = (
         isinstance(event_ohlc, dict)
         and set(expected_m5).issubset(event_ohlc)
-        and all(key in bindings.get("ohlc_data", {})
-                and value == bindings["ohlc_data"].get(key)
+        and all(key in binding_ohlc and value == binding_ohlc.get(key)
                 for key, value in event_ohlc.items())
     )
     provenance_ok = (
