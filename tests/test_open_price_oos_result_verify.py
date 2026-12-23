@@ -179,3 +179,17 @@ def test_result_verifier_checks_window_before_reading_result_artifacts(tmp_path)
             counts_path=tmp_path / "not-created-counts.csv",
             now_utc=pd.Timestamp("2027-03-19T23:59:59Z"),
         )
+
+
+def test_result_verifier_rejects_input_path_alias_before_opening_files(tmp_path):
+    shared = tmp_path / "shared.json"
+    shared.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="inputs must be distinct"):
+        verify_oos_result(
+            result_path=shared,
+            preflight_path=shared,
+            provenance_path=tmp_path / "missing-provenance.json",
+            detail_path=tmp_path / "missing-detail.csv",
+            counts_path=tmp_path / "missing-counts.csv",
+            now_utc=POST_WINDOW_NOW,
+        )
