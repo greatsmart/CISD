@@ -202,3 +202,39 @@ def test_ledger_rejects_self_consistent_entry_for_wrong_evaluation_window(tmp_pa
     path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="frozen OOS evaluation window"):
         verify_ledger(path)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda value: value.update(audit_snapshots_seen=99), "audit_snapshots_seen regressed"),
+        (lambda value: value["pre_fvg_events_by_symbol_direction"]["EURUSD"].update(LONG=1),
+         "EURUSD LONG pre-FVG event count regressed"),
+        (lambda value: value["m5_timestamp_coverage_by_symbol"]["BTCUSD"].update(rows=999),
+         "BTCUSD M5 row count regressed"),
+        (lambda value: value["coverage_window_counts"].update(complete_12_bar_windows=59),
+         "coverage count complete_12_bar_windows regressed"),
+    ],
+)
+def test_ledger_rejects_self_consistent_regression_in_collection_progress(
+    tmp_path, mutate, message
+):
+    from open_price_oos_ledger import _entry_hash
+
+    first_report = report()
+    first = build_entry(first_report)
+    second_report = report(
+        "2026-12-24T19:30:00+00:00",
+        "2026-12-24T19:25:00+00:00",
+    )
+    second_report["input_sha256"]["audit_logs"]["tester.log"] = "b" * 64
+    mutate(second_report)
+    second = build_entry(second_report, first)
+    second["entry_sha256"] = _entry_hash(second)
+    ledger = tmp_path / "regression.jsonl"
+    ledger.write_text(
+        json.dumps(first) + "\\n" + json.dumps(second) + "\\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=message):
+        verify_ledger(ledger)
