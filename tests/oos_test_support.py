@@ -44,7 +44,8 @@ def evidence_files(tmp_path: Path):
     write(symbol_specs, '{"EURUSD":{"digits":5},"XAUUSD":{"digits":2},"BTCUSD":{"digits":2}}\n')
     protocol = Path(__file__).resolve().parents[1] / "docs" / "OPEN_PRICE_OOS_PREREGISTRATION.json"
     manifest = build_manifest(
-        ea_source=ea_source, sources=sources, audit_logs=audit_paths,
+        ea_source=ea_source, ea_binary=ea_binary, compile_report=compile_report,
+        sources=sources, audit_logs=audit_paths,
         data_files=data_files, symbol_specs=symbol_specs, protocol=protocol,
         ea_commit="a" * 40, python_commit="b" * 40,
         tester_build="MetaTrader 5 build 0000", broker="Demo Broker",
