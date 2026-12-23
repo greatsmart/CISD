@@ -133,6 +133,7 @@ def verify_ledger(path):
 
 def append_progress(progress_path, ledger_path):
     report=json.loads(progress_path.read_text(encoding="utf-8"))
+    _validate_progress(report)
     verified=verify_ledger(ledger_path)
     previous=None
     if verified["entries"]:
