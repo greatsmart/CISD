@@ -58,3 +58,28 @@ The code cannot generate these artifacts without the Windows MT5 environment and
 8. Independent review and approval before any change to strategy rules or deployment state.
 
 A successful evidence validator is a research/engineering gate only. It does not authorize live trading or override the existing demo/live safeguards.
+
+## Local utility invocation examples
+
+After the exact MetaEditor artifacts exist, create and verify the build manifest:
+
+```powershell
+python mql5_build_evidence.py --create `
+  --source .\\CISD_Master_EA.mq5 `
+  --binary .\\CISD_Master_EA.ex5 `
+  --compile-log .\\metaeditor_compile.log `
+  --commit <FULL_40_CHARACTER_COMMIT_SHA> `
+  --metaeditor-build <BUILD_NUMBER> `
+  --output .\\evidence\\mql5_build_evidence.json
+
+python mql5_build_evidence.py --verify .\\evidence\\mql5_build_evidence.json
+```
+
+Generate the tester evidence template, fill it only with observed MT5 results and SHA-256 hashes, then validate it:
+
+```powershell
+python strategy_tester_evidence.py --template --output .\\evidence\\strategy_tester_evidence.json
+python strategy_tester_evidence.py --validate .\\evidence\\strategy_tester_evidence.json --output .\\evidence\\strategy_tester_validation.json
+```
+
+The validator exits with code 0 only for `EXECUTION_EVIDENCE_COMPLETE`; all other dispositions exit non-zero.
