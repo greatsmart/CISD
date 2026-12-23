@@ -97,6 +97,12 @@ def _evidence(tmp_path):
                      "derived_comparisons": 100, "derived_mismatches": 0}
             for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
         },
+        "audit_snapshot_counts_by_symbol": {"EURUSD": 33, "XAUUSD": 33, "BTCUSD": 34},
+        "derived_snapshot_counts_by_symbol": {
+            symbol: {"derived_snapshots": count, "event_snapshots": count}
+            for symbol, count in (("EURUSD", 33), ("XAUUSD", 33), ("BTCUSD", 34))
+        },
+        "derived_snapshots_complete": 100, "event_snapshots_complete": 100,
     })
     return manifest_path, integrity_path, coverage_path, parity_path
 
@@ -211,6 +217,18 @@ def test_preflight_blocks_missing_symbol_parity_coverage(tmp_path):
     paths = list(_evidence(tmp_path))
     parity = json.loads(paths[3].read_text())
     parity["comparisons_by_symbol"].pop("BTCUSD")
+    paths[3] = _write_json(tmp_path / "parity.json", parity)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_and_derived_parity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_incomplete_derived_snapshot_records(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text())
+    parity["derived_snapshots_complete"] -= 1
     paths[3] = _write_json(tmp_path / "parity.json", parity)
     result = _run(paths)
     assert result["preflight_pass"] is False
