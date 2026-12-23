@@ -86,6 +86,11 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     check("source_revisions_pinned",
           bool(revisions.get("ea_commit")) and bool(revisions.get("python_commit")),
           json.dumps(revisions, sort_keys=True))
+    audit_records = manifest.get("audit_logs", [])
+    check("audit_log_manifest_complete",
+          isinstance(audit_records, list) and len(audit_records) >= 3
+          and len({item.get("sha256") for item in audit_records if isinstance(item, dict)}) == len(audit_records),
+          f"distinct_hashed_logs={len(audit_records)}")
     environment = manifest.get("tester_environment", {})
     metadata_ok = all(bool(environment.get(k)) for k in
                       ("tester_build", "broker", "account_server", "tester_period", "test_model"))
@@ -150,6 +155,32 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
           f"snapshots={parity.get('audit_snapshots_complete')}/{parity.get('audit_snapshots_seen')}, "
           f"raw={parity.get('raw_comparisons')} comparisons/{parity.get('raw_mismatches')} mismatches, "
           f"derived={parity.get('derived_comparisons')} comparisons/{parity.get('derived_mismatches')} mismatches")
+
+    manifest_log_hashes = {
+        str(Path(item["path"]).expanduser().resolve()): item["sha256"]
+        for item in audit_records if isinstance(item, dict) and item.get("path") and item.get("sha256")
+    }
+    manifest_m5_hashes = {
+        f"{symbol}:M5": data_records.get(f"{symbol}:M5", {}).get("sha256")
+        for symbol in SYMBOLS
+    }
+    coverage_inputs = coverage.get("input_sha256", {})
+    parity_inputs = parity.get("input_sha256", {})
+    coverage_binding_ok = (
+        coverage_inputs.get("audit_logs") == manifest_log_hashes
+        and coverage_inputs.get("m5_data") == manifest_m5_hashes
+    )
+    parity_ohlc = parity_inputs.get("ohlc_data", {})
+    parity_binding_ok = (
+        parity_inputs.get("audit_logs") == manifest_log_hashes
+        and all(parity_ohlc.get(key) == value
+                for key, value in data_records.items())
+        and set(parity_ohlc) == set(data_records)
+    )
+    check("coverage_input_hash_binding", coverage_binding_ok,
+          "Coverage audit-log and M5 hashes must exactly match the custody manifest")
+    check("parity_input_hash_binding", parity_binding_ok,
+          "Parity audit-log and all nine OHLC hashes must exactly match the custody manifest")
 
     coverage_ok = (
         coverage.get("coverage_pass") is True
