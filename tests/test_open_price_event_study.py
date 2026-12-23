@@ -2,7 +2,7 @@ import pandas as pd
 
 from open_price_event_study import build_event_study, _require_preflight_for_oos_events, _validate_oos_horizons
 from open_price_oos_evaluation import REQUIRED_PREFLIGHT_CHECKS
-from oos_test_support import evidence_files
+from oos_test_support import evidence_files, collection_ledger_binding
 
 
 def test_event_study_uses_next_bar_and_direction_adjusted_excursions():
@@ -90,6 +90,7 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
     import json
 
     manifest_path, manifest_hash, gate_reports, audit_logs, ohlc_data, ohlc_paths = evidence_files(tmp_path)
+    ledger_binding = collection_ledger_binding(tmp_path, audit_logs, ohlc_data)
     audit = [{
         "symbol": "EURUSD", "asof_utc": "2026.12.20T00:05",
         "_tag_fields": {"CISD_OPEN_PRICE_CISD_LONG_SHADOW": {}},
@@ -108,9 +109,14 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
             "manifest_path": str(manifest_path.resolve()),
             "manifest_sha256": manifest_hash,
             "gate_reports": gate_reports,
+            "collection_ledger": ledger_binding,
             "audit_logs": audit_logs,
             "ohlc_data": ohlc_data,
             "ohlc_paths": ohlc_paths,
+        },
+        "m5_latest_timestamps_utc": {
+            symbol: "2027-03-20T02:00:00+00:00"
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
         },
     }
     path = tmp_path / "preflight.json"
