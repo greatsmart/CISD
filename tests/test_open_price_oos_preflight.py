@@ -81,7 +81,7 @@ def _evidence(tmp_path):
         "primary_horizon_m5_bars": 12,
         "coverage_pass": True, "audit_snapshots_seen": 100,
         "complete_audit_snapshots": 100, "unresolved_events": 0,
-        "incomplete_12_bar_windows": 0,
+        "complete_12_bar_windows": 20, "incomplete_12_bar_windows": 0,
         "complete_24_bar_windows": 20, "incomplete_24_bar_windows": 0,
         "pre_fvg_shadow_events_reconciled": 20,
         "events_with_confirmation_bar": 20,
