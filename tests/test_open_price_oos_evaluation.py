@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from open_price_oos_evaluation import build_oos_evaluation, _require_passed_preflight, _require_valid_provenance
+from open_price_oos_evaluation import (build_oos_evaluation, _require_passed_preflight, _require_valid_provenance, _validate_frozen_bootstrap)
 
 
 def _detail(days=30):
@@ -268,3 +268,23 @@ def test_evaluator_rejects_non_sha256_evidence_bindings(tmp_path):
     path.write_text(json.dumps(report), encoding="utf-8")
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
         _require_passed_preflight(path)
+
+
+def test_evaluator_requires_frozen_bootstrap_count_and_seed():
+    import pytest
+    _validate_frozen_bootstrap(5000, 20261223)
+    with pytest.raises(ValueError, match="5000 bootstrap samples and seed 20261223"):
+        _validate_frozen_bootstrap(2000, 20261223)
+    with pytest.raises(ValueError, match="5000 bootstrap samples and seed 20261223"):
+        _validate_frozen_bootstrap(5000, 42)
+
+
+def test_evaluator_rejects_non_frozen_horizon_set_in_provenance(tmp_path):
+    import json
+    import pytest
+    paths = list(_provenance_fixture(tmp_path))
+    provenance = json.loads(paths[1].read_text())
+    provenance["horizons_m5_bars"] = [1, 3, 6, 12]
+    paths[1].write_text(json.dumps(provenance), encoding="utf-8")
+    with pytest.raises(ValueError, match="provenance does not match"):
+        _require_valid_provenance(*paths)
