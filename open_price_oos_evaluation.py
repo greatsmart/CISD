@@ -558,6 +558,14 @@ def main():
     parser.add_argument("--bootstrap-samples", type=int, default=BOOTSTRAP_SAMPLES)
     parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args()
+    output_paths = {args.json_output.expanduser().resolve(), args.counts_output.expanduser().resolve()}
+    input_paths = {
+        args.preflight.expanduser().resolve(),
+        args.provenance.expanduser().resolve(),
+        args.detail.expanduser().resolve(),
+    }
+    if len(output_paths) != 2 or output_paths & input_paths:
+        parser.error("JSON and counts outputs must be distinct from each other and all evidence inputs")
     try:
         _validate_frozen_bootstrap(args.bootstrap_samples, args.seed)
     except ValueError as exc:
