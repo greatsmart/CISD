@@ -701,7 +701,7 @@ verification report, the raw-event coverage report, and the raw/derived parity
 summary. It verifies the frozen window and source labels, pinned EA/Python
 revisions, tester metadata, integrity status, exact nine-file OHLC matrix,
 parity counts with zero mismatches, complete audit snapshots, zero unresolved
-events, and zero incomplete 12-bar primary and 24-bar maximum-horizon windows. Every OOS audit snapshot—not only snapshots containing a CISD shadow event—must map to its exact M5 confirmation candle. Reverse reconciliation is bounded to each symbol's observed tester-audit span; exported M5 bars after the tester's last audit snapshot are reported separately rather than misclassified as missing audit records.
+events, and zero incomplete 12-bar primary and 24-bar maximum-horizon windows. Every OOS audit snapshot—not only snapshots containing a CISD shadow event—must map to its exact M5 confirmation candle. Reverse reconciliation distinguishes internal missing snapshots from M5 bars before the first or after the last tester snapshot. Out-of-span bars are reported separately (not as internal missing rows), but the final coverage gate still fails until the audit span covers the full exported M5 evaluation range.
 
 The parity summary separates raw-reference and derived-context comparisons,
 reports both categories for each of the three symbols, and includes SHA-256
