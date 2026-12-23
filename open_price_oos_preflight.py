@@ -279,6 +279,87 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
           f"event_snapshots={parity.get('event_snapshots_complete')}/"
           f"{parity.get('audit_snapshots_complete')}")
 
+    # Re-open both parity artifacts from the exact run. A self-consistent JSON
+    # summary is not enough: the CSV bytes and their row-level counts must agree.
+    parity_artifacts_ok = False
+    parity_artifact_detail = "parity output paths, hashes or CSV contents are invalid"
+    try:
+        output_path = Path(parity["output"]).expanduser().resolve(strict=True)
+        mismatch_path = Path(parity["mismatch_output"]).expanduser().resolve(strict=True)
+        output_hashes = parity["output_sha256"]
+        expected_full_hash = output_hashes["parity_csv"]
+        expected_mismatch_hash = output_hashes["mismatch_csv"]
+        if not (
+            re.fullmatch(r"[0-9a-fA-F]{64}", str(expected_full_hash))
+            and re.fullmatch(r"[0-9a-fA-F]{64}", str(expected_mismatch_hash))
+            and output_path != mismatch_path
+        ):
+            raise ValueError("invalid parity artifact hash or colliding output paths")
+        actual_full_hash = hashlib.sha256(output_path.read_bytes()).hexdigest()
+        actual_mismatch_hash = hashlib.sha256(mismatch_path.read_bytes()).hexdigest()
+        if actual_full_hash != expected_full_hash or actual_mismatch_hash != expected_mismatch_hash:
+            raise ValueError("parity CSV SHA-256 differs from the parity summary")
+        required_columns = {"symbol", "field", "match"}
+        full_rows = 0
+        full_mismatches = 0
+        full_fields: dict[str, int] = {}
+        full_symbols: dict[str, int] = {}
+        for chunk in pd.read_csv(output_path, chunksize=100_000):
+            if not required_columns.issubset(chunk.columns):
+                raise ValueError("full parity CSV is missing symbol/field/match columns")
+            if chunk.empty:
+                continue
+            flags = chunk["match"].astype(str).str.strip().str.casefold().isin({"true", "1"})
+            full_rows += len(chunk)
+            failed = chunk.loc[~flags]
+            full_mismatches += len(failed)
+            for key, count in failed["field"].value_counts(dropna=False).items():
+                full_fields[str(key)] = full_fields.get(str(key), 0) + int(count)
+            for key, count in failed["symbol"].value_counts(dropna=False).items():
+                full_symbols[str(key)] = full_symbols.get(str(key), 0) + int(count)
+        mismatch_frame = pd.read_csv(mismatch_path)
+        if not required_columns.issubset(mismatch_frame.columns):
+            raise ValueError("mismatch-only CSV is missing symbol/field/match columns")
+        mismatch_flags = mismatch_frame["match"].astype(str).str.strip().str.casefold().isin({"true", "1"})
+        if bool(mismatch_flags.any()):
+            raise ValueError("mismatch-only CSV contains a passing comparison")
+        mismatch_fields = {
+            str(key): int(value)
+            for key, value in mismatch_frame["field"].value_counts(dropna=False).items()
+        }
+        mismatch_symbols = {
+            str(key): int(value)
+            for key, value in mismatch_frame["symbol"].value_counts(dropna=False).items()
+        }
+        parity_artifacts_ok = (
+            full_rows == parity.get("comparisons")
+            and full_mismatches == parity.get("mismatches")
+            and len(mismatch_frame) == parity.get("mismatch_rows")
+            and full_mismatches == len(mismatch_frame)
+            and full_fields == parity.get("mismatches_by_field")
+            and full_symbols == parity.get("mismatches_by_symbol")
+            and mismatch_fields == parity.get("mismatches_by_field")
+            and mismatch_symbols == parity.get("mismatches_by_symbol")
+            and full_mismatches == 0
+        )
+        parity_artifact_detail = (
+            f"full_rows={full_rows}/{parity.get('comparisons')}, "
+            f"full_mismatches={full_mismatches}, mismatch_rows={len(mismatch_frame)}, "
+            f"hashes_match={actual_full_hash == expected_full_hash and actual_mismatch_hash == expected_mismatch_hash}"
+        )
+    except (OSError, ValueError, KeyError, TypeError, pd.errors.ParserError) as exc:
+        parity_artifact_detail = str(exc)
+    check("parity_artifacts_integrity", parity_artifacts_ok, parity_artifact_detail)
+
+          f"snapshots={parity.get('audit_snapshots_complete')}/{parity.get('audit_snapshots_seen')}, "
+          f"raw={parity.get('raw_comparisons')} comparisons/{parity.get('raw_mismatches')} mismatches, "
+          f"derived={parity.get('derived_comparisons')} comparisons/{parity.get('derived_mismatches')} mismatches, "
+          f"per_symbol={json.dumps(per_symbol, sort_keys=True)}, "
+          f"derived_snapshots={parity.get('derived_snapshots_complete')}/"
+          f"{parity.get('audit_snapshots_complete')}, "
+          f"event_snapshots={parity.get('event_snapshots_complete')}/"
+          f"{parity.get('audit_snapshots_complete')}")
+
     manifest_log_hashes = {
         str(Path(item["path"]).expanduser().resolve()): item["sha256"]
         for item in audit_records if isinstance(item, dict) and item.get("path") and item.get("sha256")
