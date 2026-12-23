@@ -499,6 +499,34 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
             parity_report = json.loads(
                 Path(gate_reports["parity"]["path"]).expanduser().read_text(encoding="utf-8")
             )
+            ledger_coverage = latest_ledger_entry.get("coverage_window_counts", {})
+            ledger_coverage_keys = (
+                "complete_12_bar_windows", "incomplete_12_bar_windows",
+                "complete_24_bar_windows", "incomplete_24_bar_windows",
+                "events_with_confirmation_bar",
+            )
+            ledger_coverage_matches = (
+                isinstance(ledger_coverage, dict)
+                and all(
+                    type(coverage_report.get(key)) is int
+                    and coverage_report.get(key) >= 0
+                    and ledger_coverage.get(key) == coverage_report.get(key)
+                    for key in ledger_coverage_keys
+                )
+            )
+            ledger_snapshot_counts_match = (
+                type(coverage_report.get("audit_snapshots_seen")) is int
+                and coverage_report.get("audit_snapshots_seen") > 0
+                and type(coverage_report.get("complete_audit_snapshots")) is int
+                and coverage_report.get("complete_audit_snapshots") >= 0
+                and latest_ledger_entry.get("audit_snapshots_seen")
+                    == coverage_report.get("audit_snapshots_seen")
+                and latest_ledger_entry.get("complete_audit_snapshots")
+                    == coverage_report.get("complete_audit_snapshots")
+                and latest_ledger_entry.get("incomplete_audit_snapshots")
+                    == coverage_report.get("audit_snapshots_seen")
+                       - coverage_report.get("complete_audit_snapshots")
+            )
             coverage_inputs = coverage_report.get("input_sha256", {})
             parity_inputs = parity_report.get("input_sha256", {})
             expected_m5_hashes = {
@@ -633,6 +661,7 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
             files_current = (
                 manifest_hash == bindings["manifest_sha256"]
                 and reports_current and integrity_report_current and ledger_current
+                and ledger_coverage_matches and ledger_snapshot_counts_match
                 and coverage_valid and parity_valid
                 and integrity_recheck.get("integrity_pass") is True
                 and manifest_logs == audit_logs
