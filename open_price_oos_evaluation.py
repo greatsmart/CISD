@@ -589,6 +589,7 @@ def main():
         "counts_output_sha256": hashlib.sha256(args.counts_output.read_bytes()).hexdigest(),
         "audit_logs_sha256": provenance_report["inputs_sha256"]["audit_logs"],
         "ohlc_data_sha256": provenance_report["inputs_sha256"]["ohlc_data"],
+        "manifest_ohlc_data_sha256": preflight_report["evidence_bindings"]["ohlc_data"],
     }
     args.json_output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(json.dumps({
