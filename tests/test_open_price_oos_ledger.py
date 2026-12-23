@@ -233,7 +233,7 @@ def test_ledger_rejects_self_consistent_regression_in_collection_progress(
     second["entry_sha256"] = _entry_hash(second)
     ledger = tmp_path / "regression.jsonl"
     ledger.write_text(
-        json.dumps(first) + "\\n" + json.dumps(second) + "\\n",
+        json.dumps(first) + chr(10) + json.dumps(second) + chr(10),
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match=message):
