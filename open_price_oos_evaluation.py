@@ -249,6 +249,37 @@ def _zero_int(value) -> bool:
     return type(value) is int and value == 0
 
 
+def _parity_outputs_valid(report: dict) -> bool:
+    outputs = report.get("output_sha256", {})
+    output_paths = {
+        "parity_csv": report.get("output"),
+        "mismatch_csv": report.get("mismatch_output"),
+    }
+    if set(outputs) != set(output_paths):
+        return False
+    resolved = []
+    for key, raw_path in output_paths.items():
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            return False
+        path = Path(raw_path).expanduser()
+        if not path.is_file() or not _sha256(outputs.get(key)):
+            return False
+        try:
+            actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            return False
+        if actual != outputs[key]:
+            return False
+        resolved.append(path.resolve())
+    if len(set(resolved)) != 2:
+        return False
+    return (
+        report.get("mismatch_rows") == report.get("mismatches")
+        and sum(report.get("mismatches_by_field", {}).values()) == report.get("mismatches")
+        and sum(report.get("mismatches_by_symbol", {}).values()) == report.get("mismatches")
+    )
+
+
 def _require_passed_preflight(path: Path, now_utc=None) -> dict:
     now = pd.Timestamp.now(tz="UTC") if now_utc is None else pd.Timestamp(now_utc)
     now = now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
@@ -440,6 +471,7 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
                 and parity_report.get("event_snapshots_complete")
                     == parity_report.get("audit_snapshots_complete")
                 and per_symbol_valid
+                and _parity_outputs_valid(parity_report)
                 and parity_inputs.get("audit_logs") == audit_logs
                 and parity_inputs.get("ohlc_data") == ohlc_data
             )
