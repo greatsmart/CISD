@@ -104,16 +104,16 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
             forward_index = frame.index[pos + 1:pos + MAX_HORIZON + 1]
             available = len(forward_index)
             gaps = []
-            previous_close = event_time
+            previous_bar_open = event_time - pd.Timedelta(minutes=5)
             for bar_time in forward_index:
-                gap_minutes = (bar_time - previous_close).total_seconds() / 60.0
+                gap_minutes = (bar_time - previous_bar_open).total_seconds() / 60.0
                 if gap_minutes > 5.0:
                     gaps.append({
-                        "after_utc": previous_close.isoformat(),
+                        "after_bar_open_utc": previous_bar_open.isoformat(),
                         "next_bar_open_utc": bar_time.isoformat(),
-                        "gap_minutes": gap_minutes,
+                        "open_to_open_gap_minutes": gap_minutes,
                     })
-                previous_close = bar_time + pd.Timedelta(minutes=5)
+                previous_bar_open = bar_time
             next_position = pos + 1 + available
             next_available = (
                 frame.index[next_position].isoformat()
