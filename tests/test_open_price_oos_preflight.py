@@ -65,6 +65,7 @@ def _evidence(tmp_path):
     manifest["audit_logs"] = audit_records
     manifest_path = _write_json(tmp_path / "manifest.json", manifest)
     integrity_path = _write_json(tmp_path / "integrity.json", {
+        "manifest": str(manifest_path.resolve()),
         "integrity_pass": True, "files_checked": 17, "files_verified": 17, "failures": [],
     })
     audit_hashes = {str(path.resolve()): _sha(path) for path in log_paths}
@@ -72,6 +73,9 @@ def _evidence(tmp_path):
                  for symbol in ("EURUSD", "XAUUSD", "BTCUSD")}
     coverage_path = _write_json(tmp_path / "coverage.json", {
         "input_sha256": {"audit_logs": audit_hashes, "m5_data": m5_hashes},
+        "evaluation_window_start_utc": "2026-12-20T00:00:00+00:00",
+        "evaluation_window_end_exclusive_utc": "2027-03-20T00:00:00+00:00",
+        "primary_horizon_m5_bars": 12,
         "coverage_pass": True, "audit_snapshots_seen": 100,
         "complete_audit_snapshots": 100, "unresolved_events": 0,
         "incomplete_12_bar_windows": 0, "pre_fvg_shadow_events_reconciled": 20,
