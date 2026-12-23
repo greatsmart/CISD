@@ -39,7 +39,7 @@ def test_progress_report_ready_status_requires_elapsed_window_and_complete_tails
         _audit(stamp="2027.03.19T23:55"), 1, data,
         now_utc=pd.Timestamp("2027-03-20T03:00:00Z"),
     )
-    assert report["readiness_blockers"] == [], report["readiness_blockers"]
+    assert report["readiness_blockers"] == [], {"blockers": report["readiness_blockers"], "m5": report["m5_timestamp_coverage_by_symbol"], "required": report["evaluation_window_utc"]["ohlc_required_through"]}
     assert report["collection_status"] == "READY_FOR_FINAL_GATES"
     assert report["checks"]["all_m5_tails_reach_required_timestamp"] is True
     assert report["checks"]["all_pre_fvg_events_have_12_and_24_bar_windows"] is True
