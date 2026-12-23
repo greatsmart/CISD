@@ -501,6 +501,8 @@ artifacts from the frozen run):
 ```powershell
 python .\open_price_oos_manifest.py `
   --ea-source ".\CISD_Master_EA.mq5" `
+  --ea-binary ".\CISD_Master_EA.ex5" `
+  --compile-report ".\MetaEditor_compile_report.txt" `
   --source "open_price_engine.py=.\open_price_engine.py" `
   --source "open_price_parity.py=.\open_price_parity.py" `
   --source "open_price_event_study.py=.\open_price_event_study.py" `
