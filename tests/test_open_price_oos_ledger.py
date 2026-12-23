@@ -160,3 +160,33 @@ def test_ledger_rejects_unexpected_outcome_field_even_with_valid_hash(tmp_path):
     path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="invalid fields"):
         verify_ledger(path)
+
+
+
+def test_ledger_records_collection_state_transition_with_unchanged_inputs(tmp_path):
+    progress = tmp_path / "progress.json"
+    ledger = tmp_path / "ledger.jsonl"
+    progress.write_text(json.dumps(report()), encoding="utf-8")
+    first = append_progress(progress, ledger)
+    changed_state = report("2027-03-20T00:05:00+00:00")
+    changed_state["collection_status"] = "EVIDENCE_INCOMPLETE"
+    changed_state["readiness_blockers"] = ["INCOMPLETE_12_BAR_WINDOWS"]
+    progress.write_text(json.dumps(changed_state), encoding="utf-8")
+    second = append_progress(progress, ledger)
+    assert first["appended"] is True
+    assert second["appended"] is True
+    assert second["sequence"] == 2
+    assert verify_ledger(ledger)["entries"] == 2
+
+
+def test_ledger_rejects_ready_status_with_blockers():
+    value = report("2027-03-20T00:05:00+00:00")
+    value["collection_status"] = "READY_FOR_FINAL_GATES"
+    with pytest.raises(ValueError, match="status and readiness_blockers are inconsistent"):
+        build_entry(value)
+
+
+def test_ledger_rejects_collecting_status_after_window_end():
+    value = report("2027-03-20T00:05:00+00:00")
+    with pytest.raises(ValueError, match="status is inconsistent with the frozen evaluation window"):
+        build_entry(value)
