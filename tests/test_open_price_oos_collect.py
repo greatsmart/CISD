@@ -239,3 +239,72 @@ def test_collection_cycle_accepts_single_combined_audit_log(tmp_path, monkeypatc
     )
     assert result["ledger"]["appended"] is True
     assert result["ledger_entries_after"] == 1
+
+
+
+def test_idempotent_collection_preserves_existing_progress_snapshot(tmp_path, monkeypatch):
+    audits, data = _inputs(tmp_path)
+    _patch_collection(monkeypatch)
+    progress = tmp_path / "progress.json"
+    ledger = tmp_path / "collection.jsonl"
+    timestamp = pd.Timestamp("2026-12-23T20:00:00Z")
+    collect.run_collection_cycle(
+        audit_logs=audits, data_files=data, progress_path=progress,
+        ledger_path=ledger, now_utc=timestamp,
+    )
+    original_progress = progress.read_bytes()
+    result = collect.run_collection_cycle(
+        audit_logs=audits, data_files=data, progress_path=progress,
+        ledger_path=ledger, now_utc=timestamp,
+    )
+    assert result["ledger"]["appended"] is False
+    assert progress.read_bytes() == original_progress
+    assert verify_ledger(ledger)["entries"] == 1
+
+
+def test_collection_append_failure_preserves_last_good_progress(tmp_path, monkeypatch):
+    audits, data = _inputs(tmp_path)
+    _patch_collection(monkeypatch)
+    progress = tmp_path / "progress.json"
+    ledger = tmp_path / "collection.jsonl"
+    collect.run_collection_cycle(
+        audit_logs=audits, data_files=data, progress_path=progress,
+        ledger_path=ledger, now_utc=pd.Timestamp("2026-12-23T20:00:00Z"),
+    )
+    original_progress = progress.read_bytes()
+    audits[0].write_text("changed audit evidence\n", encoding="utf-8")
+
+    def fail_append(*args, **kwargs):
+        raise OSError("simulated ledger write failure")
+
+    monkeypatch.setattr(collect, "append_progress", fail_append)
+    with pytest.raises(OSError, match="simulated ledger write failure"):
+        collect.run_collection_cycle(
+            audit_logs=audits, data_files=data, progress_path=progress,
+            ledger_path=ledger, now_utc=pd.Timestamp("2026-12-23T20:05:00Z"),
+        )
+    assert progress.read_bytes() == original_progress
+    assert verify_ledger(ledger)["entries"] == 1
+    assert not list(tmp_path.glob(".progress.json.*.tmp"))
+
+
+def test_collection_discards_snapshot_if_input_changes_during_parse(tmp_path, monkeypatch):
+    audits, data = _inputs(tmp_path)
+    _patch_collection(monkeypatch)
+
+    def mutate_during_parse(paths):
+        result = ([{"symbol": "EURUSD", "asof_utc": "2026.12.23T19:25",
+                    "_tag_fields": {}}], 1)
+        paths[0].write_text("mutated during parse\n", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(collect, "parse_audit_logs", mutate_during_parse)
+    progress = tmp_path / "progress.json"
+    ledger = tmp_path / "collection.jsonl"
+    with pytest.raises(RuntimeError, match="input evidence changed during collection"):
+        collect.run_collection_cycle(
+            audit_logs=audits, data_files=data, progress_path=progress,
+            ledger_path=ledger, now_utc=pd.Timestamp("2026-12-23T20:00:00Z"),
+        )
+    assert not progress.exists()
+    assert not ledger.exists()
