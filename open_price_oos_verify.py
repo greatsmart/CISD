@@ -110,7 +110,7 @@ def main() -> None:
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         parser.error(str(exc))
     args.json_output.parent.mkdir(parents=True, exist_ok=True)
-    args.json_output.write_text(json.dumps(result, indent=2) + "\\n", encoding="utf-8")
+    args.json_output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
     if not result["integrity_pass"]:
         raise SystemExit(1)
