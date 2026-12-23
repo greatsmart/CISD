@@ -394,3 +394,18 @@ Interpretation constraints:
   the same definitions, horizons, cohort labels, bootstrap settings and
   broker feed. Do not alter weights, thresholds or execution rules using the
   evaluation period.
+
+## Phase 6 preregistered out-of-sample evaluation
+
+The frozen protocol is in
+[`OPEN_PRICE_OOS_PREREGISTRATION.md`](OPEN_PRICE_OOS_PREREGISTRATION.md),
+with a machine-readable companion at
+[`OPEN_PRICE_OOS_PREREGISTRATION.json`](OPEN_PRICE_OOS_PREREGISTRATION.json).
+It fixes the evaluation window (2026-12-20 through 2027-03-19 UTC), primary
+12-bar ALIGNED-versus-OPPOSED contrast, per-symbol non-overlapping selection,
+equal symbol weighting, global UTC-day cluster bootstrap, minimum evidence
+requirements and interpretation rule. The development sample is not pooled
+into the evaluation. Do not run or inspect evaluation outcomes before the
+frozen build and protocol are confirmed. A positive event-study result remains
+non-trade evidence and requires independent replication plus completed-trade
+validation.
