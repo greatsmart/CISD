@@ -71,7 +71,7 @@ def _validate_input_hashes(hashes, label):
         for path, value in audit_hashes.items()
     ):
         raise ValueError(f"{label} contains an invalid audit-log SHA-256")
-    if len(set(audit_hashes.values())) != len(audit_hashes):
+    if len({value.lower() for value in audit_hashes.values()}) != len(audit_hashes):
         raise ValueError(f"{label} contains duplicate audit-log content hashes")
     m5_hashes = hashes["m5_data"]
     if not isinstance(m5_hashes, dict) or set(m5_hashes) != {f"{symbol}:M5" for symbol in SYMBOLS}:
@@ -99,7 +99,7 @@ def _same_collection_snapshot(previous, report):
 
 def _validate_snapshot_fields(snapshot, label):
     status = snapshot.get("collection_status")
-    if status not in COLLECTION_STATUSES:
+    if not isinstance(status, str) or status not in COLLECTION_STATUSES:
         raise ValueError(f"{label} has an unsupported collection_status")
     if not isinstance(snapshot.get("readiness_blockers"), list) or any(
         not isinstance(item, str) or not item for item in snapshot["readiness_blockers"]
