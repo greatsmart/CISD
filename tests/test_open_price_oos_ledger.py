@@ -67,3 +67,25 @@ def test_ledger_does_not_append_identical_input_snapshot_twice(tmp_path):
     assert second["appended"] is False
     assert second["sequence"] == 1
     assert verify_ledger(ledger)["entries"] == 1
+
+
+
+def test_ledger_rejects_malformed_input_sha256(tmp_path):
+    value = report()
+    value["input_sha256"]["m5_data"]["EURUSD:M5"] = "not-a-sha"
+    with pytest.raises(ValueError, match="invalid M5 SHA-256"):
+        build_entry(value)
+
+
+def test_ledger_rejects_timezone_naive_collection_timestamps():
+    value = report()
+    value["generated_at_utc"] = "2026-12-23T19:30:00"
+    with pytest.raises(ValueError, match="UTC offset"):
+        build_entry(value)
+
+
+def test_ledger_rejects_non_object_jsonl_entry(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    path.write_text("[]\\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="must be a JSON object"):
+        verify_ledger(path)
