@@ -154,6 +154,21 @@ def _validate_snapshot_fields(snapshot, label):
         for key, value in coverage.items()
     ):
         raise ValueError(f"{label} coverage_window_counts must contain non-negative integer counts")
+    reconciliations = (
+        ("matched_m5_audit_snapshots", "missing_audit_snapshots", "expected_m5_audit_snapshots"),
+        ("audit_snapshots_with_m5_confirmation", "unresolved_audit_snapshots", "audit_snapshots_in_evaluation_window"),
+        ("complete_12_bar_windows", "incomplete_12_bar_windows", "events_with_confirmation_bar"),
+        ("complete_24_bar_windows", "incomplete_24_bar_windows", "events_with_confirmation_bar"),
+    )
+    for left, right, total in reconciliations:
+        present = (left in coverage, right in coverage, total in coverage)
+        if any(present) and not all(present):
+            raise ValueError(f"{label} coverage counters are missing members of {left}+{right}={total}")
+        if all(present) and coverage[left] + coverage[right] != coverage[total]:
+            raise ValueError(f"{label} coverage counters do not reconcile: {left}+{right}!={total}")
+    if "complete_12_bar_windows" in coverage and "complete_24_bar_windows" in coverage:
+        if coverage["complete_12_bar_windows"] > coverage["complete_24_bar_windows"]:
+            raise ValueError(f"{label} 12-bar complete windows exceed 24-bar complete windows")
 
     tails = snapshot.get("m5_timestamp_coverage_by_symbol")
     if not isinstance(tails, dict) or set(tails) != set(SYMBOLS):
