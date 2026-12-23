@@ -5,6 +5,7 @@ from pathlib import Path
 
 from open_price_oos_manifest import build_manifest
 from open_price_oos_verify import verify_manifest
+from open_price_oos_ledger import build_entry, verify_ledger
 
 
 def evidence_files(tmp_path: Path):
@@ -171,3 +172,44 @@ def evidence_files(tmp_path: Path):
         ohlc_data,
         ohlc_paths,
     )
+
+
+
+def collection_ledger_binding(tmp_path: Path, audit_hashes: dict, ohlc_hashes: dict) -> dict:
+    """Build a final, outcome-blind ledger fixture bound to the test evidence."""
+    ledger_path = tmp_path / "collection_ledger.jsonl"
+    m5_hashes = {
+        f"{symbol}:M5": ohlc_hashes[f"{symbol}:M5"]
+        for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+    }
+    progress = {
+        "protocol": "CISD Open Price Engine Phase 6",
+        "report_type": "collection_progress_only",
+        "generated_at_utc": "2027-03-20T03:00:00+00:00",
+        "evaluation_window_utc": {
+            "start_inclusive": "2026-12-20T00:00:00+00:00",
+            "end_exclusive": "2027-03-20T00:00:00+00:00",
+            "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+        },
+        "collection_status": "READY_FOR_FINAL_GATES",
+        "readiness_blockers": [],
+        "outcome_values_read": False,
+        "evaluator_authorized": False,
+        "input_sha256": {"audit_logs": audit_hashes, "m5_data": m5_hashes},
+        "m5_timestamp_coverage_by_symbol": {
+            symbol: {"latest_timestamp_utc": "2027-03-20T02:00:00+00:00"}
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+        },
+    }
+    entry = build_entry(progress)
+    ledger_path.write_text(
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    verified = verify_ledger(ledger_path)
+    return {
+        "path": str(ledger_path.resolve()),
+        "sha256": hashlib.sha256(ledger_path.read_bytes()).hexdigest(),
+        "entries": verified["entries"],
+        "last_entry_sha256": verified["last_entry_sha256"],
+    }
