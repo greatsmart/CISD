@@ -197,8 +197,10 @@ def run_collection_cycle(
             previous_tail = previous_tail.tz_localize("UTC") if previous_tail.tzinfo is None else previous_tail.tz_convert("UTC")
             if current_tail < previous_tail:
                 raise ValueError(f"{symbol} M5 tail regressed; progress snapshot not replaced")
-        if not same_inputs and current_time <= previous_time:
-            raise ValueError("collection timestamp must advance beyond the existing ledger")
+        if current_time < previous_time or (
+            not same_inputs and current_time == previous_time
+        ):
+            raise ValueError("collection timestamp must not regress and must advance for changed evidence")
 
     previous_progress = (
         resolved_progress.read_bytes() if resolved_progress.exists() else None
