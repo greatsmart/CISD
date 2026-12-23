@@ -164,15 +164,15 @@ def test_coverage_cli_loads_timestamp_only_csvs(tmp_path, monkeypatch):
     audit_args = []
     for index in range(3):
         log = tmp_path / f"audit_{index}.log"
-        log.write_text(f"split-{index}\\n", encoding="utf-8")
+        log.write_text(f"split-{index}\n", encoding="utf-8")
         audit_args.extend(["--audit-log", str(log)])
     data_args = []
     for symbol in ("EURUSD", "XAUUSD", "BTCUSD"):
         path = tmp_path / f"{symbol}_M5.csv"
         path.write_text(
-            "timestamp\\n"
-            "2026-12-20T00:00:00Z\\n"
-            "2026-12-20T00:05:00Z\\n",
+            "timestamp\n"
+            "2026-12-20T00:00:00Z\n"
+            "2026-12-20T00:05:00Z\n",
             encoding="utf-8",
         )
         data_args.extend(["--data", f"{symbol}:M5={path}"])
