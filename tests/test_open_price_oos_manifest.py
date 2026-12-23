@@ -34,13 +34,14 @@ def _fixture(tmp_path: Path):
     }
     specs = file("symbol_specs.json", '{"EURUSD":{"digits":5}}\n')
     protocol = file("protocol.json", "{\"protocol\":\"CISD Open Price Engine Phase 6\",\"version\":\"1.0\",\"status\":\"FROZEN_BEFORE_EVALUATION\",\"development_period_utc\":{\"start\":\"2026-12-01T00:00:00Z\",\"end\":\"2026-12-19T23:59:59Z\"},\"evaluation_period_utc\":{\"start\":\"2026-12-20T00:00:00Z\",\"end\":\"2027-03-19T23:59:59Z\",\"ohlc_data_required_through\":\"2027-03-20T02:00:00Z\"},\"symbols\":[\"EURUSD\",\"XAUUSD\",\"BTCUSD\"],\"timeframe\":\"M5\",\"event_population\":\"direction-specific pre-FVG CISD shadow events\",\"event_reference\":\"closed M5 confirmation candle close\",\"forward_window_starts\":\"next M5 candle\",\"primary\":{\"labels\":[\"ALIGNED\",\"OPPOSED\"],\"horizon_m5_bars\":12,\"outcome\":\"directional_return_atr\",\"selection\":\"horizon-specific greedy non-overlapping per symbol\",\"symbol_weighting\":\"equal weight across EURUSD, XAUUSD, BTCUSD\",\"effect\":\"mean ALIGNED return minus mean OPPOSED return\",\"bootstrap\":{\"method\":\"UTC-day cluster bootstrap\",\"resampling_scope\":\"global UTC days; preserve all symbols and both labels within each sampled day\",\"samples\":5000,\"seed\":20261223,\"confidence_level\":0.95,\"interval\":\"two-sided percentile\"},\"minimum_evidence\":{\"distinct_utc_event_days\":30,\"events_per_primary_label_overall\":30,\"events_per_primary_label_per_symbol\":10,\"bootstrap_replicates_with_both_labels_for_every_symbol_pct\":95},\"support_rule\":{\"minimum_effect_atr\":0.1,\"confidence_interval_lower_bound_gt\":0,\"positive_symbol_effects_minimum\":2}},\"secondary_horizons_m5_bars\":[1,3,6,24],\"alignment_labels\":[\"ALIGNED\",\"OPPOSED\",\"NON_DIRECTIONAL\",\"TRANSITIONING\",\"INSUFFICIENT\"],\"frozen\":{\"open_price_weights\":true,\"score_thresholds\":true,\"label_thresholds\":true,\"atr_method\":\"MT5-compatible SMA of true range\",\"event_definition\":true,\"execution_rules\":true}}" + "\n")
-    return ea, sources, logs, data, specs, protocol
+    return ea, sources, logs, data, specs, protocol, ea_binary, compile_report
 
 
 def _build(fixture, **overrides):
-    ea, sources, logs, data, specs, protocol = fixture
+    ea, sources, logs, data, specs, protocol, ea_binary, compile_report = fixture
     args = {
-        "ea_source": ea, "sources": sources, "audit_logs": logs,
+        "ea_source": ea, "ea_binary": ea_binary, "compile_report": compile_report,
+        "sources": sources, "audit_logs": logs,
         "data_files": data, "symbol_specs": specs, "protocol": protocol,
         "ea_commit": "a" * 40, "python_commit": "b" * 40,
         "tester_build": "MetaTrader 5 build 0000", "broker": "Demo Broker",
@@ -124,3 +125,18 @@ def test_manifest_rejects_non_real_tick_model(tmp_path):
     fixture = _fixture(tmp_path)
     with pytest.raises(ValueError, match="Every tick based on real ticks"):
         _build(fixture, test_model="1 minute OHLC")
+
+
+def test_manifest_rejects_compile_report_with_warnings(tmp_path):
+    fixture = list(_fixture(tmp_path))
+    fixture[7].write_text("1 errors, 0 warnings", encoding="utf-8")
+    with pytest.raises(ValueError, match="exactly one"):
+        _build(tuple(fixture))
+
+
+def test_manifest_requires_compiled_ex5_binary(tmp_path):
+    fixture = list(_fixture(tmp_path))
+    fixture[6].rename(tmp_path / "CISD_Master_EA.bin")
+    fixture[6] = tmp_path / "CISD_Master_EA.bin"
+    with pytest.raises(ValueError, match="compiled .ex5"):
+        _build(tuple(fixture))
