@@ -224,11 +224,15 @@ def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
     bindings = preflight.get("evidence_bindings", {})
     inputs = provenance.get("inputs_sha256", {})
     outputs = provenance.get("outputs_sha256", {})
+    if not all(isinstance(value, dict) for value in (bindings, inputs, outputs)):
+        raise ValueError("event-study provenance is missing structured evidence bindings")
     expected_m5 = {
         f"{symbol}:M5": bindings.get("ohlc_data", {}).get(f"{symbol}:M5")
         for symbol in SYMBOLS
     }
     detail_record = outputs.get("detail", {})
+    if not isinstance(detail_record, dict):
+        raise ValueError("event-study provenance is missing detail output hash")
     try:
         detail_hash = hashlib.sha256(detail_path.read_bytes()).hexdigest()
     except OSError as exc:
