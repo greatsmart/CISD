@@ -103,11 +103,14 @@ def verify_manifest(manifest_path: Path) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True, type=Path)
+    parser.add_argument("--json-output", type=Path, default=Path("open_price_oos_integrity.json"))
     args = parser.parse_args()
     try:
         result = verify_manifest(args.manifest)
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         parser.error(str(exc))
+    args.json_output.parent.mkdir(parents=True, exist_ok=True)
+    args.json_output.write_text(json.dumps(result, indent=2) + "\\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
     if not result["integrity_pass"]:
         raise SystemExit(1)
