@@ -34,7 +34,7 @@ REQUIRED_PREFLIGHT_CHECKS = {
     "tester_metadata_present", "manifest_integrity", "ohlc_matrix_complete",
     "EURUSD_m5_tail", "XAUUSD_m5_tail", "BTCUSD_m5_tail",
     "evaluation_window_elapsed", "ohlc_tail_complete", "raw_and_derived_parity",
-    "coverage_input_hash_binding", "parity_input_hash_binding", "raw_event_coverage",
+    "coverage_input_hash_binding", "parity_input_hash_binding", "parity_artifacts_integrity", "raw_event_coverage",
     "collection_ledger_integrity",
 }
 BOOTSTRAP_SAMPLES = 5000
