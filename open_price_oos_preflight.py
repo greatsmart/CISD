@@ -111,6 +111,16 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     )
     check("runtime_environment_pinned", runtime_ok,
           json.dumps(runtime, sort_keys=True))
+    ea_artifacts = manifest.get("ea_artifacts", {})
+    compiled_ea_ok = (
+        isinstance(ea_artifacts, dict)
+        and isinstance(ea_artifacts.get("binary"), dict)
+        and str(ea_artifacts["binary"].get("path", "")).lower().endswith(".ex5")
+        and isinstance(ea_artifacts.get("compile_report"), dict)
+        and bool(ea_artifacts["compile_report"].get("sha256"))
+    )
+    check("compiled_ea_artifacts_pinned", compiled_ea_ok,
+          json.dumps(ea_artifacts, sort_keys=True))
     audit_records = manifest.get("audit_logs", [])
     check("audit_log_manifest_complete",
           isinstance(audit_records, list) and len(audit_records) >= 3
