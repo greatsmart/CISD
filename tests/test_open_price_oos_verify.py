@@ -32,13 +32,13 @@ def _fixture(tmp_path: Path):
         for timeframe in ("M5", "D1", "W1")
     }
     specs = file("symbol_specs.json", '{"EURUSD":{"digits":5}}\n')
-    protocol = file("protocol.json", '{"version":"1.0"}\n')
+    protocol = file("protocol.json", "{\"protocol\":\"CISD Open Price Engine Phase 6\",\"version\":\"1.0\",\"status\":\"FROZEN_BEFORE_EVALUATION\",\"development_period_utc\":{\"start\":\"2026-12-01T00:00:00Z\",\"end\":\"2026-12-19T23:59:59Z\"},\"evaluation_period_utc\":{\"start\":\"2026-12-20T00:00:00Z\",\"end\":\"2027-03-19T23:59:59Z\",\"ohlc_data_required_through\":\"2027-03-20T02:00:00Z\"},\"symbols\":[\"EURUSD\",\"XAUUSD\",\"BTCUSD\"],\"timeframe\":\"M5\",\"event_population\":\"direction-specific pre-FVG CISD shadow events\",\"event_reference\":\"closed M5 confirmation candle close\",\"forward_window_starts\":\"next M5 candle\",\"primary\":{\"labels\":[\"ALIGNED\",\"OPPOSED\"],\"horizon_m5_bars\":12,\"outcome\":\"directional_return_atr\",\"selection\":\"horizon-specific greedy non-overlapping per symbol\",\"symbol_weighting\":\"equal weight across EURUSD, XAUUSD, BTCUSD\",\"effect\":\"mean ALIGNED return minus mean OPPOSED return\",\"bootstrap\":{\"method\":\"UTC-day cluster bootstrap\",\"resampling_scope\":\"global UTC days; preserve all symbols and both labels within each sampled day\",\"samples\":5000,\"seed\":20261223,\"confidence_level\":0.95,\"interval\":\"two-sided percentile\"},\"minimum_evidence\":{\"distinct_utc_event_days\":30,\"events_per_primary_label_overall\":30,\"events_per_primary_label_per_symbol\":10,\"bootstrap_replicates_with_both_labels_for_every_symbol_pct\":95},\"support_rule\":{\"minimum_effect_atr\":0.1,\"confidence_interval_lower_bound_gt\":0,\"positive_symbol_effects_minimum\":2}},\"secondary_horizons_m5_bars\":[1,3,6,24],\"alignment_labels\":[\"ALIGNED\",\"OPPOSED\",\"NON_DIRECTIONAL\",\"TRANSITIONING\",\"INSUFFICIENT\"],\"frozen\":{\"open_price_weights\":true,\"score_thresholds\":true,\"label_thresholds\":true,\"atr_method\":\"MT5-compatible SMA of true range\",\"event_definition\":true,\"execution_rules\":true}}" + "\n")
     manifest = build_manifest(
         ea_source=ea, sources=sources, audit_logs=logs, data_files=data,
         symbol_specs=specs, protocol=protocol, ea_commit="a" * 40,
         python_commit="b" * 40, tester_build="MT5 build 0000",
         broker="Demo Broker", account_server="Demo-Server",
-        tester_period="2026-12-20 through 2027-03-19 UTC", test_model="real ticks",
+        tester_period="2026-12-20T00:00:00Z/2027-03-19T23:59:59Z", test_model="Every tick based on real ticks",
     )
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
