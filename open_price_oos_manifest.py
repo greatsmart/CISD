@@ -191,7 +191,7 @@ def build_manifest(*, ea_source: Path, ea_binary: Path, compile_report: Path,
     extra_sources = sorted(set(sources).difference(REQUIRED_SOURCES))
     if missing_sources or extra_sources:
         raise ValueError(
-            "source labels must match the exact frozen set; "
+            "missing required source labels or unexpected source labels; "
             f"missing={missing_sources}, extra={extra_sources}"
         )
     expected_data = {(symbol, timeframe) for symbol in SYMBOLS for timeframe in TIMEFRAMES}
