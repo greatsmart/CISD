@@ -144,6 +144,8 @@ def run_collection_cycle(
         for symbol, path in resolved_data.items()
     }
     audit, snapshots_seen = parse_audit_logs(resolved_audits)
+    if int(snapshots_seen) <= 0:
+        raise ValueError("audit-log inputs contain no parseable Open Price audit snapshots")
     report = build_progress_report(
         audit, snapshots_seen, m5_data, now_utc=now_utc
     )
