@@ -700,6 +700,15 @@ def main():
     }
     if len(output_paths) != 3:
         parser.error("parity, summary JSON and mismatch CSV outputs must be distinct")
+    input_paths = {
+        path.expanduser().resolve() for path in args.audit_log
+    } | {
+        Path(spec.split("=", 1)[1]).expanduser().resolve()
+        for spec in args.data
+        if "=" in spec
+    }
+    if output_paths & input_paths:
+        parser.error("parity outputs must not overwrite audit logs or OHLC inputs")
     datasets = {}
     for spec in args.data:
         key, sep, filename = spec.partition("=")
