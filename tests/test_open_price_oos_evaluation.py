@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from open_price_oos_evaluation import build_oos_evaluation, _require_passed_preflight
+from open_price_oos_evaluation import build_oos_evaluation, _require_passed_preflight, _require_valid_provenance
 
 
 def _detail(days=30):
@@ -105,3 +105,69 @@ def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
     }
     passed.write_text(json.dumps(report), encoding="utf-8")
     assert _require_passed_preflight(passed) == report
+
+
+def _provenance_fixture(tmp_path):
+    import hashlib
+    import json
+
+    detail = tmp_path / "detail.csv"
+    detail.write_text("symbol,event_time_utc,direction,alignment,horizon_m5_bars,directional_return_atr\\n", encoding="utf-8")
+    detail_hash = hashlib.sha256(detail.read_bytes()).hexdigest()
+    audit_hashes = {f"/evidence/audit_part{i}.log": f"audit{i}" for i in range(1, 4)}
+    ohlc_hashes = {f"{symbol}:M5": f"{symbol.lower()}hash"
+                   for symbol in ("EURUSD", "XAUUSD", "BTCUSD")}
+    manifest_hash = "manifest-hash"
+    preflight = {
+        "preflight_pass": True, "evaluator_may_run": True,
+        "checks_passed": 12, "checks_total": 12,
+        "evidence_bindings": {
+            "manifest_sha256": manifest_hash,
+            "audit_logs": audit_hashes,
+            "ohlc_data": ohlc_hashes,
+        },
+    }
+    preflight_path = tmp_path / "preflight.json"
+    preflight_path.write_text(json.dumps(preflight), encoding="utf-8")
+    provenance = {
+        "schema": "cisd-open-price-event-study-provenance-v1",
+        "preflight_manifest_sha256": manifest_hash,
+        "audit_snapshots_seen": 100, "complete_audit_snapshots": 100,
+        "horizons_m5_bars": [1, 3, 6, 12, 24],
+        "inputs_sha256": {
+            "audit_logs": audit_hashes,
+            "ohlc_data": ohlc_hashes,
+        },
+        "outputs_sha256": {
+            "detail": {"path": str(detail.resolve()), "sha256": detail_hash},
+        },
+    }
+    provenance_path = tmp_path / "provenance.json"
+    provenance_path.write_text(json.dumps(provenance), encoding="utf-8")
+    return preflight_path, provenance_path, detail
+
+
+def test_evaluator_requires_provenance_bound_to_preflight_inputs(tmp_path):
+    paths = _provenance_fixture(tmp_path)
+    preflight, provenance, detail = _require_valid_provenance(*paths)
+    assert preflight["preflight_pass"] is True
+    assert provenance["schema"] == "cisd-open-price-event-study-provenance-v1"
+
+
+def test_evaluator_rejects_tampered_event_study_detail(tmp_path):
+    paths = list(_provenance_fixture(tmp_path))
+    paths[2].write_text(paths[2].read_text() + "EURUSD,2027-01-01T00:00:00Z,LONG,ALIGNED,12,1.0\\n", encoding="utf-8")
+    import pytest
+    with pytest.raises(ValueError, match="provenance does not match"):
+        _require_valid_provenance(*paths)
+
+
+def test_evaluator_rejects_provenance_from_different_raw_inputs(tmp_path):
+    paths = list(_provenance_fixture(tmp_path))
+    import json
+    provenance = json.loads(paths[1].read_text())
+    provenance["inputs_sha256"]["audit_logs"]["/evidence/audit_part1.log"] = "wrong"
+    paths[1].write_text(json.dumps(provenance), encoding="utf-8")
+    import pytest
+    with pytest.raises(ValueError, match="provenance does not match"):
+        _require_valid_provenance(*paths)
