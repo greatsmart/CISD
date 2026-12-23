@@ -190,3 +190,15 @@ def test_ledger_rejects_collecting_status_after_window_end():
     value = report("2027-03-20T00:05:00+00:00")
     with pytest.raises(ValueError, match="status is inconsistent with the frozen evaluation window"):
         build_entry(value)
+
+
+
+def test_ledger_rejects_self_consistent_entry_for_wrong_evaluation_window(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    entry = build_entry(report())
+    entry["evaluation_window_utc"]["end_exclusive"] = "2027-03-21T00:00:00+00:00"
+    from open_price_oos_ledger import _entry_hash
+    entry["entry_sha256"] = _entry_hash(entry)
+    path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="frozen OOS evaluation window"):
+        verify_ledger(path)
