@@ -151,13 +151,23 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     check("ohlc_tail_complete", tails_ok,
           "All three M5 exports must reach at least 2027-03-20 02:00 UTC")
 
+    def _positive_int(value) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+    def _zero_int(value) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and value == 0
+
+    def _nonnegative_int(value) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
     parity_complete = (
-        isinstance(parity.get("audit_snapshots_seen"), int)
+        _positive_int(parity.get("audit_snapshots_seen"))
+        and _nonnegative_int(parity.get("audit_snapshots_complete"))
         and parity.get("audit_snapshots_complete") == parity.get("audit_snapshots_seen")
-        and isinstance(parity.get("comparisons"), int)
-        and parity.get("comparisons") > 0
+        and _positive_int(parity.get("comparisons"))
+        and _nonnegative_int(parity.get("matches"))
         and parity.get("matches") == parity.get("comparisons")
-        and parity.get("mismatches") == 0
+        and _zero_int(parity.get("mismatches"))
     )
     audit_snapshots_by_symbol = parity.get("audit_snapshot_counts_by_symbol", {})
     derived_snapshots_by_symbol = parity.get("derived_snapshot_counts_by_symbol", {})
@@ -166,7 +176,7 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         and parity.get("event_snapshots_complete") == parity.get("audit_snapshots_complete")
         and isinstance(audit_snapshots_by_symbol, dict)
         and set(audit_snapshots_by_symbol) == set(SYMBOLS)
-        and all(isinstance(value, int) and value >= 0
+        and all(_nonnegative_int(value)
                 for value in audit_snapshots_by_symbol.values())
         and isinstance(derived_snapshots_by_symbol, dict)
         and set(derived_snapshots_by_symbol) == set(SYMBOLS)
@@ -181,10 +191,6 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         )
     )
     per_symbol = parity.get("comparisons_by_symbol", {})
-    def _positive_int(value) -> bool:
-        return isinstance(value, int) and not isinstance(value, bool) and value > 0
-    def _zero_int(value) -> bool:
-        return isinstance(value, int) and not isinstance(value, bool) and value == 0
     per_symbol_complete = (
         isinstance(per_symbol, dict)
         and set(per_symbol) == set(SYMBOLS)
@@ -197,13 +203,22 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
             for symbol in SYMBOLS
         )
     )
-    parity_complete = parity_complete and snapshot_records_complete and per_symbol_complete and (
-        isinstance(parity.get("raw_comparisons"), int)
-        and parity.get("raw_comparisons", 0) > 0
-        and isinstance(parity.get("derived_comparisons"), int)
-        and parity.get("derived_comparisons", 0) > 0
-        and parity.get("raw_mismatches") == 0
-        and parity.get("derived_mismatches") == 0
+    per_symbol_totals_match = (
+        isinstance(per_symbol, dict)
+        and sum(item.get("raw_comparisons", 0) for item in per_symbol.values()
+                if isinstance(item, dict)) == parity.get("raw_comparisons")
+        and sum(item.get("derived_comparisons", 0) for item in per_symbol.values()
+                if isinstance(item, dict)) == parity.get("derived_comparisons")
+        and sum(item.get("raw_mismatches", 0) for item in per_symbol.values()
+                if isinstance(item, dict)) == parity.get("raw_mismatches")
+        and sum(item.get("derived_mismatches", 0) for item in per_symbol.values()
+                if isinstance(item, dict)) == parity.get("derived_mismatches")
+    )
+    parity_complete = parity_complete and snapshot_records_complete and per_symbol_complete and per_symbol_totals_match and (
+        _positive_int(parity.get("raw_comparisons"))
+        and _positive_int(parity.get("derived_comparisons"))
+        and _zero_int(parity.get("raw_mismatches"))
+        and _zero_int(parity.get("derived_mismatches"))
         and parity.get("raw_comparisons", 0) + parity.get("derived_comparisons", 0)
             == parity.get("comparisons")
     )
