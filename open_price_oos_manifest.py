@@ -19,6 +19,10 @@ REQUIRED_SOURCES = (
     "open_price_parity.py",
     "open_price_event_study.py",
     "open_price_oos_evaluation.py",
+    "open_price_oos_coverage.py",
+    "open_price_oos_manifest.py",
+    "open_price_oos_verify.py",
+    "open_price_oos_preflight.py",
 )
 
 
