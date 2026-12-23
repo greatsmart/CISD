@@ -142,3 +142,10 @@ def test_manifest_requires_compiled_ex5_binary(tmp_path):
     fixture[6] = tmp_path / "CISD_Master_EA.bin"
     with pytest.raises(ValueError, match="compiled .ex5"):
         _build(tuple(fixture))
+
+
+def test_manifest_accepts_utf16_metaeditor_compile_report(tmp_path):
+    fixture = list(_fixture(tmp_path))
+    fixture[7].write_bytes("0 errors, 0 warnings".encode("utf-16"))
+    manifest = _build(tuple(fixture))
+    assert manifest["ea_artifacts"]["compile_report"]["size_bytes"] > 0
