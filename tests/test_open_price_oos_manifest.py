@@ -13,6 +13,8 @@ def _fixture(tmp_path: Path):
         return path
 
     ea = file("CISD_Master_EA.mq5", "void OnTick() {}\n")
+    ea_binary = file("CISD_Master_EA.ex5", "compiled EA binary")
+    compile_report = file("MetaEditor_compile_report.txt", "0 errors, 0 warnings, 1234 ms elapsed\n")
     sources = {
         label: file(label, f"# {label}\n")
         for label in (
