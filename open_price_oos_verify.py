@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,8 @@ def _records(manifest: dict) -> list[tuple[str, dict]]:
             ("EA source", manifest["sources"]["ea"]),
             ("symbol specifications", manifest["tester_environment"]["symbol_specs"]),
             ("preregistration", manifest["protocol"]["preregistration"]),
+            ("compiled EA binary", manifest["ea_artifacts"]["binary"]),
+            ("MetaEditor compile report", manifest["ea_artifacts"]["compile_report"]),
         ]
         records.extend(
             (f"Python source {label}", record)
@@ -90,8 +93,15 @@ def verify_manifest(manifest_path: Path) -> dict:
         raise ValueError("manifest is missing reproducible Python, package or timezone runtime metadata")
     try:
         _validate_preregistration(Path(manifest["protocol"]["preregistration"]["path"]))
+        ea_binary_path = Path(manifest["ea_artifacts"]["binary"]["path"])
+        compile_report_path = Path(manifest["ea_artifacts"]["compile_report"]["path"])
+        if ea_binary_path.suffix.casefold() != ".ex5":
+            raise ValueError("compiled EA artifact must be an .ex5 file")
+        compile_text = compile_report_path.read_text(encoding="utf-8-sig", errors="replace")
+        if len(re.findall(r"\\b0\\s+errors?\\s*,\\s*0\\s+warnings?\\b", compile_text, re.IGNORECASE)) != 1:
+            raise ValueError("MetaEditor compile report is not a unique zero-error/zero-warning result")
     except (KeyError, TypeError) as exc:
-        raise ValueError("manifest preregistration record is malformed") from exc
+        raise ValueError("manifest preregistration or compiled EA artifact record is malformed") from exc
 
     checked = []
     failures = []
