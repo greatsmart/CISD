@@ -91,3 +91,25 @@ def test_coverage_fails_when_audit_snapshots_are_incomplete():
     assert report["complete_audit_snapshots"] == 1
     assert report["audit_snapshots_seen"] == 2
     assert report["coverage_pass"] is False
+
+
+def test_coverage_rejects_unmatched_non_shadow_audit_snapshot():
+    audit = [{
+        "symbol": "EURUSD", "asof_utc": "2026.12.20T00:10",
+        "_tag_fields": {},
+    }]
+    data = {
+        "EURUSD": _frame("2026-12-20 00:00", 20).drop(
+            pd.Timestamp("2026-12-20 00:05", tz="UTC")
+        ),
+        "XAUUSD": _frame("2026-12-20 00:00", 20),
+        "BTCUSD": _frame("2026-12-20 00:00", 20),
+    }
+    report = reconcile_coverage(audit, 1, data)
+    assert report["audit_snapshots_in_evaluation_window"] == 1
+    assert report["audit_snapshots_with_m5_confirmation"] == 0
+    assert report["unresolved_audit_snapshots"] == 1
+    assert report["coverage_pass"] is False
+    assert report["audit_snapshot_unresolved"][0]["reason"] == (
+        "AUDIT_SNAPSHOT_CONFIRMATION_BAR_NOT_FOUND"
+    )
