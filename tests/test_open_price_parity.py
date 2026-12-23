@@ -345,10 +345,10 @@ def test_compare_exposes_complete_raw_derived_and_per_symbol_totals(monkeypatch,
 def test_mismatch_report_contains_only_failed_rows_and_counts_by_field_symbol(tmp_path):
     parity_csv = tmp_path / "parity.csv"
     parity_csv.write_text(
-        "symbol,asof_utc,field,mql5,python,match,delta\\n"
-        "EURUSD,2026-12-01T00:00,d1_open,1.1,1.1,True,0\\n"
-        "EURUSD,2026-12-01T00:05,w1_status,MISSING,AVAILABLE,False,\\n"
-        "XAUUSD,2026-12-01T00:10,atr,2.0,2.1,False,-0.1\\n",
+        "symbol,asof_utc,field,mql5,python,match,delta\n"
+        "EURUSD,2026-12-01T00:00,d1_open,1.1,1.1,True,0\n"
+        "EURUSD,2026-12-01T00:05,w1_status,MISSING,AVAILABLE,False,\n"
+        "XAUUSD,2026-12-01T00:10,atr,2.0,2.1,False,-0.1\n",
         encoding="utf-8",
     )
     mismatch_csv = tmp_path / "mismatches.csv"
@@ -361,8 +361,6 @@ def test_mismatch_report_contains_only_failed_rows_and_counts_by_field_symbol(tm
         "mismatches_by_field": {"atr": 1, "w1_status": 1},
         "mismatches_by_symbol": {"EURUSD": 1, "XAUUSD": 1},
     }
-
-
 def test_mismatch_report_writes_header_only_when_parity_passes(tmp_path):
     parity_csv = tmp_path / "parity.csv"
     parity_csv.write_text(
