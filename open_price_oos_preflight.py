@@ -281,7 +281,13 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         and _zero_int(coverage.get("incomplete_12_bar_windows"))
         and _zero_int(coverage.get("incomplete_24_bar_windows"))
         and _positive_int(coverage.get("complete_24_bar_windows"))
+        and _positive_int(coverage.get("pre_fvg_shadow_events_reconciled"))
+        and _positive_int(coverage.get("events_with_confirmation_bar"))
         and coverage.get("pre_fvg_shadow_events_reconciled")
+            == coverage.get("events_with_confirmation_bar")
+        and coverage.get("complete_12_bar_windows")
+            == coverage.get("events_with_confirmation_bar")
+        and coverage.get("complete_24_bar_windows")
             == coverage.get("events_with_confirmation_bar")
     )
     check("raw_event_coverage",
