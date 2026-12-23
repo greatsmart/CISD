@@ -513,6 +513,7 @@ python .\open_price_oos_manifest.py `
   --source "open_price_oos_manifest.py=.\open_price_oos_manifest.py" `
   --source "open_price_oos_verify.py=.\open_price_oos_verify.py" `
   --source "open_price_oos_preflight.py=.\open_price_oos_preflight.py" `
+  --source "open_price_oos_result_verify.py=.\open_price_oos_result_verify.py" `
   --audit-log ".\new_audit_part1.log" `
   --audit-log ".\new_audit_part2.log" `
   --audit-log ".\new_audit_part3.log" `
