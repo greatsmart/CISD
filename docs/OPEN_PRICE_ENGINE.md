@@ -799,8 +799,9 @@ source file changes mid-run. It atomically publishes the progress report, then
 appends and verifies the ledger. If the append reports a failure, the runner
 restores the last known-good report. If the process is interrupted between
 publication and append, rerunning the same collection cycle safely completes
-the ledger append; the final evidence preflight still requires the report and
-ledger to agree. The runner never parses OHLC prices or forward outcomes and always reports
+the ledger append; the final evidence preflight binds the latest ledger entry
+to the exact audit-log and M5 hashes in the frozen evidence manifest. The
+runner never parses OHLC prices or forward outcomes and always reports
 `evaluator_authorized: false`. A collection status of
 `READY_FOR_FINAL_GATES` is not a substitute for final manifest, parity,
 coverage, integrity and preflight verification.
@@ -819,5 +820,9 @@ Verify the chain without appending:
 python .\\open_price_oos_ledger.py --verify-only --ledger .\\open_price_oos_collection_ledger.jsonl
 ```
 
-This is a tamper-evident hash chain, not a digital signature. Keep copies with
-the raw audit logs and OHLC exports. It never authorizes the evaluator.
+Every historical entry is checked against the frozen Phase 6 window,
+the exact metadata-only schema, all three M5 hashes and tails, unique audit-log
+hashes, monotonic collection time, and outcome-blind flags. Unknown fields are
+rejected so forward-return or event-study outcome fields cannot be smuggled
+into the ledger. This is a tamper-evident hash chain, not a digital signature.
+Keep copies with the raw audit logs and OHLC exports. It never authorizes the evaluator.
