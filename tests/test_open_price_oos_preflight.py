@@ -127,7 +127,7 @@ def _evidence(tmp_path):
     }
     entry = build_entry(progress)
     ledger_path.write_text(
-        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
     return manifest_path, integrity_path, coverage_path, parity_path, ledger_path
@@ -419,7 +419,7 @@ def test_preflight_blocks_ledger_bound_to_different_m5_export(tmp_path):
     entry["input_sha256"]["m5_data"]["EURUSD:M5"] = "0" * 64
     entry["entry_sha256"] = _entry_hash(entry)
     paths[4].write_text(
-        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
     result = _run(paths)
@@ -435,7 +435,7 @@ def test_preflight_blocks_collection_ledger_with_readiness_blockers(tmp_path):
     entry["readiness_blockers"] = ["INCOMPLETE_12_BAR_WINDOWS"]
     entry["entry_sha256"] = _entry_hash(entry)
     paths[4].write_text(
-        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
     result = _run(paths)
