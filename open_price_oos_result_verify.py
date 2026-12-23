@@ -23,13 +23,39 @@ from open_price_oos_evaluation import (
 
 
 def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.expanduser().read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.expanduser().open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _validate_distinct_result_inputs(paths: dict[str, Path]) -> None:
+    resolved = {
+        label: path.expanduser().resolve(strict=False)
+        for label, path in paths.items()
+    }
+    reverse: dict[Path, str] = {}
+    for label, path in resolved.items():
+        previous = reverse.get(path)
+        if previous is not None:
+            raise ValueError(
+                f"result verification inputs must be distinct: {previous} and {label} resolve to {path}"
+            )
+        reverse[path] = label
 
 
 def verify_oos_result(
     *, result_path: Path, preflight_path: Path, provenance_path: Path,
     detail_path: Path, counts_path: Path, now_utc=None,
 ) -> dict:
+    _validate_distinct_result_inputs({
+        "result": result_path,
+        "preflight": preflight_path,
+        "provenance": provenance_path,
+        "detail": detail_path,
+        "counts": counts_path,
+    })
     preflight, provenance = _require_valid_provenance(
         preflight_path, provenance_path, detail_path, now_utc=now_utc
     )
