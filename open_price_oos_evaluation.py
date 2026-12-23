@@ -126,8 +126,7 @@ def build_oos_evaluation(detail: pd.DataFrame, bootstrap_samples=BOOTSTRAP_SAMPL
         data["directional_return_atr"].to_numpy(dtype=float)
     ).all():
         raise ValueError("primary OOS event rows contain missing or non-finite outcomes")
-    event_minutes = data["event_time_utc"].astype("int64") // 60_000_000_000
-    if (event_minutes % 5 != 0).any():
+    if (data["event_time_utc"].dt.floor("5min") != data["event_time_utc"]).any():
         raise ValueError("primary OOS event timestamps must align to the M5 grid")
     data = _non_overlapping(data)
     data["_utc_day"] = data["event_time_utc"].dt.strftime("%Y-%m-%d")
