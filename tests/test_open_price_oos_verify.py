@@ -79,3 +79,14 @@ def test_verifier_rejects_incomplete_data_matrix(tmp_path):
         assert "exact 3-symbol" in str(exc)
     else:
         raise AssertionError("incomplete manifest was accepted")
+
+
+def test_verify_manifest_rejects_missing_runtime_environment(tmp_path):
+    import json
+    fixture = _fixture(tmp_path)
+    manifest_path = fixture[0]
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("runtime_environment", None)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="runtime metadata"):
+        verify_manifest(manifest_path)
