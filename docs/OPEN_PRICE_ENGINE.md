@@ -26,7 +26,7 @@ The frozen OOS evidence pipeline is implemented on
   preregistration and split tester logs. It now rejects any preregistration
   that differs from the frozen Phase 6 JSON protocol, an imprecise tester
   interval, or a non-real-tick test model.
-- The integrity verifier re-hashes every manifest file.
+- The integrity verifier re-hashes every manifest file and checks the compiled\n  binary/compile report and frozen preregistration contents. The preflight and\n  downstream OOS tools repeat this full verification before processing.
 - The parity command returns raw and derived comparison totals, per-symbol
   counts, and complete DERIVED/EVENTS snapshot counts in its JSON summary.
   The preflight checks that per-symbol totals reconcile to global totals,
