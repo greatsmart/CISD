@@ -135,8 +135,8 @@ def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
     passed = tmp_path / "passed.json"
     report = {
         "preflight_pass": True, "evaluator_may_run": True,
-        "checks_passed": 12, "checks_total": 12,
-        "checks": [{"check": f"gate_{i}", "passed": True} for i in range(12)],
+        "checks_passed": len(REQUIRED_PREFLIGHT_CHECKS), "checks_total": len(REQUIRED_PREFLIGHT_CHECKS),
+        "checks": [{"check": name, "passed": True} for name in sorted(REQUIRED_PREFLIGHT_CHECKS)],
         "evaluation_window_utc": {
             "start_inclusive": "2026-12-20T00:00:00+00:00",
             "end_exclusive": "2027-03-20T00:00:00+00:00",
@@ -169,8 +169,8 @@ def _provenance_fixture(tmp_path):
     }
     preflight = {
         "preflight_pass": True, "evaluator_may_run": True,
-        "checks_passed": 12, "checks_total": 12,
-        "checks": [{"check": f"gate_{i}", "passed": True} for i in range(12)],
+        "checks_passed": len(REQUIRED_PREFLIGHT_CHECKS), "checks_total": len(REQUIRED_PREFLIGHT_CHECKS),
+        "checks": [{"check": name, "passed": True} for name in sorted(REQUIRED_PREFLIGHT_CHECKS)],
         "evaluation_window_utc": {
             "start_inclusive": "2026-12-20T00:00:00+00:00",
             "end_exclusive": "2027-03-20T00:00:00+00:00",
@@ -253,8 +253,8 @@ def test_evaluator_rejects_preflight_with_false_check_even_if_counts_claim_pass(
     path = tmp_path / "preflight.json"
     report = {
         "preflight_pass": True, "evaluator_may_run": True,
-        "checks_passed": 12, "checks_total": 12,
-        "checks": [{"check": f"gate_{i}", "passed": i != 4} for i in range(12)],
+        "checks_passed": len(REQUIRED_PREFLIGHT_CHECKS), "checks_total": len(REQUIRED_PREFLIGHT_CHECKS),
+        "checks": [{"check": name, "passed": name != "raw_and_derived_parity"} for name in sorted(REQUIRED_PREFLIGHT_CHECKS)],
         "evaluation_window_utc": {
             "start_inclusive": "2026-12-20T00:00:00+00:00",
             "end_exclusive": "2027-03-20T00:00:00+00:00",
