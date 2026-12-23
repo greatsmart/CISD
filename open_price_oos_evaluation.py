@@ -440,6 +440,15 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
                 if line.strip()
             ]
             latest_ledger_entry = ledger_entries[-1] if ledger_entries else {}
+            try:
+                latest_ledger_time = pd.Timestamp(latest_ledger_entry.get("generated_at_utc"))
+                latest_ledger_time = (
+                    latest_ledger_time.tz_localize("UTC")
+                    if latest_ledger_time.tzinfo is None
+                    else latest_ledger_time.tz_convert("UTC")
+                )
+            except (TypeError, ValueError):
+                latest_ledger_time = pd.NaT
             expected_ledger_window = {
                 "start_inclusive": expected_window["start_inclusive"],
                 "end_exclusive": expected_window["end_exclusive"],
@@ -465,6 +474,8 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
                 and latest_ledger_entry.get("collection_status") == "READY_FOR_FINAL_GATES"
                 and latest_ledger_entry.get("readiness_blockers") == []
                 and latest_ledger_entry.get("evaluation_window_utc") == expected_ledger_window
+                and not pd.isna(latest_ledger_time)
+                and pd.Timestamp("2027-03-20T00:00:00Z") <= latest_ledger_time <= now
                 and latest_ledger_entry.get("input_sha256", {}).get("audit_logs") == audit_logs
                 and latest_ledger_entry.get("input_sha256", {}).get("m5_data") == {
                     f"{symbol}:M5": ohlc_data[f"{symbol}:M5"] for symbol in SYMBOLS
