@@ -237,6 +237,8 @@ def _require_passed_preflight(path: Path) -> dict:
     bindings = preflight.get("evidence_bindings", {})
     audit_logs = bindings.get("audit_logs", {}) if isinstance(bindings, dict) else {}
     ohlc_data = bindings.get("ohlc_data", {}) if isinstance(bindings, dict) else {}
+    gate_reports = bindings.get("gate_reports", {}) if isinstance(bindings, dict) else {}
+    expected_reports = {"integrity", "coverage", "parity"}
     expected_ohlc = {
         f"{symbol}:{timeframe}"
         for symbol in SYMBOLS for timeframe in ("M5", "D1", "W1")
@@ -252,6 +254,14 @@ def _require_passed_preflight(path: Path) -> dict:
     bindings_ok = (
         isinstance(bindings, dict)
         and _sha256(bindings.get("manifest_sha256"))
+        and isinstance(gate_reports, dict)
+        and set(gate_reports) == expected_reports
+        and all(
+            isinstance(record, dict)
+            and isinstance(record.get("path"), str) and bool(record.get("path"))
+            and _sha256(record.get("sha256"))
+            for record in gate_reports.values()
+        )
         and isinstance(audit_logs, dict)
         and len(audit_logs) >= 3
         and all(isinstance(key, str) and key and _sha256(value)
