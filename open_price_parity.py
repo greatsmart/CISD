@@ -510,9 +510,13 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
     candidate_shadow_snapshots = sum(
         "CISD_OPEN_PRICE_SIGNAL_SHADOW" in item["_lines"] for item in audit
     )
+    cisd_shadow_snapshots = sum(
+        "CISD_OPEN_PRICE_CISD_SHADOW" in item["_lines"] for item in audit
+    )
     return {"comparisons": comparisons, "matches": matches,
             "mismatches": mismatches,
-            "candidate_shadow_snapshots": candidate_shadow_snapshots}, len(audit), snapshot_count
+            "candidate_shadow_snapshots": candidate_shadow_snapshots,
+            "cisd_shadow_snapshots": cisd_shadow_snapshots}, len(audit), snapshot_count
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
