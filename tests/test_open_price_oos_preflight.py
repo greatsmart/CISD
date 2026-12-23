@@ -235,3 +235,15 @@ def test_preflight_blocks_incomplete_derived_snapshot_records(tmp_path):
     assert "raw_and_derived_parity" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
+
+
+def test_preflight_blocks_per_symbol_missing_event_audit_records(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text())
+    parity["derived_snapshot_counts_by_symbol"]["XAUUSD"]["event_snapshots"] -= 1
+    paths[3] = _write_json(tmp_path / "parity.json", parity)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_and_derived_parity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
