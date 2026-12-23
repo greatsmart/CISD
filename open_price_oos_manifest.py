@@ -65,6 +65,76 @@ def _parse_data(value: str) -> tuple[str, str, str]:
     return symbol, timeframe, path
 
 
+
+def _validate_preregistration(path: Path) -> None:
+    try:
+        protocol = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"preregistration cannot be read as JSON: {exc}") from exc
+    expected = {
+        "protocol": "CISD Open Price Engine Phase 6",
+        "version": "1.0",
+        "status": "FROZEN_BEFORE_EVALUATION",
+        "development_period_utc": {
+            "start": "2026-12-01T00:00:00Z",
+            "end": "2026-12-19T23:59:59Z",
+        },
+        "evaluation_period_utc": {
+            "start": "2026-12-20T00:00:00Z",
+            "end": "2027-03-19T23:59:59Z",
+            "ohlc_data_required_through": "2027-03-20T02:00:00Z",
+        },
+        "symbols": list(SYMBOLS),
+        "timeframe": "M5",
+        "event_population": "direction-specific pre-FVG CISD shadow events",
+        "event_reference": "closed M5 confirmation candle close",
+        "forward_window_starts": "next M5 candle",
+        "primary": {
+            "labels": ["ALIGNED", "OPPOSED"],
+            "horizon_m5_bars": 12,
+            "outcome": "directional_return_atr",
+            "selection": "horizon-specific greedy non-overlapping per symbol",
+            "symbol_weighting": "equal weight across EURUSD, XAUUSD, BTCUSD",
+            "effect": "mean ALIGNED return minus mean OPPOSED return",
+            "bootstrap": {
+                "method": "UTC-day cluster bootstrap",
+                "resampling_scope": "global UTC days; preserve all symbols and both labels within each sampled day",
+                "samples": 5000,
+                "seed": 20261223,
+                "confidence_level": 0.95,
+                "interval": "two-sided percentile",
+            },
+            "minimum_evidence": {
+                "distinct_utc_event_days": 30,
+                "events_per_primary_label_overall": 30,
+                "events_per_primary_label_per_symbol": 10,
+                "bootstrap_replicates_with_both_labels_for_every_symbol_pct": 95,
+            },
+            "support_rule": {
+                "minimum_effect_atr": 0.10,
+                "confidence_interval_lower_bound_gt": 0.0,
+                "positive_symbol_effects_minimum": 2,
+            },
+        },
+        "secondary_horizons_m5_bars": [1, 3, 6, 24],
+        "alignment_labels": [
+            "ALIGNED", "OPPOSED", "NON_DIRECTIONAL", "TRANSITIONING", "INSUFFICIENT"
+        ],
+        "frozen": {
+            "open_price_weights": True,
+            "score_thresholds": True,
+            "label_thresholds": True,
+            "atr_method": "MT5-compatible SMA of true range",
+            "event_definition": True,
+            "execution_rules": True,
+        },
+    }
+    if not isinstance(protocol, dict):
+        raise ValueError("preregistration must contain a JSON object")
+    for key, value in expected.items():
+        if protocol.get(key) != value:
+            raise ValueError(f"preregistration does not match the frozen Phase 6 protocol at field: {key}")
+
 def build_manifest(*, ea_source: Path, sources: dict[str, Path],
                    audit_logs: list[Path], data_files: dict[tuple[str, str], Path],
                    symbol_specs: Path, protocol: Path, ea_commit: str,
@@ -82,6 +152,7 @@ def build_manifest(*, ea_source: Path, sources: dict[str, Path],
         raise ValueError("ea_commit must be a full 40-character Git commit SHA")
     if not re.fullmatch(r"[0-9a-fA-F]{40}", python_commit):
         raise ValueError("python_commit must be a full 40-character Git commit SHA")
+    _validate_preregistration(protocol)
     if not all((tester_build, broker, account_server, tester_period, test_model)):
         raise ValueError("tester build, broker, server, period and model metadata are required")
     if "2026-12-20" not in tester_period or "2027-03-19" not in tester_period:
