@@ -309,6 +309,7 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
             for symbol, value in tails.items()
         },
         "evidence_bindings": {
+            "manifest_path": str(manifest_path.expanduser().resolve()),
             "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
             "gate_reports": {
                 "integrity": {
@@ -329,6 +330,11 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
                 key: record.get("sha256")
                 for key, record in data_records.items()
                 if isinstance(record, dict)
+            },
+            "ohlc_paths": {
+                key: str(Path(record["path"]).expanduser().resolve())
+                for key, record in data_records.items()
+                if isinstance(record, dict) and record.get("path")
             },
         },
         "safety": "Metadata and timestamp gate only. No event-study outcomes were read and the evaluator was not run.",
