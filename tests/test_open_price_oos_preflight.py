@@ -443,3 +443,14 @@ def test_preflight_blocks_collection_ledger_with_readiness_blockers(tmp_path):
     assert "collection_ledger_integrity" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
+
+
+
+def test_preflight_blocks_missing_collection_ledger(tmp_path):
+    paths = list(_evidence(tmp_path))
+    paths[4].unlink()
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "collection_ledger_integrity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
