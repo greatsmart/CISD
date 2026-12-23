@@ -134,7 +134,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ea-source", required=True, type=Path)
     parser.add_argument("--source", action="append", default=[], metavar="LABEL=PATH",
-                        help="Python source file; repeat for the four required labels")
+                        help="Python source file; repeat for all eight required labels")
     parser.add_argument("--audit-log", action="append", default=[], type=Path,
                         help="Split tester audit log; provide all parts")
     parser.add_argument("--data", action="append", default=[], metavar="SYMBOL:TF=PATH",
