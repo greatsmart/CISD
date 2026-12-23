@@ -99,6 +99,8 @@ def build_progress_report(
         == coverage["audit_snapshots_with_m5_confirmation"]
         and coverage["unresolved_audit_snapshots"] == 0
         and coverage["missing_audit_snapshots"] == 0
+        and coverage["m5_bars_after_audit_span"] == 0
+        and coverage["m5_bars_before_audit_span"] == 0
     )
     all_event_windows_complete = (
         coverage["unresolved_events"] == 0
@@ -117,6 +119,10 @@ def build_progress_report(
         readiness_blockers.append("UNRESOLVED_AUDIT_SNAPSHOTS")
     if coverage["missing_audit_snapshots"]:
         readiness_blockers.append("M5_BARS_MISSING_AUDIT_SNAPSHOTS")
+    if coverage["m5_bars_before_audit_span"]:
+        readiness_blockers.append("M5_BARS_BEFORE_FIRST_AUDIT_SNAPSHOT")
+    if coverage["m5_bars_after_audit_span"]:
+        readiness_blockers.append("M5_BARS_AFTER_LAST_AUDIT_SNAPSHOT")
     if coverage["audit_snapshots_in_evaluation_window"] != coverage["audit_snapshots_with_m5_confirmation"]:
         readiness_blockers.append("AUDIT_SNAPSHOT_CONFIRMATION_BAR_GAP")
     if coverage["unresolved_events"]:
@@ -189,7 +195,10 @@ def build_progress_report(
             "all_m5_bars_within_tester_audit_span_have_snapshots": (
                 coverage["missing_audit_snapshots"] == 0
             ),
-            "m5_bars_after_tester_audit_span_reported_separately": True,
+            "audit_span_covers_all_exported_m5_bars_in_evaluation_window": (
+                coverage["m5_bars_before_audit_span"] == 0
+                and coverage["m5_bars_after_audit_span"] == 0
+            ),
             "all_pre_fvg_events_have_12_and_24_bar_windows": bool(all_event_windows_complete),
             "no_unresolved_audit_snapshots": coverage["unresolved_audit_snapshots"] == 0,
             "all_audit_snapshots_have_confirmation_bars": (
