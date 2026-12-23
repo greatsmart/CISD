@@ -272,13 +272,15 @@ def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
         and all(key in binding_ohlc and value == binding_ohlc.get(key)
                 for key, value in event_ohlc.items())
     )
+    horizons = provenance.get("horizons_m5_bars", [])
     provenance_ok = (
-        provenance.get("preflight_manifest_sha256") == bindings.get("manifest_sha256")
+        isinstance(horizons, list)
+        and provenance.get("preflight_manifest_sha256") == bindings.get("manifest_sha256")
         and inputs.get("audit_logs") == bindings.get("audit_logs")
         and ohlc_inputs_match
         and all(event_ohlc.get(key) == value for key, value in expected_m5.items())
         and provenance.get("audit_snapshots_seen") == provenance.get("complete_audit_snapshots")
-        and HORIZON in provenance.get("horizons_m5_bars", [])
+        and HORIZON in horizons
         and detail_bound
     )
     if not provenance_ok:
