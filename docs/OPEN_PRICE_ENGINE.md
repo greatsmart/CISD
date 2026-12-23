@@ -789,9 +789,11 @@ python .\\open_price_oos_collect.py `
 The collection command accepts one combined tester log or multiple distinct log parts; repeat `--audit-log` for each part. The final evidence manifest remains stricter and requires at least three distinct split audit-log artifacts for the frozen evaluation bundle.
 
 Run it after each new tester-log and M5 export snapshot. Re-running against
-identical raw input hashes is a true no-op: the existing progress report is
-preserved byte-for-byte and no duplicate ledger entry is appended, even if the
-requested collection timestamp is unchanged. Changed logs or M5 exports
+identical raw input hashes and unchanged collection state is a true no-op:
+the existing progress report is preserved byte-for-byte and no duplicate
+ledger entry is appended, even if the requested collection timestamp is
+unchanged. A status/readiness transition is recorded as a new ledger entry
+even when the raw files have not changed. Changed logs or M5 exports also
 produce a new ledger entry, subject to monotonic timestamp and M5-tail checks.
 
 The runner hashes inputs before and after parsing and rejects a cycle if any
