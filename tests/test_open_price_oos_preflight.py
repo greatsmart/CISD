@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 from open_price_oos_preflight import evaluate_preflight
+from open_price_oos_evaluation import _require_passed_preflight, REQUIRED_PREFLIGHT_CHECKS
 
 
 def _sha(path: Path):
@@ -351,3 +352,11 @@ def test_preflight_blocks_incomplete_24_bar_secondary_windows(tmp_path):
     assert "raw_event_coverage" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
+
+
+def test_successful_preflight_report_is_rehashable_by_event_study_and_evaluator(tmp_path):
+    paths = _evidence(tmp_path)
+    result = _run(paths)
+    assert {item["check"] for item in result["checks"]} == REQUIRED_PREFLIGHT_CHECKS
+    report_path = _write_json(tmp_path / "preflight.json", result)
+    assert _require_passed_preflight(report_path) == result
