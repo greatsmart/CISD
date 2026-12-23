@@ -103,6 +103,7 @@ def _result_bundle(tmp_path):
         "counts_output_sha256": hashlib.sha256(counts_path.read_bytes()).hexdigest(),
         "audit_logs_sha256": audit_logs,
         "ohlc_data_sha256": m5_hashes,
+        "manifest_ohlc_data_sha256": ohlc_data,
     }
     report["evidence_chain"] = evidence_chain
     result_path = tmp_path / "result.json"
@@ -121,7 +122,7 @@ def test_result_verifier_recomputes_frozen_report_and_counts(tmp_path):
     assert result["bootstrap_samples"] == 5000
     assert result["seed"] == 20261223
     assert set(result["verified_artifact_sha256"]) == {
-        "result", "preflight", "provenance", "detail", "counts", "manifest"
+        "result", "preflight", "provenance", "detail", "counts", "manifest", "manifest_ohlc_data"
     }
     assert result["verified_at_utc"] == POST_WINDOW_NOW.isoformat()
 
