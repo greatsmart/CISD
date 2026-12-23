@@ -102,6 +102,11 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
         },
         "evidence_bindings": {
             "manifest_sha256": "a" * 64,
+            "gate_reports": {
+                "integrity": {"path": "/reports/integrity.json", "sha256": "e" * 64},
+                "coverage": {"path": "/reports/coverage.json", "sha256": "f" * 64},
+                "parity": {"path": "/reports/parity.json", "sha256": "0" * 64},
+            },
             "audit_logs": {"/audit/1": "a" * 64, "/audit/2": "b" * 64, "/audit/3": "c" * 64},
             "ohlc_data": {
                 f"{symbol}:{timeframe}": "d" * 64
