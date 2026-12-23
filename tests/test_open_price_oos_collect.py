@@ -170,3 +170,45 @@ def test_data_spec_parser_normalizes_symbol_and_path():
     symbol, path = collect._parse_data_spec("eurusd:m5=quotes.csv")
     assert symbol == "EURUSD"
     assert path == Path("quotes.csv")
+
+
+
+def test_collection_cycle_does_not_replace_progress_when_m5_tail_regresses(tmp_path, monkeypatch):
+    audits, data = _inputs(tmp_path)
+    _patch_collection(monkeypatch)
+    progress = tmp_path / "progress.json"
+    ledger = tmp_path / "collection.jsonl"
+    collect.run_collection_cycle(
+        audit_logs=audits, data_files=data, progress_path=progress,
+        ledger_path=ledger, now_utc=pd.Timestamp("2026-12-23T20:00:00Z"),
+    )
+    previous_progress = progress.read_bytes()
+
+    def regressed_report(audit, seen, m5_data, *, now_utc=None):
+        report = _valid_progress(now_utc)
+        for symbol in SYMBOLS:
+            report["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"] = (
+                "2026-12-22T23:55:00+00:00"
+            )
+        return report
+
+    monkeypatch.setattr(collect, "build_progress_report", regressed_report)
+    with pytest.raises(ValueError, match="M5 tail regressed"):
+        collect.run_collection_cycle(
+            audit_logs=audits, data_files=data, progress_path=progress,
+            ledger_path=ledger, now_utc=pd.Timestamp("2026-12-23T20:05:00Z"),
+        )
+    assert progress.read_bytes() == previous_progress
+    assert verify_ledger(ledger)["entries"] == 1
+
+
+def test_collection_cycle_rejects_reusing_one_m5_file_for_multiple_symbols(tmp_path, monkeypatch):
+    audits, data = _inputs(tmp_path)
+    _patch_collection(monkeypatch)
+    data["XAUUSD"] = data["EURUSD"]
+    with pytest.raises(ValueError, match="distinct M5 CSV"):
+        collect.run_collection_cycle(
+            audit_logs=audits, data_files=data,
+            progress_path=tmp_path / "progress.json",
+            ledger_path=tmp_path / "ledger.jsonl",
+        )
