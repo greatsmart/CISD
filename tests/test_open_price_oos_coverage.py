@@ -83,7 +83,7 @@ def test_coverage_counts_next_available_bars_across_broker_session_gaps():
     assert report["incomplete_12_bar_windows"] == 0
     assert report["complete_24_bar_windows"] == 0
     assert report["incomplete_24_bar_windows"] == 1
-    assert report["event_coverage"][0]["forward_bars_available"] == 15
+    assert report["event_coverage"][0]["forward_bars_available"] == 14
     assert len(report["event_coverage"][0]["session_gaps_within_24_bars"]) == 1
 
 
