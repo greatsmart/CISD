@@ -1218,7 +1218,6 @@ void AuditOpenPriceDerived(const string symbol,datetime asof_utc,double current_
    int positions[6];
    double distances[6];
    double weights[6]={0.25,0.25,0.20,0.10,0.10,0.10};
-   string names[6]={"weekly","daily","ny_midnight","asia","london","new_york"};
    double weighted=0.0,available_weight=0.0;
    bool all_neutral=true;
    for(int i=0;i<6;i++)
