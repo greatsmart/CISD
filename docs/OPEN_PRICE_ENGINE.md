@@ -362,8 +362,9 @@ direction-adjusted return, positive-return percentage, mean MFE/MAE, and a
 95% percentile interval for the mean from a UTC-calendar-day block bootstrap.
 For each reported cohort, resampling is limited to that cohort's observed
 UTC days; each sampled day contributes all of that cohort's events on that day.
-This preserves within-day clustering without adding artificial empty days, and
-retains cross-symbol grouping only where symbols share the same cohort.
+This preserves within-cohort daily clustering without adding artificial empty
+days. Because results are stratified by symbol, these intervals do not model
+cross-symbol dependence; interpret them alongside the pooled descriptive results.
 The bootstrap seed and repetition count are recorded in the output for
 reproducibility. The default is 2,000 resamples and seed 20261223.
 
