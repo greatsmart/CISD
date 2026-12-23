@@ -142,6 +142,14 @@ def append_progress(progress_path, ledger_path):
             if line.strip()
         ]
         previous=json.loads(ledger_lines[-1])
+    if previous is not None and previous.get("input_sha256") == report.get("input_sha256"):
+        return {
+            "appended": False,
+            "sequence": previous["sequence"],
+            "entry_sha256": previous["entry_sha256"],
+            "ledger_verification": verified,
+            "interpretation": "Identical input hashes already recorded; duplicate collection snapshot not appended.",
+        }
     if previous is not None:
         if _utc_datetime(report.get("generated_at_utc"), "collection timestamp") <= _utc_datetime(
             previous.get("generated_at_utc"), "previous collection timestamp"
@@ -154,14 +162,6 @@ def append_progress(progress_path, ledger_path):
                 old_tail, f"previous {symbol} M5 tail"
             ):
                 raise ValueError(f"{symbol} M5 tail regressed")
-    if previous is not None and previous.get("input_sha256") == report.get("input_sha256"):
-        return {
-            "appended": False,
-            "sequence": previous["sequence"],
-            "entry_sha256": previous["entry_sha256"],
-            "ledger_verification": verified,
-            "interpretation": "Identical input hashes already recorded; duplicate collection snapshot not appended.",
-        }
     entry=build_entry(report,previous)
     ledger_path.parent.mkdir(parents=True,exist_ok=True)
     needs_separator = False
