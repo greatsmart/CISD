@@ -241,6 +241,14 @@ def build_oos_evaluation(detail: pd.DataFrame, bootstrap_samples=BOOTSTRAP_SAMPL
     return report, counts
 
 
+def _positive_int(value) -> bool:
+    return type(value) is int and value > 0
+
+
+def _zero_int(value) -> bool:
+    return type(value) is int and value == 0
+
+
 def _require_passed_preflight(path: Path, now_utc=None) -> dict:
     now = pd.Timestamp.now(tz="UTC") if now_utc is None else pd.Timestamp(now_utc)
     now = now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
@@ -258,15 +266,7 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
         "ohlc_required_through": "2027-03-20T02:00:00+00:00",
     }
 
-    def _positive_int(value) -> bool:
-    return type(value) is int and value > 0
-
-
-def _zero_int(value) -> bool:
-    return type(value) is int and value == 0
-
-
-def _sha256(value) -> bool:
+    def _sha256(value) -> bool:
         return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
     bindings = preflight.get("evidence_bindings", {})
