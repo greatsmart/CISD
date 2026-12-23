@@ -78,6 +78,26 @@ def _write_json_atomic(path: Path, payload: dict) -> None:
         raise
 
 
+def _write_bytes_atomic(path: Path, payload: bytes) -> None:
+    target = path.expanduser().resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=target.parent, prefix=f".{target.name}.",
+            suffix=".restore.tmp", delete=False,
+        ) as stream:
+            temp_name = stream.name
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        Path(temp_name).replace(target)
+    except Exception:
+        if temp_name is not None:
+            Path(temp_name).unlink(missing_ok=True)
+        raise
+
+
 def run_collection_cycle(
     *,
     audit_logs: list[Path],
@@ -181,19 +201,32 @@ def run_collection_cycle(
                 if current_tail < previous_tail:
                     raise ValueError(f"{symbol} M5 tail regressed; progress snapshot not replaced")
 
+    previous_progress = (
+        resolved_progress.read_bytes() if resolved_progress.exists() else None
+    )
     staged_report = _write_json_staged(resolved_progress, report)
     try:
-        ledger_result = append_progress(staged_report, resolved_ledger)
+        # Publish first so an interrupted process can safely retry and append
+        # the same evidence on its next run. A reported append failure rolls
+        # this publication back to the last known-good report.
+        staged_report.replace(resolved_progress)
+        ledger_result = append_progress(resolved_progress, resolved_ledger)
         ledger_after = ledger_result.get("ledger_verification", ledger_result)
         if ledger_after.get("integrity_pass") is not True:
             raise RuntimeError("collection ledger failed post-append verification")
-        if ledger_result.get("appended") is True:
-            staged_report.replace(resolved_progress)
-        elif not resolved_progress.exists():
-            raise RuntimeError(
-                "identical evidence is already ledgered but the progress report is missing; "
-                "restore the prior progress report before retrying"
-            )
+        if ledger_result.get("appended") is not True:
+            if previous_progress is None:
+                raise RuntimeError(
+                    "identical evidence is already ledgered but the progress report is missing; "
+                    "restore the prior progress report before retrying"
+                )
+            _write_bytes_atomic(resolved_progress, previous_progress)
+    except Exception:
+        if previous_progress is None:
+            resolved_progress.unlink(missing_ok=True)
+        else:
+            _write_bytes_atomic(resolved_progress, previous_progress)
+        raise
     finally:
         staged_report.unlink(missing_ok=True)
     return {
