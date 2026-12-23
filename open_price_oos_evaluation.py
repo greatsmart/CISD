@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Frozen Phase 6 primary out-of-sample Open Price event evaluation.
+
+Consumes Phase 4 event-study detail CSV. It does not tune thresholds or alter
+EA behaviour. Run only after the preregistered evaluation window is complete
+and raw/derived parity has passed.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+START = pd.Timestamp("2026-12-20T00:00:00Z")
+END = pd.Timestamp("2027-03-19T23:59:59Z")
+SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
+PRIMARY_LABELS = ("ALIGNED", "OPPOSED")
+HORIZON = 12
+BOOTSTRAP_SAMPLES = 5000
+SEED = 20261223
+REQUIRED = {"symbol", "event_time_utc", "direction", "alignment",
+            "horizon_m5_bars", "directional_return_atr"}
+
+
+def _non_overlapping(frame: pd.DataFrame) -> pd.DataFrame:
+    """Greedy chronological 12-bar non-overlap, independently per symbol."""
+    if frame.empty:
+        return frame.copy()
+    data = frame.copy()
+    data["event_time_utc"] = pd.to_datetime(data["event_time_utc"], utc=True, errors="raise")
+    selected = []
+    for symbol, group in data.sort_values(
+        ["symbol", "event_time_utc", "direction"]
+    ).groupby("symbol", sort=True):
+        next_allowed = None
+        for idx, row in group.iterrows():
+            start = row["event_time_utc"]
+            if next_allowed is None or start >= next_allowed:
+                selected.append(idx)
+                next_allowed = start + pd.Timedelta(minutes=5 * HORIZON)
+    return data.loc[selected].sort_values(
+        ["symbol", "event_time_utc", "direction"]
+    ).reset_index(drop=True)
+
+
+def _effect(frame: pd.DataFrame) -> tuple[float, dict[str, float]]:
+    effects = {}
+    for symbol in SYMBOLS:
+        cohort = frame[frame["symbol"] == symbol]
+        aligned = cohort.loc[cohort["alignment"] == "ALIGNED", "directional_return_atr"]
+        opposed = cohort.loc[cohort["alignment"] == "OPPOSED", "directional_return_atr"]
+        if aligned.empty or opposed.empty:
+            return float("nan"), effects
+        effects[symbol] = float(aligned.mean() - opposed.mean())
+    return float(np.mean(list(effects.values()))), effects
+
+
+def _global_day_bootstrap(frame: pd.DataFrame, samples: int, seed: int):
+    """Resample global UTC days, retaining all symbols/labels on each draw."""
+    by_day = {
+        day: group.drop(columns=["_utc_day"]).copy()
+        for day, group in frame.groupby("_utc_day", sort=True)
+    }
+    days = sorted(by_day)
+    if not days:
+        return [], 0.0
+    rng = np.random.default_rng(seed)
+    estimates = []
+    for _ in range(samples):
+        chosen = rng.choice(days, size=len(days), replace=True)
+        pieces = []
+        for draw_idx, day in enumerate(chosen):
+            chunk = by_day[day].copy()
+            # Repeated sampled days represent repeated clusters, not duplicate IDs.
+            chunk["_bootstrap_cluster"] = draw_idx
+            pieces.append(chunk)
+        replicate = pd.concat(pieces, ignore_index=True)
+        estimate, _ = _effect(replicate)
+        if np.isfinite(estimate):
+            estimates.append(estimate)
+    return estimates, 100.0 * len(estimates) / samples
+
+
+def build_oos_evaluation(detail: pd.DataFrame, bootstrap_samples=BOOTSTRAP_SAMPLES,
+                         seed=SEED) -> tuple[dict, pd.DataFrame]:
+    missing = REQUIRED.difference(detail.columns)
+    if missing:
+        raise ValueError(f"event detail is missing columns: {sorted(missing)}")
+    if bootstrap_samples < 100:
+        raise ValueError("bootstrap_samples must be at least 100")
+
+    data = detail.copy()
+    data["event_time_utc"] = pd.to_datetime(data["event_time_utc"], utc=True, errors="raise")
+    data["horizon_m5_bars"] = pd.to_numeric(data["horizon_m5_bars"], errors="raise")
+    data["directional_return_atr"] = pd.to_numeric(
+        data["directional_return_atr"], errors="raise"
+    )
+    data = data[
+        data["symbol"].isin(SYMBOLS)
+        & data["alignment"].isin(PRIMARY_LABELS)
+        & data["horizon_m5_bars"].eq(HORIZON)
+        & data["event_time_utc"].between(START, END, inclusive="both")
+    ].copy()
+    if data.duplicated(["symbol", "event_time_utc", "direction"]).any():
+        raise ValueError("duplicate symbol/time/direction primary event rows")
+    data = data.dropna(subset=["directional_return_atr", "event_time_utc"])
+    data = _non_overlapping(data)
+    data["_utc_day"] = data["event_time_utc"].dt.strftime("%Y-%m-%d")
+
+    count_rows = []
+    for symbol in SYMBOLS:
+        for label in PRIMARY_LABELS:
+            group = data[(data["symbol"] == symbol) & (data["alignment"] == label)]
+            count_rows.append({
+                "symbol": symbol, "alignment": label, "events": int(len(group)),
+                "event_days": int(group["_utc_day"].nunique()),
+                "mean_directional_return_atr": (
+                    float(group["directional_return_atr"].mean()) if len(group) else None
+                ),
+            })
+    counts = pd.DataFrame(count_rows)
+
+    label_counts = data["alignment"].value_counts().to_dict()
+    symbol_counts = {
+        symbol: {
+            label: int(len(data[(data["symbol"] == symbol) & (data["alignment"] == label)]))
+            for label in PRIMARY_LABELS
+        } for symbol in SYMBOLS
+    }
+    distinct_days = int(data["_utc_day"].nunique())
+    observed_both = all(
+        symbol_counts[symbol]["ALIGNED"] > 0 and symbol_counts[symbol]["OPPOSED"] > 0
+        for symbol in SYMBOLS
+    )
+    effect, symbol_effects = _effect(data)
+    bootstrap, valid_pct = _global_day_bootstrap(data, bootstrap_samples, seed)
+    if bootstrap:
+        low, high = np.quantile(bootstrap, [0.025, 0.975]).tolist()
+    else:
+        low = high = None
+
+    minimums_met = (
+        distinct_days >= 30
+        and label_counts.get("ALIGNED", 0) >= 30
+        and label_counts.get("OPPOSED", 0) >= 30
+        and all(symbol_counts[s]["ALIGNED"] >= 10 and symbol_counts[s]["OPPOSED"] >= 10
+                for s in SYMBOLS)
+        and observed_both
+        and valid_pct >= 95.0
+    )
+    positive_symbols = sum(value > 0 for value in symbol_effects.values())
+    supported = (
+        minimums_met and effect >= 0.10 and low is not None and low > 0
+        and positive_symbols >= 2
+    )
+    classification = (
+        "INSUFFICIENT DATA" if not minimums_met
+        else "SUPPORTED IN THIS EVALUATION WINDOW" if supported
+        else "NOT SUPPORTED"
+    )
+
+    report = {
+        "protocol": "CISD Open Price Engine Phase 6",
+        "protocol_version": "1.0",
+        "evaluation_window_utc": {"start": START.isoformat(), "end": END.isoformat()},
+        "primary_horizon_m5_bars": HORIZON,
+        "selection": "greedy non-overlapping per symbol",
+        "symbols": list(SYMBOLS),
+        "primary_label_counts": {label: int(label_counts.get(label, 0)) for label in PRIMARY_LABELS},
+        "symbol_label_counts": symbol_counts,
+        "distinct_utc_event_days": distinct_days,
+        "equal_weight_aligned_minus_opposed_atr": effect if np.isfinite(effect) else None,
+        "symbol_effects_atr": symbol_effects,
+        "positive_symbol_effects": int(positive_symbols),
+        "bootstrap": {
+            "method": "global UTC-day cluster percentile bootstrap",
+            "samples_requested": int(bootstrap_samples),
+            "valid_replicates": int(len(bootstrap)),
+            "valid_replicates_pct": valid_pct,
+            "seed": int(seed),
+            "confidence_level": 0.95,
+            "ci_low": low,
+            "ci_high": high,
+        },
+        "minimum_evidence_met": bool(minimums_met),
+        "classification": classification,
+        "limitations": [
+            "Pre-FVG event study, not executed-trade performance.",
+            "Does not model fills, spread, commission, swap, slippage, stops, targets or order lifecycle.",
+            "A supported result does not authorize a trading filter, strategy promotion, deployment or live trading.",
+            "Independent replication and completed-trade validation remain mandatory."
+        ],
+    }
+    return report, counts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--detail", required=True, type=Path,
+                        help="Phase 4 event-study detail CSV")
+    parser.add_argument("--json-output", type=Path, default=Path("open_price_oos_result.json"))
+    parser.add_argument("--counts-output", type=Path, default=Path("open_price_oos_counts.csv"))
+    parser.add_argument("--bootstrap-samples", type=int, default=BOOTSTRAP_SAMPLES)
+    parser.add_argument("--seed", type=int, default=SEED)
+    args = parser.parse_args()
+    detail = pd.read_csv(args.detail)
+    report, counts = build_oos_evaluation(detail, args.bootstrap_samples, args.seed)
+    args.json_output.parent.mkdir(parents=True, exist_ok=True)
+    args.counts_output.parent.mkdir(parents=True, exist_ok=True)
+    args.json_output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    counts.to_csv(args.counts_output, index=False)
+    print(json.dumps({
+        "classification": report["classification"],
+        "minimum_evidence_met": report["minimum_evidence_met"],
+        "events_by_label": report["primary_label_counts"],
+        "distinct_utc_event_days": report["distinct_utc_event_days"],
+        "equal_weight_effect_atr": report["equal_weight_aligned_minus_opposed_atr"],
+        "bootstrap_ci": [report["bootstrap"]["ci_low"], report["bootstrap"]["ci_high"]],
+        "valid_bootstrap_replicates_pct": report["bootstrap"]["valid_replicates_pct"],
+        "json_output": str(args.json_output),
+        "counts_output": str(args.counts_output),
+        "note": "Do not run until the frozen evaluation window is complete and parity has passed."
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    main()
