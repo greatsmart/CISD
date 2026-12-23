@@ -15,6 +15,8 @@ import pandas as pd
 from open_price_parity import load_ohlc, parse_audit_logs, _utc_timestamp
 
 DEFAULT_HORIZONS = (1, 3, 6, 12, 24)
+OOS_START = pd.Timestamp("2026-12-20T00:00:00Z")
+OOS_END_EXCLUSIVE = pd.Timestamp("2027-03-20T00:00:00Z")
 
 
 def build_event_study(audit, datasets, horizons=DEFAULT_HORIZONS):
@@ -112,8 +114,35 @@ def build_event_study(audit, datasets, horizons=DEFAULT_HORIZONS):
     return detail, summary
 
 
+def _require_preflight_for_oos_events(audit, preflight_path: Path | None) -> None:
+    has_oos_events = any(
+        tag in item.get("_tag_fields", {})
+        and OOS_START <= _utc_timestamp(item["asof_utc"]) < OOS_END_EXCLUSIVE
+        for item in audit
+        for tag in (
+            "CISD_OPEN_PRICE_CISD_LONG_SHADOW",
+            "CISD_OPEN_PRICE_CISD_SHORT_SHADOW",
+        )
+    )
+    if not has_oos_events:
+        return
+    if preflight_path is None:
+        raise ValueError("OOS event-study output blocked: provide a successful --preflight report")
+    try:
+        report = json.loads(preflight_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"preflight report cannot be read: {exc}") from exc
+    if (not isinstance(report, dict)
+            or report.get("preflight_pass") is not True
+            or report.get("evaluator_may_run") is not True
+            or report.get("checks_passed") != report.get("checks_total")):
+        raise ValueError("OOS event-study output blocked: fail-closed preflight has not passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preflight", type=Path, default=None,
+                        help="Required for any events in the frozen OOS evaluation window")
     parser.add_argument("--audit-log", required=True, action="append", type=Path)
     parser.add_argument("--data", required=True, action="append",
                         help="SYMBOL:TF=CSV; at least M5 for each studied symbol")
@@ -135,6 +164,10 @@ def main():
         )
     horizons = tuple(int(value) for value in args.horizons.split(",") if value.strip())
     audit, seen = parse_audit_logs(args.audit_log)
+    try:
+        _require_preflight_for_oos_events(audit, args.preflight)
+    except ValueError as exc:
+        parser.error(str(exc))
     detail, summary = build_event_study(audit, datasets, horizons)
     args.detail_output.parent.mkdir(parents=True, exist_ok=True)
     args.summary_output.parent.mkdir(parents=True, exist_ok=True)
