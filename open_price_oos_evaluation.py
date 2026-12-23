@@ -21,6 +21,7 @@ END = pd.Timestamp("2027-03-19T23:59:59Z")
 SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
 PRIMARY_LABELS = ("ALIGNED", "OPPOSED")
 HORIZON = 12
+FROZEN_HORIZONS = (1, 3, 6, 12, 24)
 BOOTSTRAP_SAMPLES = 5000
 SEED = 20261223
 REQUIRED = {"symbol", "event_time_utc", "direction", "alignment",
@@ -321,6 +322,11 @@ def main():
     parser.add_argument("--bootstrap-samples", type=int, default=BOOTSTRAP_SAMPLES)
     parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args()
+    if args.bootstrap_samples != BOOTSTRAP_SAMPLES or args.seed != SEED:
+        parser.error(
+            f"frozen Phase 6 protocol requires --bootstrap-samples {BOOTSTRAP_SAMPLES} "
+            f"and --seed {SEED}"
+        )
     try:
         preflight_report, provenance_report = _require_valid_provenance(
             args.preflight, args.provenance, args.detail
