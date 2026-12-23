@@ -1160,6 +1160,27 @@ def _attach_open_price_diagnostics(
                 "open_price_bullish_reclaims": "|".join(context.bullish_reclaims),
                 "open_price_bearish_reclaims": "|".join(context.bearish_reclaims),
             }
+            direction = int(setup["direction"])
+            if direction not in (-1, 1):
+                raise ValueError("setup direction must be -1 (short) or 1 (long)")
+            directional_score = (
+                direction * context.bullish_score
+                if context.bullish_score is not None else None
+            )
+            if context.state.value == "TRANSITIONING":
+                alignment = "TRANSITIONING"
+            elif context.state.value == "INSUFFICIENT_DATA":
+                alignment = "INSUFFICIENT"
+            elif directional_score is None:
+                alignment = "INSUFFICIENT"
+            elif directional_score >= open_cfg.min_directional_score:
+                alignment = "ALIGNED"
+            elif directional_score <= -open_cfg.min_directional_score:
+                alignment = "OPPOSED"
+            else:
+                alignment = "NON_DIRECTIONAL"
+            item["open_price_signal_directional_score"] = directional_score
+            item["open_price_signal_alignment"] = alignment
             for level_name, level in context.levels.items():
                 item[f"open_price_{level_name}"] = level.price
                 item[f"open_price_{level_name}_position"] = level.position
