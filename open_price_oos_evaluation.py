@@ -29,7 +29,7 @@ HORIZON = 12
 FROZEN_HORIZONS = (1, 3, 6, 12, 24)
 REQUIRED_PREFLIGHT_CHECKS = {
     "manifest_schema", "frozen_evaluation_window", "frozen_source_set",
-    "source_revisions_pinned", "runtime_environment_pinned", "audit_log_manifest_complete",
+    "source_revisions_pinned", "runtime_environment_pinned", "compiled_ea_artifacts_pinned", "audit_log_manifest_complete",
     "tester_metadata_present", "manifest_integrity", "ohlc_matrix_complete",
     "EURUSD_m5_tail", "XAUUSD_m5_tail", "BTCUSD_m5_tail",
     "evaluation_window_elapsed", "ohlc_tail_complete", "raw_and_derived_parity",
