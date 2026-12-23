@@ -251,14 +251,14 @@ def _zero_int(value) -> bool:
     return type(value) is int and value == 0
 
 
-def _parity_outputs_valid(report: dict) -> bool:
-    """Verify hashes and reconcile the full parity CSV with its mismatch-only extract."""
+def _parity_outputs_valid(report: dict, forbidden_paths=()) -> bool:
+    """Verify hashes, row totals and mismatch extract without reading outcome data."""
     outputs = report.get("output_sha256", {})
     output_paths = {
         "parity_csv": report.get("output"),
         "mismatch_csv": report.get("mismatch_output"),
     }
-    if set(outputs) != set(output_paths):
+    if not isinstance(outputs, dict) or set(outputs) != set(output_paths):
         return False
     resolved = []
     for key, raw_path in output_paths.items():
@@ -278,40 +278,51 @@ def _parity_outputs_valid(report: dict) -> bool:
         resolved.append(path.resolve())
     if len(set(resolved)) != 2:
         return False
+    try:
+        forbidden = {Path(value).expanduser().resolve() for value in forbidden_paths if value}
+    except (OSError, TypeError, ValueError):
+        return False
+    if forbidden.intersection(resolved):
+        return False
 
-    def mismatch_counts(path: Path, chunksize: int | None = None):
+    def parity_counts(path: Path, chunksize: int | None = None):
         fields: dict[str, int] = {}
         symbols: dict[str, int] = {}
+        rows = 0
         count = 0
         chunks = pd.read_csv(path, chunksize=chunksize) if chunksize else [pd.read_csv(path)]
         for chunk in chunks:
             if not {"symbol", "field", "match"} <= set(chunk.columns):
                 return None
-            flags = chunk["match"].astype(str).str.casefold()
+            if chunk[["symbol", "field"]].isna().any().any():
+                return None
+            flags = chunk["match"].astype(str).str.strip().str.casefold()
             if not flags.isin({"true", "false", "1", "0"}).all():
                 return None
+            rows += len(chunk)
             failed = chunk.loc[~flags.isin({"true", "1"})]
             count += len(failed)
             for key, value in failed["field"].value_counts().items():
                 fields[str(key)] = fields.get(str(key), 0) + int(value)
             for key, value in failed["symbol"].value_counts().items():
                 symbols[str(key)] = symbols.get(str(key), 0) + int(value)
-        return count, dict(sorted(fields.items())), dict(sorted(symbols.items()))
+        return rows, count, dict(sorted(fields.items())), dict(sorted(symbols.items()))
 
     try:
-        full_counts = mismatch_counts(resolved[0], chunksize=100_000)
-        extract_counts = mismatch_counts(resolved[1])
+        full_counts = parity_counts(resolved[0], chunksize=100_000)
+        extract_counts = parity_counts(resolved[1])
     except (OSError, ValueError, pd.errors.ParserError):
         return False
-    expected = (
-        report.get("mismatches"),
-        report.get("mismatches_by_field"),
-        report.get("mismatches_by_symbol"),
-    )
     return (
         full_counts is not None
         and extract_counts is not None
-        and full_counts == extract_counts == expected
+        and full_counts[0] == report.get("comparisons")
+        and full_counts[1:] == extract_counts[1:] == (
+            report.get("mismatches"),
+            report.get("mismatches_by_field"),
+            report.get("mismatches_by_symbol"),
+        )
+        and extract_counts[0] == report.get("mismatch_rows")
         and report.get("mismatch_rows") == report.get("mismatches")
     )
 
@@ -596,7 +607,14 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
                 and parity_report.get("event_snapshots_complete")
                     == parity_report.get("audit_snapshots_complete")
                 and per_symbol_valid
-                and _parity_outputs_valid(parity_report)
+                and _parity_outputs_valid(
+                    parity_report,
+                    forbidden_paths=[
+                        *(item.get("path") for item in manifest.get("audit_logs", [])
+                          if isinstance(item, dict)),
+                        *ohlc_paths.values(),
+                    ],
+                )
                 and parity_inputs.get("audit_logs") == audit_logs
                 and parity_inputs.get("ohlc_data") == ohlc_data
             )
