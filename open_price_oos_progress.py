@@ -18,7 +18,6 @@ import pandas as pd
 from open_price_oos_coverage import (
     EVAL_END_EXCLUSIVE,
     EVAL_START,
-    MAX_HORIZON,
     SYMBOLS,
     load_m5_timestamps,
     reconcile_coverage,
@@ -224,7 +223,7 @@ def main() -> None:
 
     args.json_output.parent.mkdir(parents=True, exist_ok=True)
     args.json_output.write_text(
-        json.dumps(report, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(report, indent=2) + "\n", encoding="utf-8"
     )
     print(json.dumps(report, indent=2))
 
