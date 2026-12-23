@@ -12,3 +12,5 @@ __pycache__/
 open_price_parity.csv
 
 open_price_derived_parity.csv
+
+open_price_parity_postfix.csv
