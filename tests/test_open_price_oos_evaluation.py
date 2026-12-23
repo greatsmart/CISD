@@ -453,3 +453,24 @@ def test_evaluator_revalidates_parity_report_content_not_only_its_hash(tmp_path)
     paths[1].write_text(json.dumps(provenance), encoding="utf-8")
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
         _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
+
+
+def test_preflight_rejects_parity_csv_changed_after_summary_creation(tmp_path):
+    import json
+    paths = list(_provenance_fixture(tmp_path))
+    preflight = json.loads(paths[0].read_text(encoding="utf-8"))
+    parity_report_path = Path(
+        preflight["evidence_bindings"]["gate_reports"]["parity"]["path"]
+    )
+    parity_report = json.loads(parity_report_path.read_text(encoding="utf-8"))
+    parity_csv = Path(parity_report["output"])
+    parity_csv.write_text(
+        parity_csv.read_text(encoding="utf-8") + "EURUSD,2026-12-20T00:05,m5_close,1,2,False,-1\\n",
+        encoding="utf-8",
+    )
+    paths[0].write_text(json.dumps(preflight), encoding="utf-8")
+    provenance = json.loads(paths[1].read_text(encoding="utf-8"))
+    provenance["preflight_report"]["sha256"] = hashlib.sha256(paths[0].read_bytes()).hexdigest()
+    paths[1].write_text(json.dumps(provenance), encoding="utf-8")
+    with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
