@@ -666,7 +666,9 @@ bool DetectSignal(const string symbol,SignalData &s)
       if(!cisd)
         { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].cisd_passes++;
-      // Pre-FVG context annotation only; this is a CISD confirmation, not a trade candidate.\n      PrintOpenPriceCisdShadow(symbol,direction,m5[0].time);\n
+      // Pre-FVG context annotation only; this is a CISD confirmation, not a trade candidate.
+      PrintOpenPriceCisdShadow(symbol,direction,m5[0].time);
+
       // Preserve each candle separately; terminal log lines can truncate long sequences.
       if(diag_slot>=0)
         {
