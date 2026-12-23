@@ -155,10 +155,13 @@ def build_manifest(*, ea_source: Path, sources: dict[str, Path],
     _validate_preregistration(protocol)
     if not all((tester_build, broker, account_server, tester_period, test_model)):
         raise ValueError("tester build, broker, server, period and model metadata are required")
-    if "2026-12-20" not in tester_period or "2027-03-19" not in tester_period:
-        raise ValueError("tester_period must cover the frozen 2026-12-20 through 2027-03-19 UTC window")
-    if "real tick" not in test_model.lower():
-        raise ValueError("test_model must identify an every-tick real-tick test")
+    if tester_period.strip() != "2026-12-20T00:00:00Z/2027-03-19T23:59:59Z":
+        raise ValueError(
+            "tester_period must be the exact frozen UTC interval "
+            "2026-12-20T00:00:00Z/2027-03-19T23:59:59Z"
+        )
+    if test_model.strip().casefold() != "every tick based on real ticks":
+        raise ValueError("test_model must be exactly 'Every tick based on real ticks'")
     if len(audit_logs) < 3:
         raise ValueError("at least three split audit log files are required")
     if len({p.resolve() for p in audit_logs}) != len(audit_logs):
@@ -230,7 +233,7 @@ def main() -> None:
     parser.add_argument("--tester-build", required=True)
     parser.add_argument("--broker", required=True)
     parser.add_argument("--account-server", required=True)
-    parser.add_argument("--tester-period", required=True)
+    parser.add_argument("--tester-period", required=True,\n                        help="Exact UTC interval: 2026-12-20T00:00:00Z/2027-03-19T23:59:59Z")
     parser.add_argument("--test-model", required=True)
     parser.add_argument("--output", type=Path, default=Path("open_price_oos_evidence_manifest.json"))
     args = parser.parse_args()
