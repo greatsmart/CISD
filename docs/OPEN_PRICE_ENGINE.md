@@ -794,7 +794,7 @@ The runner never parses OHLC prices or forward outcomes and always reports
 `READY_FOR_FINAL_GATES` is not a substitute for final manifest, parity,
 coverage, integrity and preflight verification.
 
-Append a snapshot after generating the progress report:
+Manual alternative: if the progress report was generated separately, append it with:
 
 ```powershell
 python .\\open_price_oos_ledger.py \\
