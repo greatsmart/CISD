@@ -66,6 +66,30 @@ def _evidence(tmp_path):
         },
         "derived_snapshots_complete": 100, "event_snapshots_complete": 100,
     })
+    parity_csv = tmp_path / "parity.csv"
+    mismatch_csv = tmp_path / "mismatches.csv"
+    parity_csv.write_text(
+        "symbol,asof_utc,field,mql5,python,match,delta\\n"
+        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\\n",
+        encoding="utf-8",
+    )
+    mismatch_csv.write_text(
+        "symbol,asof_utc,field,mql5,python,match,delta\\n",
+        encoding="utf-8",
+    )
+    parity_report = json.loads(parity_path.read_text(encoding="utf-8"))
+    parity_report.update({
+        "output": str(parity_csv.resolve()),
+        "mismatch_output": str(mismatch_csv.resolve()),
+        "output_sha256": {
+            "parity_csv": hashlib.sha256(parity_csv.read_bytes()).hexdigest(),
+            "mismatch_csv": hashlib.sha256(mismatch_csv.read_bytes()).hexdigest(),
+        },
+        "mismatch_rows": 0,
+        "mismatches_by_field": {},
+        "mismatches_by_symbol": {},
+    })
+    _write_json(parity_path, parity_report)
     return manifest_path, integrity_path, coverage_path, parity_path
 
 
