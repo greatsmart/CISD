@@ -3,7 +3,9 @@ from pathlib import Path
 import pandas as pd
 
 from open_price_engine import OpenPriceConfig, build_open_price_context
-from open_price_parity import _same_minute, _price_matches, parse_audit_log, parse_audit_logs, _expected_raw_snapshot
+from open_price_parity import (_same_minute, _price_matches, parse_audit_log, parse_audit_logs,
+                              _expected_raw_snapshot, _expected_derived_snapshot,
+                              _prepare_derived_history)
 
 
 def test_split_audit_records_join_by_symbol_and_asof(tmp_path):
@@ -125,3 +127,69 @@ def test_available_mql_price_does_not_match_missing_python_reference():
 def test_available_prices_use_configured_tolerance():
     assert _price_matches("1.23456001", 1.23456, 1e-7)
     assert not _price_matches("1.23456001", 1.23456, 1e-9)
+
+def test_derived_fast_snapshot_matches_python_context_calculations():
+    index = pd.date_range("2026-10-24 00:00", periods=600, freq="5min", tz="UTC")
+    m5 = pd.DataFrame({
+        "open": [1.1 + i * 0.00001 for i in range(len(index))],
+        "high": [1.101 + i * 0.00001 for i in range(len(index))],
+        "low": [1.099 + i * 0.00001 for i in range(len(index))],
+        "close": [1.1005 + i * 0.00001 for i in range(len(index))],
+    }, index=index)
+    d1_index = pd.date_range("2026-10-20", periods=7, freq="D", tz="UTC")
+    d1 = pd.DataFrame({"open": [1.08 + i * .001 for i in range(7)],
+                       "high": [1.09] * 7, "low": [1.07] * 7,
+                       "close": [1.085] * 7}, index=d1_index)
+    w1_index = pd.date_range("2026-10-04", periods=4, freq="7D", tz="UTC")
+    w1 = pd.DataFrame({"open": [1.05 + i * .01 for i in range(4)],
+                       "high": [1.10] * 4, "low": [1.04] * 4,
+                       "close": [1.08] * 4}, index=w1_index)
+    datasets = {"EURUSD": {"M5": m5, "D1": d1, "W1": w1}}
+    asof = pd.Timestamp("2026-10-25 09:00", tz="UTC")
+    config = OpenPriceConfig(session_max_delay_minutes=15)
+    raw = _expected_raw_snapshot("EURUSD", datasets, asof, 15)
+    fast = _expected_derived_snapshot(
+        "EURUSD", datasets, asof, raw, _prepare_derived_history(m5, config)
+    )
+    ctx = build_open_price_context(
+        symbol="EURUSD", m5=m5, d1=d1, w1=w1, asof=asof, config=config
+    )
+    assert fast["atr"] == ctx.atr
+    assert fast["score"] == ctx.bullish_score
+    assert fast["coverage"] == ctx.coverage
+    assert fast["state"] == ctx.state.value
+    assert fast["crossed_mask"] == sum(1 << i for i, name in enumerate(
+        ("weekly", "daily", "ny_midnight", "asia", "london", "new_york")
+    ) if name in ctx.crossed_levels)
+    for i, name in enumerate(("weekly", "daily", "ny_midnight", "asia", "london", "new_york")):
+        assert fast[name + "_pos"] == ctx.levels[name].position
+        assert fast[name + "_dist"] == ctx.levels[name].distance_atr
+
+
+def test_parser_joins_optional_derived_records_with_raw_snapshot(tmp_path):
+    log = tmp_path / "derived.log"
+    log.write_text(
+        "CISD_OPEN_PRICE_CORE symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "m5_close=1.1 d1_open=1.09 d1_time_utc=2026.10.25 00:00 "
+        "d1_status=AVAILABLE w1_open=1.08 w1_time_utc=2026.10.19 00:00 "
+        "w1_status=AVAILABLE\\n"
+        "CISD_OPEN_PRICE_SESSIONS_A symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "ny_midnight=1.095 ny_midnight_time_utc=2026.10.25 04:00 "
+        "ny_midnight_status=AVAILABLE asia=1.096 asia_time_utc=2026.10.24 15:00 "
+        "asia_status=AVAILABLE\\n"
+        "CISD_OPEN_PRICE_SESSIONS_B symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "london=1.1 london_time_utc=2026.10.25 08:00 london_status=AVAILABLE "
+        "new_york=0 new_york_time_utc=NA new_york_status=NOT_YET_OPEN\\n"
+        "CISD_OPEN_PRICE_DERIVED symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "atr=0.001 score=0.5 coverage=1 state=BULLISH_ALIGNED weekly_pos=1 "
+        "daily_pos=1 ny_midnight_pos=1 asia_pos=1 london_pos=1 new_york_pos=0 "
+        "weekly_dist=1 daily_dist=1 ny_midnight_dist=1 asia_dist=1 "
+        "london_dist=1 new_york_dist=0\\n"
+        "CISD_OPEN_PRICE_EVENTS symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "crossed_mask=0 bullish_reclaim_mask=0 bearish_reclaim_mask=0\\n",
+        encoding="utf-8",
+    )
+    records, seen = parse_audit_log(log)
+    assert seen == 1 and len(records) == 1
+    assert records[0]["atr"] == "0.001"
+    assert records[0]["crossed_mask"] == "0"
