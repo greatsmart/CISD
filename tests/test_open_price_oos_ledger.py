@@ -86,6 +86,6 @@ def test_ledger_rejects_timezone_naive_collection_timestamps():
 
 def test_ledger_rejects_non_object_jsonl_entry(tmp_path):
     path = tmp_path / "ledger.jsonl"
-    path.write_text("[]\\n", encoding="utf-8")
+    path.write_text("[]\n", encoding="utf-8")
     with pytest.raises(ValueError, match="must be a JSON object"):
         verify_ledger(path)
