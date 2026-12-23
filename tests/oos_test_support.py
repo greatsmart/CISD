@@ -118,6 +118,23 @@ def evidence_files(tmp_path: Path):
         },
         "derived_snapshots_complete": 100, "event_snapshots_complete": 100,
     }))
+    parity_csv = tmp_path / "parity.csv"
+    mismatch_csv = tmp_path / "mismatches.csv"
+    write(parity_csv, "symbol,asof_utc,field,mql5,python,match,delta\\nEURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\\n")
+    write(mismatch_csv, "symbol,asof_utc,field,mql5,python,match,delta\\n")
+    parity_payload = json.loads(parity_path.read_text(encoding="utf-8"))
+    parity_payload.update({
+        "output": str(parity_csv.resolve()),
+        "mismatch_output": str(mismatch_csv.resolve()),
+        "output_sha256": {
+            "parity_csv": hashlib.sha256(parity_csv.read_bytes()).hexdigest(),
+            "mismatch_csv": hashlib.sha256(mismatch_csv.read_bytes()).hexdigest(),
+        },
+        "mismatch_rows": 0,
+        "mismatches_by_field": {},
+        "mismatches_by_symbol": {},
+    })
+    write(parity_path, json.dumps(parity_payload))
     gate_reports = {
         "integrity": {
             "path": str(integrity_path.resolve()),
