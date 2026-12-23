@@ -80,6 +80,23 @@ def _validate_input_hashes(hashes, label):
         raise ValueError(f"{label} contains an invalid M5 SHA-256")
 
 
+def _same_collection_snapshot(previous, report):
+    """Whether the evidence and recorded collection state are unchanged."""
+    fields = (
+        "collection_status",
+        "audit_snapshots_seen",
+        "complete_audit_snapshots",
+        "incomplete_audit_snapshots",
+        "latest_audit_timestamp_by_symbol_utc",
+        "pre_fvg_events_by_symbol_direction",
+        "m5_timestamp_coverage_by_symbol",
+        "coverage_window_counts",
+        "readiness_blockers",
+        "input_sha256",
+    )
+    return all(previous.get(field) == report.get(field) for field in fields)
+
+
 def _validate_snapshot_fields(snapshot, label):
     status = snapshot.get("collection_status")
     if status not in COLLECTION_STATUSES:
@@ -88,6 +105,8 @@ def _validate_snapshot_fields(snapshot, label):
         not isinstance(item, str) or not item for item in snapshot["readiness_blockers"]
     ):
         raise ValueError(f"{label} readiness_blockers must be a list of non-empty strings")
+    if (status == "READY_FOR_FINAL_GATES") != (len(snapshot["readiness_blockers"]) == 0):
+        raise ValueError(f"{label} collection_status and readiness_blockers are inconsistent")
     progress_pct = snapshot.get("calendar_window_progress_pct")
     if (
         not isinstance(progress_pct, (int, float))
@@ -274,10 +293,10 @@ def append_progress(progress_path, ledger_path):
                 old_tail, f"previous {symbol} M5 tail"
             ):
                 raise ValueError(f"{symbol} M5 tail regressed")
-        same_inputs = previous.get("input_sha256") == report.get("input_sha256")
+        same_snapshot = _same_collection_snapshot(previous, report)
         current_time = _utc_datetime(report.get("generated_at_utc"), "collection timestamp")
         previous_time = _utc_datetime(previous.get("generated_at_utc"), "previous collection timestamp")
-        if same_inputs and current_time >= previous_time:
+        if same_snapshot and current_time >= previous_time:
             return {
                 "appended": False,
                 "sequence": previous["sequence"],
