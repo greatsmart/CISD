@@ -18,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from open_price_oos_coverage import SYMBOLS, load_m5_timestamps
-from open_price_oos_ledger import append_progress, verify_ledger
+from open_price_oos_ledger import _validate_progress, append_progress, verify_ledger
 from open_price_oos_progress import build_progress_report
 from open_price_parity import parse_audit_logs
 
@@ -124,6 +124,7 @@ def run_collection_cycle(
         "outcome_values_read": False,
         "evaluator_authorized": False,
     }
+    _validate_progress(report)
 
     # Verify append ordering before replacing the last known-good progress file.
     ledger_before = verify_ledger(resolved_ledger)
