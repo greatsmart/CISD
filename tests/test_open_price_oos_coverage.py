@@ -1,0 +1,48 @@
+import pandas as pd
+
+from open_price_oos_coverage import reconcile_coverage
+
+
+def _frame(start, periods):
+    index = pd.date_range(start, periods=periods, freq="5min", tz="UTC")
+    return pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0}, index=index)
+
+
+def _event(symbol, asof, tag):
+    return {
+        "symbol": symbol,
+        "asof_utc": asof,
+        "_tag_fields": {tag: {"direction": "LONG" if "LONG" in tag else "SHORT"}},
+    }
+
+
+def test_coverage_counts_complete_and_incomplete_windows_without_outcomes():
+    audit = [
+        _event("EURUSD", "2026.12.20T00:05", "CISD_OPEN_PRICE_CISD_LONG_SHADOW"),
+        _event("EURUSD", "2026.12.20T00:50", "CISD_OPEN_PRICE_CISD_SHORT_SHADOW"),
+    ]
+    data = {
+        "EURUSD": _frame("2026-12-20 00:00", 14),
+        "XAUUSD": _frame("2026-12-20 00:00", 14),
+        "BTCUSD": _frame("2026-12-20 00:00", 14),
+    }
+    report = reconcile_coverage(audit, 2, data)
+    assert report["pre_fvg_shadow_events_reconciled"] == 2
+    assert report["complete_12_bar_windows"] == 1
+    assert report["incomplete_12_bar_windows"] == 1
+    assert report["events_by_symbol"]["EURUSD"]["events_seen"] == 2
+    assert report["coverage_pass"] is True
+    assert "forward returns" in report["interpretation"]
+
+
+def test_coverage_flags_missing_confirmation_bar():
+    audit = [_event("XAUUSD", "2026.12.20T00:10", "CISD_OPEN_PRICE_CISD_SHORT_SHADOW")]
+    data = {
+        "EURUSD": _frame("2026-12-20 00:00", 20),
+        "XAUUSD": _frame("2026-12-20 00:00", 20).drop(pd.Timestamp("2026-12-20 00:05", tz="UTC")),
+        "BTCUSD": _frame("2026-12-20 00:00", 20),
+    }
+    report = reconcile_coverage(audit, 1, data)
+    assert report["unresolved_events"] == 1
+    assert report["coverage_pass"] is False
+    assert report["unresolved"][0]["reason"] == "CONFIRMATION_BAR_NOT_FOUND"
