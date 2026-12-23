@@ -8,6 +8,47 @@ POST_WINDOW_NOW = pd.Timestamp('2027-03-20T03:00:00Z')
 
 from open_price_oos_evaluation import (build_oos_evaluation, _require_passed_preflight, _require_valid_provenance, _validate_frozen_bootstrap, REQUIRED_PREFLIGHT_CHECKS)
 from oos_test_support import evidence_files as _evidence_files
+from open_price_oos_ledger import build_entry, verify_ledger
+
+
+
+def _collection_ledger_binding(tmp_path, audit_hashes, ohlc_hashes):
+    ledger_path = tmp_path / "collection_ledger.jsonl"
+    m5_hashes = {
+        f"{symbol}:M5": ohlc_hashes[f"{symbol}:M5"]
+        for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+    }
+    progress = {
+        "protocol": "CISD Open Price Engine Phase 6",
+        "report_type": "collection_progress_only",
+        "generated_at_utc": "2027-03-20T03:00:00+00:00",
+        "evaluation_window_utc": {
+            "start_inclusive": "2026-12-20T00:00:00+00:00",
+            "end_exclusive": "2027-03-20T00:00:00+00:00",
+            "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+        },
+        "collection_status": "READY_FOR_FINAL_GATES",
+        "readiness_blockers": [],
+        "outcome_values_read": False,
+        "evaluator_authorized": False,
+        "input_sha256": {"audit_logs": audit_hashes, "m5_data": m5_hashes},
+        "m5_timestamp_coverage_by_symbol": {
+            symbol: {"latest_timestamp_utc": "2027-03-20T02:00:00+00:00"}
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+        },
+    }
+    entry = build_entry(progress)
+    ledger_path.write_text(
+        __import__("json").dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        encoding="utf-8",
+    )
+    verified = verify_ledger(ledger_path)
+    return {
+        "path": str(ledger_path.resolve()),
+        "sha256": hashlib.sha256(ledger_path.read_bytes()).hexdigest(),
+        "entries": verified["entries"],
+        "last_entry_sha256": verified["last_entry_sha256"],
+    }
 
 
 def _detail(days=30):
@@ -108,6 +149,7 @@ def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
     import json
 
     manifest_path, manifest_hash, gate_reports, audit_logs, ohlc_data, ohlc_paths = _evidence_files(tmp_path)
+    ledger_binding = _collection_ledger_binding(tmp_path, audit_logs, ohlc_data)
     passed = tmp_path / "passed.json"
     report = {
         "preflight_pass": True, "evaluator_may_run": True,
@@ -122,9 +164,14 @@ def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
             "manifest_path": str(manifest_path.resolve()),
             "manifest_sha256": manifest_hash,
             "gate_reports": gate_reports,
+            "collection_ledger": ledger_binding,
             "audit_logs": audit_logs,
             "ohlc_data": ohlc_data,
             "ohlc_paths": ohlc_paths,
+        },
+        "m5_latest_timestamps_utc": {
+            symbol: "2027-03-20T02:00:00+00:00"
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
         },
     }
     passed.write_text(json.dumps(report), encoding="utf-8")
@@ -136,6 +183,7 @@ def _provenance_fixture(tmp_path):
     import json
 
     manifest_path, manifest_hash, gate_reports, audit_hashes, ohlc_hashes, ohlc_paths = _evidence_files(tmp_path)
+    ledger_binding = _collection_ledger_binding(tmp_path, audit_hashes, ohlc_hashes)
     detail = tmp_path / "detail.csv"
     detail.write_text("symbol,event_time_utc,direction,alignment,horizon_m5_bars,directional_return_atr\\n", encoding="utf-8")
     detail_hash = hashlib.sha256(detail.read_bytes()).hexdigest()
@@ -156,9 +204,14 @@ def _provenance_fixture(tmp_path):
             "manifest_path": str(manifest_path.resolve()),
             "manifest_sha256": manifest_hash,
             "gate_reports": gate_reports,
+            "collection_ledger": ledger_binding,
             "audit_logs": audit_hashes,
             "ohlc_data": ohlc_hashes,
             "ohlc_paths": ohlc_paths,
+        },
+        "m5_latest_timestamps_utc": {
+            symbol: "2027-03-20T02:00:00+00:00"
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
         },
     }
     preflight_path = tmp_path / "preflight.json"
@@ -503,3 +556,14 @@ def test_parity_gate_reconciles_mismatch_extract_to_full_parity_csv(tmp_path):
         "mismatches_by_field": {}, "mismatches_by_symbol": {},
     }
     assert _parity_outputs_valid(report) is False
+
+
+
+def test_evaluator_rejects_collection_ledger_changed_after_preflight(tmp_path):
+    import json
+    paths = list(_provenance_fixture(tmp_path))
+    preflight = json.loads(paths[0].read_text(encoding="utf-8"))
+    ledger_path = Path(preflight["evidence_bindings"]["collection_ledger"]["path"])
+    ledger_path.write_text(ledger_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
