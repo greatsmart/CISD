@@ -93,3 +93,20 @@ def test_verify_manifest_rejects_missing_runtime_environment(tmp_path):
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError, match="runtime metadata"):
         verify_manifest(manifest_path)
+
+
+def test_verifier_detects_compiled_ea_binary_tampering(tmp_path):
+    manifest_path, _, manifest = _fixture(tmp_path)
+    binary = Path(manifest["ea_artifacts"]["binary"]["path"])
+    binary.write_text("changed compiled binary", encoding="utf-8")
+    result = verify_manifest(manifest_path)
+    assert result["integrity_pass"] is False
+    assert any(item["file"] == "compiled EA binary" for item in result["failures"])
+
+
+def test_verifier_rejects_compile_report_with_warning_count(tmp_path):
+    manifest_path, _, manifest = _fixture(tmp_path)
+    compile_report = Path(manifest["ea_artifacts"]["compile_report"]["path"])
+    compile_report.write_text("1 errors, 0 warnings", encoding="utf-8")
+    with pytest.raises(ValueError, match="exactly one"):
+        verify_manifest(manifest_path)
