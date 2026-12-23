@@ -745,8 +745,35 @@ def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
                 for key, value in event_ohlc.items())
     )
     horizons = provenance.get("horizons_m5_bars", [])
+    audit_inputs = inputs.get("audit_logs", {})
+    audit_hashes_valid = (
+        isinstance(audit_inputs, dict)
+        and len(audit_inputs) >= 3
+        and all(
+            isinstance(path, str) and path.strip()
+            and isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) is not None
+            for path, digest in audit_inputs.items()
+        )
+        and len({digest.lower() for digest in audit_inputs.values()}) == len(audit_inputs)
+    )
+    ohlc_hashes_valid = (
+        isinstance(event_ohlc, dict)
+        and set(expected_m5).issubset(event_ohlc)
+        and all(
+            isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) is not None
+            for digest in event_ohlc.values()
+        )
+    )
+    snapshot_counts_valid = (
+        _positive_int(provenance.get("audit_snapshots_seen"))
+        and provenance.get("complete_audit_snapshots")
+            == provenance.get("audit_snapshots_seen")
+    )
     provenance_ok = (
-        isinstance(horizons, list)
+        audit_hashes_valid
+        and ohlc_hashes_valid
+        and snapshot_counts_valid
+        and isinstance(horizons, list)
         and provenance.get("preflight_manifest_sha256") == bindings.get("manifest_sha256")
         and preflight_bound
         and inputs.get("audit_logs") == bindings.get("audit_logs")
