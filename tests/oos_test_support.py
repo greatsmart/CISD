@@ -142,7 +142,7 @@ def evidence_files(tmp_path: Path):
         parity_rows.append(
             f"{symbol},2026-12-20T00:00,m5_close,1.1,1.1,True,0"
         )
-    write(parity_csv, "\\n".join(parity_rows) + "\\n")
+    write(parity_csv, "\n".join(parity_rows) + "\n")
     write(mismatch_csv, "symbol,asof_utc,field,mql5,python,match,delta\n")
     parity_payload = json.loads(parity_path.read_text(encoding="utf-8"))
     parity_payload.update({
