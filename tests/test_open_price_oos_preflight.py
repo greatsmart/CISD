@@ -8,6 +8,7 @@ from open_price_oos_preflight import evaluate_preflight
 from open_price_oos_manifest import build_manifest
 from oos_test_support import evidence_files
 from open_price_oos_evaluation import _require_passed_preflight, REQUIRED_PREFLIGHT_CHECKS
+from open_price_oos_ledger import build_entry, _entry_hash
 
 
 def _sha(path: Path):
@@ -104,14 +105,39 @@ def _evidence(tmp_path):
         "mismatches_by_symbol": {},
     })
     _write_json(parity_path, parity_report)
-    return manifest_path, integrity_path, coverage_path, parity_path
+    ledger_path = tmp_path / "collection_ledger.jsonl"
+    progress = {
+        "protocol": "CISD Open Price Engine Phase 6",
+        "report_type": "collection_progress_only",
+        "generated_at_utc": "2027-03-20T03:00:00+00:00",
+        "evaluation_window_utc": {
+            "start_inclusive": "2026-12-20T00:00:00+00:00",
+            "end_exclusive": "2027-03-20T00:00:00+00:00",
+            "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+        },
+        "collection_status": "READY_FOR_FINAL_GATES",
+        "readiness_blockers": [],
+        "outcome_values_read": False,
+        "evaluator_authorized": False,
+        "input_sha256": {"audit_logs": audit_hashes, "m5_data": m5_hashes},
+        "m5_timestamp_coverage_by_symbol": {
+            symbol: {"latest_timestamp_utc": "2027-03-20T02:00:00+00:00"}
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+        },
+    }
+    entry = build_entry(progress)
+    ledger_path.write_text(
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        encoding="utf-8",
+    )
+    return manifest_path, integrity_path, coverage_path, parity_path, ledger_path
 
 
 def _run(paths, now="2027-03-20T03:00:00Z"):
     return evaluate_preflight(
         manifest_path=paths[0], integrity_path=paths[1],
         coverage_path=paths[2], parity_path=paths[3],
-        now_utc=pd.Timestamp(now),
+        ledger_path=paths[4], now_utc=pd.Timestamp(now),
     )
 
 
@@ -368,5 +394,52 @@ def test_preflight_blocks_m5_export_tail_beyond_last_tester_snapshot(tmp_path):
     result = _run(paths)
     assert result["preflight_pass"] is False
     assert "raw_event_coverage" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+
+def test_preflight_blocks_tampered_collection_ledger(tmp_path):
+    paths = list(_evidence(tmp_path))
+    ledger = paths[4]
+    ledger.write_text(ledger.read_text(encoding="utf-8").replace(
+        '"collection_status":"READY_FOR_FINAL_GATES"',
+        '"collection_status":"COLLECTING"',
+    ), encoding="utf-8")
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "collection_ledger_integrity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_ledger_bound_to_different_m5_export(tmp_path):
+    paths = list(_evidence(tmp_path))
+    entry = json.loads(paths[4].read_text(encoding="utf-8").splitlines()[0])
+    entry["input_sha256"]["m5_data"]["EURUSD:M5"] = "0" * 64
+    entry["entry_sha256"] = _entry_hash(entry)
+    paths[4].write_text(
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        encoding="utf-8",
+    )
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "collection_ledger_integrity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_collection_ledger_with_readiness_blockers(tmp_path):
+    paths = list(_evidence(tmp_path))
+    entry = json.loads(paths[4].read_text(encoding="utf-8").splitlines()[0])
+    entry["readiness_blockers"] = ["INCOMPLETE_12_BAR_WINDOWS"]
+    entry["entry_sha256"] = _entry_hash(entry)
+    paths[4].write_text(
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        encoding="utf-8",
+    )
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "collection_ledger_integrity" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
