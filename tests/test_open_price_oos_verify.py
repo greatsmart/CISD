@@ -112,3 +112,12 @@ def test_verifier_rejects_compile_report_with_warning_count(tmp_path):
     compile_report.write_text("1 errors, 0 warnings", encoding="utf-8")
     with pytest.raises(ValueError, match="exactly one"):
         verify_manifest(manifest_path)
+
+
+def test_verify_manifest_rejects_runtime_drift(tmp_path):
+    manifest_path, _, _ = _fixture(tmp_path)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["runtime_environment"]["packages"]["pandas"] = "0.0.0"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="environment differs"):
+        verify_manifest(manifest_path)
