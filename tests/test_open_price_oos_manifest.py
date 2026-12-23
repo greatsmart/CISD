@@ -33,7 +33,7 @@ def _fixture(tmp_path: Path):
         for timeframe in ("M5", "D1", "W1")
     }
     specs = file("symbol_specs.json", '{"EURUSD":{"digits":5}}\n')
-    protocol = file("protocol.json", '{"version":"1.0"}\n')
+    protocol = file("protocol.json", "{\"protocol\":\"CISD Open Price Engine Phase 6\",\"version\":\"1.0\",\"status\":\"FROZEN_BEFORE_EVALUATION\",\"development_period_utc\":{\"start\":\"2026-12-01T00:00:00Z\",\"end\":\"2026-12-19T23:59:59Z\"},\"evaluation_period_utc\":{\"start\":\"2026-12-20T00:00:00Z\",\"end\":\"2027-03-19T23:59:59Z\",\"ohlc_data_required_through\":\"2027-03-20T02:00:00Z\"},\"symbols\":[\"EURUSD\",\"XAUUSD\",\"BTCUSD\"],\"timeframe\":\"M5\",\"event_population\":\"direction-specific pre-FVG CISD shadow events\",\"event_reference\":\"closed M5 confirmation candle close\",\"forward_window_starts\":\"next M5 candle\",\"primary\":{\"labels\":[\"ALIGNED\",\"OPPOSED\"],\"horizon_m5_bars\":12,\"outcome\":\"directional_return_atr\",\"selection\":\"horizon-specific greedy non-overlapping per symbol\",\"symbol_weighting\":\"equal weight across EURUSD, XAUUSD, BTCUSD\",\"effect\":\"mean ALIGNED return minus mean OPPOSED return\",\"bootstrap\":{\"method\":\"UTC-day cluster bootstrap\",\"resampling_scope\":\"global UTC days; preserve all symbols and both labels within each sampled day\",\"samples\":5000,\"seed\":20261223,\"confidence_level\":0.95,\"interval\":\"two-sided percentile\"},\"minimum_evidence\":{\"distinct_utc_event_days\":30,\"events_per_primary_label_overall\":30,\"events_per_primary_label_per_symbol\":10,\"bootstrap_replicates_with_both_labels_for_every_symbol_pct\":95},\"support_rule\":{\"minimum_effect_atr\":0.1,\"confidence_interval_lower_bound_gt\":0,\"positive_symbol_effects_minimum\":2}},\"secondary_horizons_m5_bars\":[1,3,6,24],\"alignment_labels\":[\"ALIGNED\",\"OPPOSED\",\"NON_DIRECTIONAL\",\"TRANSITIONING\",\"INSUFFICIENT\"],\"frozen\":{\"open_price_weights\":true,\"score_thresholds\":true,\"label_thresholds\":true,\"atr_method\":\"MT5-compatible SMA of true range\",\"event_definition\":true,\"execution_rules\":true}}" + "\n")
     return ea, sources, logs, data, specs, protocol
 
 
@@ -92,3 +92,23 @@ def test_manifest_hash_changes_when_file_bytes_change(tmp_path):
     fixture[3][("EURUSD", "M5")].write_text("changed bytes\n", encoding="utf-8")
     after = _build(fixture)["ohlc_data"]["EURUSD:M5"]["sha256"]
     assert before != after
+
+
+def test_manifest_rejects_modified_frozen_primary_protocol(tmp_path):
+    import json
+    fixture = _fixture(tmp_path)
+    protocol = json.loads(fixture[5].read_text(encoding="utf-8"))
+    protocol["primary"]["horizon_m5_bars"] = 6
+    fixture[5].write_text(json.dumps(protocol), encoding="utf-8")
+    with pytest.raises(ValueError, match="does not match the frozen Phase 6 protocol"):
+        _build(fixture)
+
+
+def test_manifest_rejects_protocol_not_frozen_before_evaluation(tmp_path):
+    import json
+    fixture = _fixture(tmp_path)
+    protocol = json.loads(fixture[5].read_text(encoding="utf-8"))
+    protocol["status"] = "DRAFT"
+    fixture[5].write_text(json.dumps(protocol), encoding="utf-8")
+    with pytest.raises(ValueError, match="does not match the frozen Phase 6 protocol"):
+        _build(fixture)
