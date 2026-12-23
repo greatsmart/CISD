@@ -1372,7 +1372,7 @@ void PrintOpenPriceSignalShadow(const string symbol,const SignalData &signal)
    int slot=SymbolSlot(symbol);
    if(slot<0 || !g_open_price_shadow[slot].valid) return;
    OpenPriceShadowData context=g_open_price_shadow[slot];
-   if(context.asof_utc!=signal.signal_time) return;
+   if(context.asof_utc!=signal.signal_time+PeriodSeconds(PERIOD_M5)) return;
    double directional_score=signal.direction*context.score;
    string alignment="NON_DIRECTIONAL";
    if(context.state=="TRANSITIONING") alignment="TRANSITIONING";
