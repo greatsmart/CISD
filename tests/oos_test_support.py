@@ -193,12 +193,32 @@ def collection_ledger_binding(tmp_path: Path, audit_hashes: dict, ohlc_hashes: d
             "ohlc_required_through": "2027-03-20T02:00:00+00:00",
         },
         "collection_status": "READY_FOR_FINAL_GATES",
+        "calendar_window_progress_pct": 100.0,
+        "audit_snapshots_seen": 3,
+        "complete_audit_snapshots": 3,
+        "incomplete_audit_snapshots": 0,
+        "latest_audit_timestamp_by_symbol_utc": {
+            symbol: "2027-03-20T01:55:00+00:00"
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+        },
+        "pre_fvg_events_by_symbol_direction": {
+            symbol: {"LONG": 1, "SHORT": 1}
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+        },
+        "coverage_window_counts": {
+            "complete_12_bar_windows": 6,
+            "complete_24_bar_windows": 6,
+        },
         "readiness_blockers": [],
         "outcome_values_read": False,
         "evaluator_authorized": False,
         "input_sha256": {"audit_logs": audit_hashes, "m5_data": m5_hashes},
         "m5_timestamp_coverage_by_symbol": {
-            symbol: {"latest_timestamp_utc": "2027-03-20T02:00:00+00:00"}
+            symbol: {
+                "rows": 100,
+                "latest_timestamp_utc": "2027-03-20T02:00:00+00:00",
+                "tail_complete": True,
+            }
             for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
         },
     }
