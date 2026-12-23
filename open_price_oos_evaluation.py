@@ -242,10 +242,22 @@ def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
         == detail_path.expanduser().resolve()
         and detail_record.get("sha256") == detail_hash
     )
+    event_ohlc = inputs.get("ohlc_data", {})
+    ohlc_inputs_match = (
+        isinstance(event_ohlc, dict)
+        and set(expected_m5).issubset(event_ohlc)
+        and all(event_ohlc.get(key) == value
+                for key, value in event_ohlc.items()
+                if key in bindings.get("ohlc_data", {}))
+        and all(key in bindings.get("ohlc_data", {})
+                and event_ohlc.get(key) == bindings["ohlc_data"].get(key)
+                for key in event_ohlc)
+    )
     provenance_ok = (
         provenance.get("preflight_manifest_sha256") == bindings.get("manifest_sha256")
         and inputs.get("audit_logs") == bindings.get("audit_logs")
-        and inputs.get("ohlc_data") == expected_m5
+        and ohlc_inputs_match
+        and all(event_ohlc.get(key) == value for key, value in expected_m5.items())
         and provenance.get("audit_snapshots_seen") == provenance.get("complete_audit_snapshots")
         and HORIZON in provenance.get("horizons_m5_bars", [])
         and detail_bound
