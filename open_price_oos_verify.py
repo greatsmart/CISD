@@ -75,6 +75,19 @@ def verify_manifest(manifest_path: Path) -> dict:
         raise ValueError("manifest is missing one or more frozen Python source records")
     if len(manifest.get("audit_logs", [])) < 3:
         raise ValueError("manifest must contain at least three split audit logs")
+    runtime = manifest.get("runtime_environment", {})
+    packages = runtime.get("packages", {}) if isinstance(runtime, dict) else {}
+    if not (
+        isinstance(runtime, dict)
+        and isinstance(runtime.get("python_version"), str) and runtime["python_version"]
+        and isinstance(runtime.get("python_implementation"), str) and runtime["python_implementation"]
+        and isinstance(runtime.get("platform"), str) and runtime["platform"]
+        and isinstance(packages, dict)
+        and isinstance(packages.get("numpy"), str) and packages["numpy"]
+        and isinstance(packages.get("pandas"), str) and packages["pandas"]
+        and isinstance(runtime.get("zoneinfo_tzpath"), list)
+    ):
+        raise ValueError("manifest is missing reproducible Python, package or timezone runtime metadata")
     try:
         _validate_preregistration(Path(manifest["protocol"]["preregistration"]["path"]))
     except (KeyError, TypeError) as exc:
