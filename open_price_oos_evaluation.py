@@ -258,7 +258,15 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
         "ohlc_required_through": "2027-03-20T02:00:00+00:00",
     }
 
-    def _sha256(value) -> bool:
+    def _positive_int(value) -> bool:
+    return type(value) is int and value > 0
+
+
+def _zero_int(value) -> bool:
+    return type(value) is int and value == 0
+
+
+def _sha256(value) -> bool:
         return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
     bindings = preflight.get("evidence_bindings", {})
@@ -348,25 +356,26 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
             coverage_valid = (
                 coverage_report.get("coverage_pass") is True
                 and coverage_report.get("audit_snapshots_seen") == coverage_report.get("complete_audit_snapshots")
-                and isinstance(coverage_report.get("audit_snapshots_seen"), int)
-                and coverage_report.get("audit_snapshots_seen", 0) > 0
+                and _positive_int(coverage_report.get("audit_snapshots_seen"))
                 and coverage_report.get("audit_snapshots_seen") == parity_report.get("audit_snapshots_seen")
-                and isinstance(coverage_report.get("audit_snapshots_in_evaluation_window"), int)
-                and coverage_report.get("audit_snapshots_in_evaluation_window", 0) > 0
+                and _positive_int(coverage_report.get("audit_snapshots_in_evaluation_window"))
                 and coverage_report.get("audit_snapshots_with_m5_confirmation")
                     == coverage_report.get("audit_snapshots_in_evaluation_window")
-                and coverage_report.get("unresolved_audit_snapshots") == 0
+                and _zero_int(coverage_report.get("unresolved_audit_snapshots"))
                 and coverage_report.get("audit_snapshot_unresolved") == []
-                and coverage_report.get("unresolved_events") == 0
-                and coverage_report.get("pre_fvg_shadow_events_reconciled", 0) > 0
+                and _zero_int(coverage_report.get("unresolved_events"))
+                and _positive_int(coverage_report.get("pre_fvg_shadow_events_reconciled"))
                 and coverage_report.get("pre_fvg_shadow_events_reconciled")
                     == coverage_report.get("events_with_confirmation_bar")
+                and _positive_int(coverage_report.get("events_with_confirmation_bar"))
+                and _positive_int(coverage_report.get("complete_12_bar_windows"))
                 and coverage_report.get("complete_12_bar_windows")
                     == coverage_report.get("events_with_confirmation_bar")
+                and _positive_int(coverage_report.get("complete_24_bar_windows"))
                 and coverage_report.get("complete_24_bar_windows")
                     == coverage_report.get("events_with_confirmation_bar")
-                and coverage_report.get("incomplete_12_bar_windows") == 0
-                and coverage_report.get("incomplete_24_bar_windows") == 0
+                and _zero_int(coverage_report.get("incomplete_12_bar_windows"))
+                and _zero_int(coverage_report.get("incomplete_24_bar_windows"))
                 and coverage_inputs.get("audit_logs") == audit_logs
                 and coverage_inputs.get("m5_data") == expected_m5_hashes
             )
@@ -379,15 +388,15 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
                 and isinstance(derived_counts, dict) and set(derived_counts) == set(SYMBOLS)
                 and all(
                     isinstance(per_symbol[symbol], dict)
-                    and isinstance(per_symbol[symbol].get("raw_comparisons"), int)
-                    and per_symbol[symbol]["raw_comparisons"] > 0
-                    and per_symbol[symbol].get("raw_mismatches") == 0
-                    and isinstance(per_symbol[symbol].get("derived_comparisons"), int)
-                    and per_symbol[symbol]["derived_comparisons"] > 0
-                    and per_symbol[symbol].get("derived_mismatches") == 0
-                    and isinstance(audit_counts[symbol], int) and audit_counts[symbol] > 0
+                    and _positive_int(per_symbol[symbol].get("raw_comparisons"))
+                    and _zero_int(per_symbol[symbol].get("raw_mismatches"))
+                    and _positive_int(per_symbol[symbol].get("derived_comparisons"))
+                    and _zero_int(per_symbol[symbol].get("derived_mismatches"))
+                    and _positive_int(audit_counts[symbol])
                     and isinstance(derived_counts[symbol], dict)
+                    and type(derived_counts[symbol].get("derived_snapshots")) is int
                     and derived_counts[symbol].get("derived_snapshots") == audit_counts[symbol]
+                    and type(derived_counts[symbol].get("event_snapshots")) is int
                     and derived_counts[symbol].get("event_snapshots") == audit_counts[symbol]
                     for symbol in SYMBOLS
                 )
@@ -399,18 +408,16 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
             )
             parity_valid = (
                 parity_report.get("audit_snapshots_seen") == parity_report.get("audit_snapshots_complete")
-                and isinstance(parity_report.get("audit_snapshots_complete"), int)
-                and parity_report.get("audit_snapshots_complete", 0) > 0
+                and _positive_int(parity_report.get("audit_snapshots_complete"))
                 and parity_report.get("comparisons") == parity_report.get("matches")
-                and isinstance(parity_report.get("comparisons"), int)
-                and parity_report.get("comparisons", 0) > 0
-                and parity_report.get("mismatches") == 0
-                and parity_report.get("raw_mismatches") == 0
-                and parity_report.get("derived_mismatches") == 0
-                and isinstance(parity_report.get("raw_comparisons"), int)
-                and parity_report.get("raw_comparisons", 0) > 0
-                and isinstance(parity_report.get("derived_comparisons"), int)
-                and parity_report.get("derived_comparisons", 0) > 0
+                and _positive_int(parity_report.get("comparisons"))
+                and _zero_int(parity_report.get("mismatches"))
+                and _zero_int(parity_report.get("raw_mismatches"))
+                and _zero_int(parity_report.get("derived_mismatches"))
+                and _positive_int(parity_report.get("raw_comparisons"))
+                and _positive_int(parity_report.get("derived_comparisons"))
+                and parity_report.get("raw_comparisons") + parity_report.get("derived_comparisons")
+                    == parity_report.get("comparisons")
                 and parity_report.get("derived_snapshots_complete")
                     == parity_report.get("audit_snapshots_complete")
                 and parity_report.get("event_snapshots_complete")
