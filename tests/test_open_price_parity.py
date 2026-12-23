@@ -228,3 +228,29 @@ def test_shadow_alignment_summary_keeps_stages_and_directions_separate():
     assert by_key[("pre_fvg_cisd", "EURUSD", "LONG", "ALIGNED")]["percent"] == 100.0
     assert by_key[("pre_fvg_cisd", "EURUSD", "SHORT", "OPPOSED")]["percent"] == 100.0
     assert by_key[("final_signal", "EURUSD", "LONG", "TRANSITIONING")]["count"] == 1
+
+
+
+def test_parser_marks_derived_record_as_present_for_parity_comparison(tmp_path):
+    log = tmp_path / "derived.log"
+    log.write_text(
+        "CISD_OPEN_PRICE_CORE symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "m5_close=1 d1_open=1 d1_time_utc=NA d1_status=MISSING "
+        "w1_open=1 w1_time_utc=NA w1_status=MISSING\\n"
+        "CISD_OPEN_PRICE_SESSIONS_A symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "ny_midnight=0 ny_midnight_time_utc=NA ny_midnight_status=MISSING "
+        "asia=0 asia_time_utc=NA asia_status=MISSING\\n"
+        "CISD_OPEN_PRICE_SESSIONS_B symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "london=0 london_time_utc=NA london_status=MISSING "
+        "new_york=0 new_york_time_utc=NA new_york_status=MISSING\\n"
+        "CISD_OPEN_PRICE_DERIVED symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "atr=0 score=0 coverage=0 state=INSUFFICIENT_DATA weekly_pos=0 "
+        "daily_pos=0 ny_midnight_pos=0 asia_pos=0 london_pos=0 new_york_pos=0 "
+        "weekly_dist=0 daily_dist=0 ny_midnight_dist=0 asia_dist=0 "
+        "london_dist=0 new_york_dist=0\\n",
+        encoding="utf-8",
+    )
+    records, seen = parse_audit_log(log)
+    assert seen == 1
+    assert len(records) == 1
+    assert "CISD_OPEN_PRICE_DERIVED" in records[0]["_lines"]
