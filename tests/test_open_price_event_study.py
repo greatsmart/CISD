@@ -1,6 +1,6 @@
 import pandas as pd
 
-from open_price_event_study import build_event_study
+from open_price_event_study import build_event_study, _require_preflight_for_oos_events
 
 
 def test_event_study_uses_next_bar_and_direction_adjusted_excursions():
@@ -54,3 +54,31 @@ def test_event_study_short_returns_are_direction_adjusted():
     assert detail.iloc[0]["directional_return_atr"] == 1.0
     assert detail.iloc[0]["mfe_atr"] == 1.5
     assert detail.iloc[0]["mae_atr"] == 0.0
+
+
+def test_event_study_requires_preflight_for_frozen_oos_events(tmp_path):
+    import json
+    import pytest
+
+    audit = [{
+        "symbol": "EURUSD", "asof_utc": "2026.12.20T00:05",
+        "_tag_fields": {"CISD_OPEN_PRICE_CISD_LONG_SHADOW": {}},
+    }]
+    with pytest.raises(ValueError, match="provide a successful"):
+        _require_preflight_for_oos_events(audit, None)
+
+    failed = tmp_path / "failed.json"
+    failed.write_text(json.dumps({
+        "preflight_pass": False, "evaluator_may_run": False,
+        "checks_passed": 4, "checks_total": 5,
+    }), encoding="utf-8")
+    with pytest.raises(ValueError, match="blocked"):
+        _require_preflight_for_oos_events(audit, failed)
+
+
+def test_event_study_allows_development_events_without_oos_preflight():
+    audit = [{
+        "symbol": "EURUSD", "asof_utc": "2026.12.19T23:55",
+        "_tag_fields": {"CISD_OPEN_PRICE_CISD_LONG_SHADOW": {}},
+    }]
+    _require_preflight_for_oos_events(audit, None)
