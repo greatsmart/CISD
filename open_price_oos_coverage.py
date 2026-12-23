@@ -17,6 +17,7 @@ import pandas as pd
 from open_price_parity import load_ohlc, parse_audit_logs, _utc_timestamp
 
 HORIZON = 12
+MAX_HORIZON = 24
 EVAL_START = pd.Timestamp("2026-12-20T00:00:00Z")
 EVAL_END_EXCLUSIVE = pd.Timestamp("2027-03-20T00:00:00Z")
 SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
@@ -76,7 +77,7 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
                 continue
             available = 0
             expected = event_time
-            for bar_time in frame.index[pos + 1:pos + HORIZON + 1]:
+            for bar_time in frame.index[pos + 1:pos + MAX_HORIZON + 1]:
                 if bar_time != expected:
                     break
                 available += 1
@@ -86,11 +87,14 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
                 "event_time_utc": event_time.isoformat(),
                 "direction": direction,
                 "forward_bars_available": available,
-                "primary_window_complete": available == HORIZON,
+                "primary_window_complete": available >= HORIZON,
+                "secondary_24_bar_window_complete": available >= MAX_HORIZON,
             })
 
     complete_events = [e for e in events if e["primary_window_complete"]]
     incomplete_events = [e for e in events if not e["primary_window_complete"]]
+    complete_24_events = [e for e in events if e["secondary_24_bar_window_complete"]]
+    incomplete_24_events = [e for e in events if not e["secondary_24_bar_window_complete"]]
     by_symbol = {}
     for symbol in SYMBOLS:
         subset = [e for e in events if e["symbol"] == symbol]
@@ -98,6 +102,8 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
             "events_seen": len(subset),
             "complete_12_bar_windows": sum(e["primary_window_complete"] for e in subset),
             "incomplete_12_bar_windows": sum(not e["primary_window_complete"] for e in subset),
+            "complete_24_bar_windows": sum(e["secondary_24_bar_window_complete"] for e in subset),
+            "incomplete_24_bar_windows": sum(not e["secondary_24_bar_window_complete"] for e in subset),
         }
     return {
         "protocol": "CISD Open Price Engine Phase 6",
@@ -115,6 +121,8 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
         "events_with_confirmation_bar": len(events),
         "complete_12_bar_windows": len(complete_events),
         "incomplete_12_bar_windows": len(incomplete_events),
+        "complete_24_bar_windows": len(complete_24_events),
+        "incomplete_24_bar_windows": len(incomplete_24_events),
         "unresolved_events": len(unresolved),
         "events_by_symbol": by_symbol,
         "unresolved": unresolved,
@@ -126,6 +134,7 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
             and len(audit) == int(snapshots_seen)
             and len(events) == len(complete_events) + len(incomplete_events)
             and len(incomplete_events) == 0
+            and len(incomplete_24_events) == 0
         ),
         "interpretation": "Structural event/window coverage only; no OHLC prices, forward returns, or outcomes were read.",
     }
