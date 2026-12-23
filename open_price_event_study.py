@@ -194,6 +194,20 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
 
+    output_paths = {
+        args.detail_output.expanduser().resolve(),
+        args.summary_output.expanduser().resolve(),
+        args.provenance_output.expanduser().resolve(),
+    }
+    input_paths = {
+        *(path.expanduser().resolve() for path in args.audit_log),
+        *(path.expanduser().resolve() for path in input_data_paths.values()),
+    }
+    if args.preflight is not None:
+        input_paths.add(args.preflight.expanduser().resolve())
+    if len(output_paths) != 3 or output_paths & input_paths:
+        parser.error("event-study outputs must be distinct from each other and all evidence inputs")
+
     # Do not read OHLC outcome values until the OOS date and evidence gates pass.
     datasets = {
         symbol: {
