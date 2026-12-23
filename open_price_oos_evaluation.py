@@ -366,8 +366,8 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
 
 
 def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
-                              detail_path: Path) -> tuple[dict, dict]:
-    preflight = _require_passed_preflight(preflight_path)
+                              detail_path: Path, now_utc=None) -> tuple[dict, dict]:
+    preflight = _require_passed_preflight(preflight_path, now_utc=now_utc)
     try:
         provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
