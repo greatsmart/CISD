@@ -24,7 +24,8 @@ def evidence_files(tmp_path: Path):
         "open_price_event_study.py", "open_price_oos_evaluation.py",
         "open_price_oos_coverage.py", "open_price_oos_manifest.py",
         "open_price_oos_verify.py", "open_price_oos_preflight.py",
-            "open_price_oos_result_verify.py", "open_price_oos_ledger.py", "open_price_oos_collect.py",
+        "open_price_oos_result_verify.py", "open_price_oos_ledger.py",
+        "open_price_oos_collect.py",
     )
     sources = {}
     for label in source_labels:
