@@ -51,6 +51,8 @@ def _evidence(tmp_path):
             name: {} for name in (
                 "open_price_engine.py", "open_price_parity.py",
                 "open_price_event_study.py", "open_price_oos_evaluation.py",
+                "open_price_oos_coverage.py", "open_price_oos_manifest.py",
+                "open_price_oos_verify.py", "open_price_oos_preflight.py",
             )
         }},
         "ohlc_data": data,
