@@ -433,3 +433,23 @@ def test_evaluator_preflight_cannot_be_bypassed_before_window_end(tmp_path):
     path.write_text(json.dumps(report), encoding="utf-8")
     with pytest.raises(ValueError, match="until the frozen evaluation window has fully elapsed"):
         _require_passed_preflight(path, now_utc=pd.Timestamp("2027-03-19T23:59:59Z"))
+
+
+def test_evaluator_revalidates_parity_report_content_not_only_its_hash(tmp_path):
+    import hashlib
+    import json
+    paths = list(_provenance_fixture(tmp_path))
+    preflight = json.loads(paths[0].read_text(encoding="utf-8"))
+    parity_path = Path(preflight["evidence_bindings"]["gate_reports"]["parity"]["path"])
+    parity = json.loads(parity_path.read_text(encoding="utf-8"))
+    parity["mismatches"] = 1
+    parity_path.write_text(json.dumps(parity), encoding="utf-8")
+    preflight["evidence_bindings"]["gate_reports"]["parity"]["sha256"] = (
+        hashlib.sha256(parity_path.read_bytes()).hexdigest()
+    )
+    paths[0].write_text(json.dumps(preflight), encoding="utf-8")
+    provenance = json.loads(paths[1].read_text(encoding="utf-8"))
+    provenance["preflight_report"]["sha256"] = hashlib.sha256(paths[0].read_bytes()).hexdigest()
+    paths[1].write_text(json.dumps(provenance), encoding="utf-8")
+    with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
