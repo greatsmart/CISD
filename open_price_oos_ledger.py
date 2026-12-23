@@ -35,9 +35,14 @@ def _validate_progress(report):
         raise ValueError("progress report is missing audit-log hashes")
     if not isinstance(hashes.get("m5_data"), dict) or set(hashes["m5_data"]) != {f"{s}:M5" for s in SYMBOLS}:
         raise ValueError("progress report must hash M5 inputs for all three symbols")
+    _utc_datetime(report.get("generated_at_utc"), "collection timestamp")
     tails = report.get("m5_timestamp_coverage_by_symbol", {})
-    if set(tails) != set(SYMBOLS) or any(not isinstance(tails[s].get("latest_timestamp_utc"), str) for s in SYMBOLS):
+    if set(tails) != set(SYMBOLS) or any(
+        not isinstance(tails[s].get("latest_timestamp_utc"), str) for s in SYMBOLS
+    ):
         raise ValueError("progress report is missing per-symbol M5 tails")
+    for symbol in SYMBOLS:
+        _utc_datetime(tails[symbol]["latest_timestamp_utc"], f"{symbol} M5 tail")
 
 def build_entry(report, previous=None):
     _validate_progress(report)
@@ -79,6 +84,12 @@ def verify_ledger(path):
         if entry.get("entry_sha256") != _entry_hash(entry): raise ValueError(f"entry SHA-256 mismatch on line {line_no}")
         if entry.get("evaluator_authorized") is not False or entry.get("outcome_values_read") is not False:
             raise ValueError(f"entry {line_no} is not outcome-blind")
+        _utc_datetime(entry.get("generated_at_utc"), f"collection timestamp on line {line_no}")
+        for symbol in SYMBOLS:
+            _utc_datetime(
+                entry.get("m5_timestamp_coverage_by_symbol", {}).get(symbol, {}).get("latest_timestamp_utc"),
+                f"{symbol} M5 tail on line {line_no}",
+            )
         if entries:
             if _utc_datetime(entry["generated_at_utc"], "collection timestamp") <= _utc_datetime(
                 entries[-1]["generated_at_utc"], "previous collection timestamp"
