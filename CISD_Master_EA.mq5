@@ -1336,7 +1336,6 @@ void AuditOpenPriceReferences(const string symbol)
       prices[2],(times[2]>0 ? AuditTimeUtc(times[2]) : "NA"),states[2],
       prices[3],(times[3]>0 ? AuditTimeUtc(times[3]) : "NA"),states[3]);
    double level_prices[6]={w1_price,d1_price,prices[0],prices[1],prices[2],prices[3]};
-   string level_statuses[6]={w1_status,d1_status,states[0],states[1],states[2],states[3]};
    AuditOpenPriceDerived(symbol,asof_utc,current_price,level_prices);
   }
 
