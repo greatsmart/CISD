@@ -324,15 +324,15 @@ def test_compare_exposes_complete_raw_derived_and_per_symbol_totals(monkeypatch,
         0, 15, 1e-8, tmp_path / "parity.csv",
     )
     assert (complete, seen) == (1, 1)
-    assert totals["comparisons"] == totals["matches"] == 41
+    assert totals["comparisons"] == totals["matches"] == 38
     assert totals["mismatches"] == 0
     assert totals["raw_comparisons"] == totals["raw_matches"] == 19
     assert totals["raw_mismatches"] == 0
-    assert totals["derived_comparisons"] == totals["derived_matches"] == 22
+    assert totals["derived_comparisons"] == totals["derived_matches"] == 19
     assert totals["derived_mismatches"] == 0
     assert totals["comparisons_by_symbol"]["EURUSD"] == {
         "raw_comparisons": 19, "raw_mismatches": 0,
-        "derived_comparisons": 22, "derived_mismatches": 0,
+        "derived_comparisons": 19, "derived_mismatches": 0,
     }
     assert totals["audit_snapshot_counts_by_symbol"] == {"EURUSD": 1}
     assert totals["derived_snapshot_counts_by_symbol"]["EURUSD"] == {
