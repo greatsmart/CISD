@@ -30,7 +30,7 @@ The frozen OOS evidence pipeline is implemented on
 
 - The manifest pins full EA/Python commits and hashes the EA source, exact
   compiled `.ex5` binary, a MetaEditor report with exactly one zero-error /
-  zero-warning result, all nine Python pipeline modules, the nine-file
+  zero-warning result, all eleven Python pipeline modules, the nine-file
   EURUSD/XAUUSD/BTCUSD × M5/D1/W1 OHLC matrix, broker symbol specifications,
   preregistration, split tester logs and the Python/pandas/NumPy/timezone
   runtime environment.
