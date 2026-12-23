@@ -305,3 +305,43 @@ stage/symbol/direction cohort. These percentages describe only the observed
 CISD/shadow population. They do not measure fill probability, trade expectancy,
 or predictive value; pre-FVG observations have not passed the downstream
 strategy checks and must not be treated as trades.
+
+## Phase 4 descriptive forward-outcome event study
+
+`open_price_event_study.py` measures what happened after pre-FVG CISD
+confirmation timestamps without changing the EA or treating those events as
+trades. It joins the direction-specific CISD shadow records to the same
+broker M5 OHLC history. The event reference is the close of the confirmed M5
+candle; the forward window begins with the next M5 candle.
+
+Default horizons are 1, 3, 6, 12 and 24 M5 bars (5 minutes through 2 hours).
+For each event/horizon it reports direction-adjusted terminal return, maximum
+favorable excursion (MFE), and maximum adverse excursion (MAE), all normalized
+by the event's audited ATR(14). The summary groups results by symbol,
+direction, and Open Price alignment. Incomplete forward windows are omitted;
+no future bars are used to create the event context.
+
+Example:
+
+```powershell
+python .\\open_price_event_study.py `
+  --audit-log .\\new_audit_part1.log `
+  --audit-log .\\new_audit_part2.log `
+  --audit-log .\\new_audit_part3.log `
+  --data "EURUSD:M5=.\\EURUSD_M5.csv" `
+  --data "XAUUSD:M5=.\\XAUUSD_M5.csv" `
+  --data "BTCUSD:M5=.\\BTCUSD_M5.csv" `
+  --horizons 1,3,6,12,24 `
+  --detail-output .\\open_price_event_study.csv `
+  --summary-output .\\open_price_event_study_summary.csv
+```
+
+This is deliberately an **event study, not strategy performance**. Pre-FVG
+events have not passed FVG, H1/H4, RR, probability, spread, exposure, risk or
+execution checks. Returns omit spread, commission, swap, slippage, entry
+placement, stops, targets, and order lifecycle. Events may overlap, so the
+summary flags that overlap is possible and does not claim independent
+observations. Do not use these results to enable a filter or tune weights on
+the same sample. The current 446-event sample is exploratory; validate any
+apparent relationship on a separate, later, untouched period and only after
+actual final-signal and completed-trade evidence becomes available.
