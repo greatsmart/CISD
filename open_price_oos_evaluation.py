@@ -197,8 +197,24 @@ def build_oos_evaluation(detail: pd.DataFrame, bootstrap_samples=BOOTSTRAP_SAMPL
     return report, counts
 
 
+def _require_passed_preflight(path: Path) -> dict:
+    try:
+        preflight = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"preflight report cannot be read: {exc}") from exc
+    if not isinstance(preflight, dict):
+        raise ValueError("preflight report must be a JSON object")
+    if (preflight.get("preflight_pass") is not True
+            or preflight.get("evaluator_may_run") is not True
+            or preflight.get("checks_passed") != preflight.get("checks_total")):
+        raise ValueError("OOS evaluator blocked: fail-closed preflight has not passed")
+    return preflight
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preflight", required=True, type=Path,
+                        help="Successful output from open_price_oos_preflight.py")
     parser.add_argument("--detail", required=True, type=Path,
                         help="Phase 4 event-study detail CSV")
     parser.add_argument("--json-output", type=Path, default=Path("open_price_oos_result.json"))
@@ -206,6 +222,10 @@ def main():
     parser.add_argument("--bootstrap-samples", type=int, default=BOOTSTRAP_SAMPLES)
     parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args()
+    try:
+        _require_passed_preflight(args.preflight)
+    except ValueError as exc:
+        parser.error(str(exc))
     detail = pd.read_csv(args.detail)
     report, counts = build_oos_evaluation(detail, args.bootstrap_samples, args.seed)
     args.json_output.parent.mkdir(parents=True, exist_ok=True)
