@@ -464,7 +464,7 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
                 and manifest_ohlc_hashes == ohlc_data
                 and manifest_ohlc_paths == ohlc_paths
             )
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
             files_current = False
     if (preflight.get("preflight_pass") is not True
             or preflight.get("evaluator_may_run") is not True
