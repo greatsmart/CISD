@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Descriptive forward-outcome study for pre-FVG CISD Open Price shadows.
+
+This is an event study, not a trade simulator: events have not passed the
+strategy's downstream filters and no fills, costs, stops or targets are modeled.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import pandas as pd
+
+from open_price_parity import load_ohlc, parse_audit_logs, _utc_timestamp
+
+DEFAULT_HORIZONS = (1, 3, 6, 12, 24)
+
+
+def build_event_study(audit, datasets, horizons=DEFAULT_HORIZONS):
+    """Return per-event forward outcomes and cohort summaries.
+
+    Event time is the closed M5 signal-candle timestamp (asof_utc). The event
+    reference is that candle's close; forward windows start with the next M5
+    candle. All excursion and return values are normalized by event ATR(14).
+    """
+    horizons = tuple(sorted(set(int(h) for h in horizons)))
+    if not horizons or horizons[0] < 1:
+        raise ValueError("horizons must contain positive M5-bar counts")
+
+    rows = []
+    for item in audit:
+        symbol = item["symbol"]
+        if symbol not in datasets or "M5" not in datasets[symbol]:
+            continue
+        tags = item.get("_tag_fields", {})
+        for tag, direction in (
+            ("CISD_OPEN_PRICE_CISD_LONG_SHADOW", 1),
+            ("CISD_OPEN_PRICE_CISD_SHORT_SHADOW", -1),
+        ):
+            event = tags.get(tag)
+            if event is None:
+                continue
+            frame = datasets[symbol]["M5"]
+            asof = _utc_timestamp(item["asof_utc"])
+            # M5 indexes are candle-open times; asof is the signal candle close.
+            pos = frame.index.searchsorted(asof - pd.Timedelta(minutes=5), side="right") - 1
+            if pos < 0 or frame.index[pos] + pd.Timedelta(minutes=5) != asof:
+                continue
+            try:
+                atr = float(item.get("atr", "nan"))
+                event_close = float(frame.iloc[pos]["close"])
+            except (TypeError, ValueError):
+                continue
+            if not pd.notna(atr) or atr <= 0:
+                continue
+
+            for horizon in horizons:
+                end = pos + horizon
+                if end >= len(frame):
+                    continue
+                future = frame.iloc[pos + 1:end + 1]
+                if len(future) != horizon:
+                    continue
+                terminal_return = direction * (float(frame.iloc[end]["close"]) - event_close) / atr
+                favorable = (
+                    (float(future["high"].max()) - event_close) / atr
+                    if direction > 0 else
+                    (event_close - float(future["low"].min())) / atr
+                )
+                adverse = (
+                    (event_close - float(future["low"].min())) / atr
+                    if direction > 0 else
+                    (float(future["high"].max()) - event_close) / atr
+                )
+                rows.append({
+                    "symbol": symbol,
+                    "event_time_utc": asof.isoformat(),
+                    "direction": event.get("direction", "LONG" if direction > 0 else "SHORT"),
+                    "alignment": event.get("alignment", "UNKNOWN"),
+                    "context_state": event.get("state", "UNKNOWN"),
+                    "context_score": float(event.get("score", "nan")),
+                    "directional_score": float(event.get("directional_score", "nan")),
+                    "coverage": float(event.get("coverage", "nan")),
+                    "event_close": event_close,
+                    "event_atr": atr,
+                    "horizon_m5_bars": horizon,
+                    "horizon_minutes": horizon * 5,
+                    "forward_close": float(frame.iloc[end]["close"]),
+                    "directional_return_atr": terminal_return,
+                    "mfe_atr": favorable,
+                    "mae_atr": adverse,
+                })
+
+    detail = pd.DataFrame(rows)
+    if detail.empty:
+        return detail, pd.DataFrame()
+    keys = ["symbol", "direction", "alignment", "horizon_m5_bars", "horizon_minutes"]
+    summary = (
+        detail.groupby(keys, dropna=False)
+        .agg(
+            events=("directional_return_atr", "size"),
+            mean_directional_return_atr=("directional_return_atr", "mean"),
+            median_directional_return_atr=("directional_return_atr", "median"),
+            positive_return_pct=("directional_return_atr", lambda s: 100.0 * (s > 0).mean()),
+            mean_mfe_atr=("mfe_atr", "mean"),
+            mean_mae_atr=("mae_atr", "mean"),
+        )
+        .reset_index()
+    )
+    summary["overlapping_events_possible"] = True
+    return detail, summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--audit-log", required=True, action="append", type=Path)
+    parser.add_argument("--data", required=True, action="append",
+                        help="SYMBOL:TF=CSV; at least M5 for each studied symbol")
+    parser.add_argument("--broker-gmt-offset", type=int, default=None)
+    parser.add_argument("--horizons", default="1,3,6,12,24",
+                        help="comma-separated forward M5-bar horizons")
+    parser.add_argument("--detail-output", type=Path, default=Path("open_price_event_study.csv"))
+    parser.add_argument("--summary-output", type=Path, default=Path("open_price_event_study_summary.csv"))
+    args = parser.parse_args()
+
+    datasets = {}
+    for spec in args.data:
+        key, sep, filename = spec.partition("=")
+        symbol, colon, timeframe = key.partition(":")
+        if not sep or not colon or timeframe not in ("M5", "D1", "W1"):
+            parser.error(f"invalid --data {spec!r}; expected SYMBOL:TF=CSV")
+        datasets.setdefault(symbol, {})[timeframe] = load_ohlc(
+            Path(filename), args.broker_gmt_offset
+        )
+    horizons = tuple(int(value) for value in args.horizons.split(",") if value.strip())
+    audit, seen = parse_audit_logs(args.audit_log)
+    detail, summary = build_event_study(audit, datasets, horizons)
+    args.detail_output.parent.mkdir(parents=True, exist_ok=True)
+    args.summary_output.parent.mkdir(parents=True, exist_ok=True)
+    detail.to_csv(args.detail_output, index=False)
+    summary.to_csv(args.summary_output, index=False)
+    print(json.dumps({
+        "audit_snapshots_seen": seen,
+        "complete_audit_snapshots": len(audit),
+        "pre_fvg_events_with_outcomes": int(detail["event_time_utc"].nunique()) if not detail.empty else 0,
+        "event_horizon_rows": len(detail),
+        "horizons_m5_bars": horizons,
+        "detail_output": str(args.detail_output),
+        "summary_output": str(args.summary_output),
+        "interpretation": "descriptive pre-FVG event study; not executed-trade performance",
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    main()
