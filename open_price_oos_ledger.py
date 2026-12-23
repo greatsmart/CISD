@@ -107,6 +107,12 @@ def _validate_snapshot_fields(snapshot, label):
         raise ValueError(f"{label} readiness_blockers must be a list of non-empty strings")
     if (status == "READY_FOR_FINAL_GATES") != (len(snapshot["readiness_blockers"]) == 0):
         raise ValueError(f"{label} collection_status and readiness_blockers are inconsistent")
+    generated = _utc_datetime(snapshot.get("generated_at_utc"), f"{label} collection timestamp")
+    window_end = _utc_datetime(EVALUATION_WINDOW["end_exclusive"], "frozen evaluation end")
+    if (status == "COLLECTING" and generated >= window_end) or (
+        status != "COLLECTING" and generated < window_end
+    ):
+        raise ValueError(f"{label} collection_status is inconsistent with the frozen evaluation window")
     progress_pct = snapshot.get("calendar_window_progress_pct")
     if (
         not isinstance(progress_pct, (int, float))
