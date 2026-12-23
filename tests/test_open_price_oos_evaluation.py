@@ -102,6 +102,7 @@ def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
     report = {
         "preflight_pass": True, "evaluator_may_run": True,
         "checks_passed": 12, "checks_total": 12,
+        "checks": [{"check": f"gate_{i}", "passed": True} for i in range(12)],
         "evaluation_window_utc": {
             "start_inclusive": "2026-12-20T00:00:00+00:00",
             "end_exclusive": "2027-03-20T00:00:00+00:00",
@@ -109,9 +110,9 @@ def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
         },
         "evidence_bindings": {
             "manifest_sha256": "a" * 64,
-            "audit_logs": {"/audit/1": "a", "/audit/2": "b", "/audit/3": "c"},
+            "audit_logs": {"/audit/1": "a" * 64, "/audit/2": "b" * 64, "/audit/3": "c" * 64},
             "ohlc_data": {
-                f"{symbol}:{timeframe}": "hash"
+                f"{symbol}:{timeframe}": "d" * 64
                 for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
                 for timeframe in ("M5", "D1", "W1")
             },
@@ -128,9 +129,9 @@ def _provenance_fixture(tmp_path):
     detail = tmp_path / "detail.csv"
     detail.write_text("symbol,event_time_utc,direction,alignment,horizon_m5_bars,directional_return_atr\n", encoding="utf-8")
     detail_hash = hashlib.sha256(detail.read_bytes()).hexdigest()
-    audit_hashes = {f"/evidence/audit_part{i}.log": f"audit{i}" for i in range(1, 4)}
+    audit_hashes = {f"/evidence/audit_part{i}.log": str(i) * 64 for i in range(1, 4)}
     ohlc_hashes = {
-        f"{symbol}:{timeframe}": f"{symbol.lower()}-{timeframe.lower()}-hash"
+        f"{symbol}:{timeframe}": hashlib.sha256(f"{symbol}:{timeframe}".encode()).hexdigest()
         for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
         for timeframe in ("M5", "D1", "W1")
     }
@@ -208,3 +209,61 @@ def test_evaluator_rejects_malformed_provenance_horizon_type(tmp_path):
     import pytest
     with pytest.raises(ValueError, match="provenance does not match"):
         _require_valid_provenance(*paths)
+
+
+def test_evaluator_rejects_preflight_with_false_check_even_if_counts_claim_pass(tmp_path):
+    import json
+    import pytest
+
+    path = tmp_path / "preflight.json"
+    report = {
+        "preflight_pass": True, "evaluator_may_run": True,
+        "checks_passed": 12, "checks_total": 12,
+        "checks": [{"check": f"gate_{i}", "passed": i != 4} for i in range(12)],
+        "evaluation_window_utc": {
+            "start_inclusive": "2026-12-20T00:00:00+00:00",
+            "end_exclusive": "2027-03-20T00:00:00+00:00",
+            "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+        },
+        "evidence_bindings": {
+            "manifest_sha256": "a" * 64,
+            "audit_logs": {f"/audit/{i}": str(i) * 64 for i in range(1, 4)},
+            "ohlc_data": {
+                f"{symbol}:{timeframe}": "d" * 64
+                for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+                for timeframe in ("M5", "D1", "W1")
+            },
+        },
+    }
+    path.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
+        _require_passed_preflight(path)
+
+
+def test_evaluator_rejects_non_sha256_evidence_bindings(tmp_path):
+    import json
+    import pytest
+
+    path = tmp_path / "preflight.json"
+    report = {
+        "preflight_pass": True, "evaluator_may_run": True,
+        "checks_passed": 1, "checks_total": 1,
+        "checks": [{"check": "all", "passed": True}],
+        "evaluation_window_utc": {
+            "start_inclusive": "2026-12-20T00:00:00+00:00",
+            "end_exclusive": "2027-03-20T00:00:00+00:00",
+            "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+        },
+        "evidence_bindings": {
+            "manifest_sha256": "not-a-hash",
+            "audit_logs": {f"/audit/{i}": str(i) * 64 for i in range(1, 4)},
+            "ohlc_data": {
+                f"{symbol}:{timeframe}": "d" * 64
+                for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+                for timeframe in ("M5", "D1", "W1")
+            },
+        },
+    }
+    path.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
+        _require_passed_preflight(path)
