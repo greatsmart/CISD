@@ -232,7 +232,9 @@ midnight, Asia, London, New York session.
 
 The parity harness joins these records with the three raw-reference records
 and compares the derived values with the Python engine on the same broker M5,
-D1 and W1 history. ATR and normalized distances use a separate absolute
+D1 and W1 history. Derived comparisons are enabled by checking the parser's
+record-tag index (not a flattened field dictionary), so the presence of a
+shadow record cannot accidentally suppress or overwrite derived comparisons. ATR and normalized distances use a separate absolute
 `--derived-tolerance` (default `1e-6`); raw prices continue to use
 `--price-tolerance`. Position integers, event masks, state labels and coverage
 are compared independently. Do not widen tolerances to suppress systematic
@@ -240,10 +242,10 @@ differences. In particular, review ATR implementation/initialization and
 neutral-band boundary cases before accepting any mismatch.
 
 This is still diagnostic-only. The derived fields are not connected to
-`DetectSignal`, entry/exit logic, sizing, or risk permissions. The MQL5 ATR
-implementation must be verified against the Python exponential smoothing
-calculation on the exported history; a clean source compile is not evidence of
-numerical parity. A successful derived parity run is required before the
+`DetectSignal`, entry/exit logic, sizing, or risk permissions. The Python engine uses the simple moving average of the period's true ranges
+to match the MT5 `iATR` buffer; both implementations are checked against the
+same completed M5 candle. A clean source compile is not evidence of numerical
+parity. A successful derived parity run is required before the
 Open Price context can be considered for any future strategy integration.
 
 ## Phase 3 candidate-level shadow integration
