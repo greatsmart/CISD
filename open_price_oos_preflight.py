@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -91,7 +92,8 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
           f"required={sorted(REQUIRED_PYTHON)}, present={sorted(python_sources)}")
     revisions = manifest.get("revisions", {})
     check("source_revisions_pinned",
-          bool(revisions.get("ea_commit")) and bool(revisions.get("python_commit")),
+          bool(re.fullmatch(r"[0-9a-fA-F]{40}", str(revisions.get("ea_commit", ""))))
+          and bool(re.fullmatch(r"[0-9a-fA-F]{40}", str(revisions.get("python_commit", "")))),
           json.dumps(revisions, sort_keys=True))
     audit_records = manifest.get("audit_logs", [])
     check("audit_log_manifest_complete",
