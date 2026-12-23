@@ -406,3 +406,24 @@ def test_evaluator_rejects_gate_report_changed_after_preflight(tmp_path):
     gate_path.write_text("tampered parity report", encoding="utf-8")
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
         _require_valid_provenance(*paths)
+
+
+def test_oos_evaluation_rejects_symbols_outside_frozen_universe():
+    frame = _detail()
+    frame.loc[0, "symbol"] = "GBPUSD"
+    with pytest.raises(ValueError, match="outside the frozen Phase 6 universe"):
+        build_oos_evaluation(frame, bootstrap_samples=200, seed=3)
+
+
+def test_oos_evaluation_rejects_unknown_alignment_label():
+    frame = _detail()
+    frame.loc[0, "alignment"] = "MAYBE"
+    with pytest.raises(ValueError, match="alignment label outside the frozen protocol"):
+        build_oos_evaluation(frame, bootstrap_samples=200, seed=3)
+
+
+def test_oos_evaluation_rejects_unregistered_horizon():
+    frame = _detail()
+    frame.loc[0, "horizon_m5_bars"] = 18
+    with pytest.raises(ValueError, match="frozen M5 bar set"):
+        build_oos_evaluation(frame, bootstrap_samples=200, seed=3)
