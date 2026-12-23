@@ -388,6 +388,16 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
     audit, snapshot_count = parse_audit_logs(log_paths)
     rows = []
     comparisons = matches = mismatches = 0
+    raw_comparisons = raw_matches = raw_mismatches = 0
+    derived_comparisons = derived_matches = derived_mismatches = 0
+    raw_fields = {
+        "m5_close", "d1_open", "d1_time_utc", "d1_status",
+        "w1_open", "w1_time_utc", "w1_status",
+        "ny_midnight", "ny_midnight_time_utc", "ny_midnight_status",
+        "asia", "asia_time_utc", "asia_status",
+        "london", "london_time_utc", "london_status",
+        "new_york", "new_york_time_utc", "new_york_status",
+    }
     header_written = False
     derived_config = OpenPriceConfig(session_max_delay_minutes=delay)
     derived_history = {symbol: _prepare_derived_history(frames["M5"], derived_config)
@@ -395,6 +405,8 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
 
     def flush_rows():
         nonlocal rows, comparisons, matches, mismatches, header_written
+        nonlocal raw_comparisons, raw_matches, raw_mismatches
+        nonlocal derived_comparisons, derived_matches, derived_mismatches
         if not rows:
             return
         batch = pd.DataFrame(rows)
@@ -404,6 +416,17 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
         batch_matches = int(batch["match"].sum())
         matches += batch_matches
         mismatches += len(batch) - batch_matches
+        raw_mask = batch["field"].isin(raw_fields)
+        raw_count = int(raw_mask.sum())
+        raw_match_count = int(batch.loc[raw_mask, "match"].sum())
+        raw_comparisons += raw_count
+        raw_matches += raw_match_count
+        raw_mismatches += raw_count - raw_match_count
+        derived_count = len(batch) - raw_count
+        derived_match_count = batch_matches - raw_match_count
+        derived_comparisons += derived_count
+        derived_matches += derived_match_count
+        derived_mismatches += derived_count - derived_match_count
         rows = []
     for item in audit:
         symbol = item["symbol"]
