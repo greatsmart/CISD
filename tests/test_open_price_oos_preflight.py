@@ -92,6 +92,11 @@ def _evidence(tmp_path):
         "comparisons": 1000, "matches": 1000, "mismatches": 0,
         "raw_comparisons": 500, "raw_mismatches": 0,
         "derived_comparisons": 500, "derived_mismatches": 0,
+        "comparisons_by_symbol": {
+            symbol: {"raw_comparisons": 100, "raw_mismatches": 0,
+                     "derived_comparisons": 100, "derived_mismatches": 0}
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+        },
     })
     return manifest_path, integrity_path, coverage_path, parity_path
 
@@ -198,5 +203,17 @@ def test_preflight_blocks_parity_report_from_different_ohlc_file(tmp_path):
     result = _run(paths)
     assert result["preflight_pass"] is False
     assert "parity_input_hash_binding" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_missing_symbol_parity_coverage(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text())
+    parity["comparisons_by_symbol"].pop("BTCUSD")
+    paths[3] = _write_json(tmp_path / "parity.json", parity)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_and_derived_parity" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
