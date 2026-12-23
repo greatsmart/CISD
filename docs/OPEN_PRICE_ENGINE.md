@@ -2,9 +2,11 @@
 
 ## Status
 
-Phase 1 Python implementation. The engine is observational only: it annotates
-research setup rows and does not accept/reject signals or modify entry, stop,
-target, sizing, portfolio risk, pending-order lifecycle, or execution.
+Phase 1 Python engine with Phase 0 raw-reference and Phase 2 derived-context
+MQL5 diagnostic instrumentation. The engine and EA audit remain observational:
+they do not accept/reject signals or modify entry, stop, target, sizing,
+portfolio risk, pending-order lifecycle, or execution. Derived parity has not
+yet been validated by a fresh MetaEditor compile and tester run.
 
 ## Reference levels
 
