@@ -156,8 +156,9 @@ def _runtime_environment() -> dict:
     }
 
 
-def build_manifest(*, ea_source: Path, sources: dict[str, Path],
-                   audit_logs: list[Path], data_files: dict[tuple[str, str], Path],
+def build_manifest(*, ea_source: Path, ea_binary: Path, compile_report: Path,
+                   sources: dict[str, Path], audit_logs: list[Path],
+                   data_files: dict[tuple[str, str], Path],
                    symbol_specs: Path, protocol: Path, ea_commit: str,
                    python_commit: str, tester_build: str, broker: str,
                    account_server: str, tester_period: str, test_model: str) -> dict:
@@ -169,6 +170,12 @@ def build_manifest(*, ea_source: Path, sources: dict[str, Path],
     extra_data = sorted(set(data_files).difference(expected_data))
     if missing_data or extra_data:
         raise ValueError(f"data matrix must contain exactly 9 symbol/timeframe files; missing={missing_data}, extra={extra_data}")
+    if ea_binary.suffix.casefold() != ".ex5" or ea_binary.stat().st_size <= 0:
+        raise ValueError("ea_binary must be a non-empty compiled .ex5 file")
+    compile_text = compile_report.read_text(encoding="utf-8-sig", errors="replace")
+    compile_matches = re.findall(r"\\b0\\s+errors?\\s*,\\s*0\\s+warnings?\\b", compile_text, re.IGNORECASE)
+    if len(compile_matches) != 1:
+        raise ValueError("compile_report must contain exactly one '0 errors, 0 warnings' result")
     if not re.fullmatch(r"[0-9a-fA-F]{40}", ea_commit):
         raise ValueError("ea_commit must be a full 40-character Git commit SHA")
     if not re.fullmatch(r"[0-9a-fA-F]{40}", python_commit):
@@ -226,6 +233,10 @@ def build_manifest(*, ea_source: Path, sources: dict[str, Path],
             "symbol_specs": _hash_file(symbol_specs),
         },
         "sources": source_records,
+        "ea_artifacts": {
+            "binary": _hash_file(ea_binary),
+            "compile_report": _hash_file(compile_report),
+        },
         "ohlc_data": data_records,
         "audit_logs": log_records,
         "integrity_policy": {
@@ -240,6 +251,10 @@ def build_manifest(*, ea_source: Path, sources: dict[str, Path],
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ea-source", required=True, type=Path)
+    parser.add_argument("--ea-binary", required=True, type=Path,
+                        help="Exact compiled .ex5 binary used in the Strategy Tester run")
+    parser.add_argument("--compile-report", required=True, type=Path,
+                        help="MetaEditor compile report proving zero errors and zero warnings")
     parser.add_argument("--source", action="append", default=[], metavar="LABEL=PATH",
                         help="Python source file; repeat for all eight required labels")
     parser.add_argument("--audit-log", action="append", default=[], type=Path,
@@ -277,7 +292,8 @@ def main() -> None:
 
     try:
         manifest = build_manifest(
-            ea_source=args.ea_source, sources=sources, audit_logs=args.audit_log,
+            ea_source=args.ea_source, ea_binary=args.ea_binary,
+            compile_report=args.compile_report, sources=sources, audit_logs=args.audit_log,
             data_files=data_files, symbol_specs=args.symbol_specs, protocol=args.protocol,
             ea_commit=args.ea_commit, python_commit=args.python_commit,
             tester_build=args.tester_build, broker=args.broker,
