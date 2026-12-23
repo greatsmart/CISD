@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -210,23 +211,42 @@ def _require_passed_preflight(path: Path) -> dict:
         "end_exclusive": "2027-03-20T00:00:00+00:00",
         "ohlc_required_through": "2027-03-20T02:00:00+00:00",
     }
+
+    def _sha256(value) -> bool:
+        return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
     bindings = preflight.get("evidence_bindings", {})
+    audit_logs = bindings.get("audit_logs", {}) if isinstance(bindings, dict) else {}
+    ohlc_data = bindings.get("ohlc_data", {}) if isinstance(bindings, dict) else {}
+    expected_ohlc = {
+        f"{symbol}:{timeframe}"
+        for symbol in SYMBOLS for timeframe in ("M5", "D1", "W1")
+    }
+    checks = preflight.get("checks")
+    checks_valid = (
+        isinstance(checks, list)
+        and len(checks) > 0
+        and len(checks) == preflight.get("checks_total")
+        and all(isinstance(item, dict) and item.get("passed") is True for item in checks)
+        and preflight.get("checks_passed") == len(checks)
+    )
     bindings_ok = (
         isinstance(bindings, dict)
-        and isinstance(bindings.get("manifest_sha256"), str)
-        and len(bindings.get("manifest_sha256", "")) == 64
-        and isinstance(bindings.get("audit_logs"), dict)
-        and len(bindings.get("audit_logs", {})) >= 3
-        and isinstance(bindings.get("ohlc_data"), dict)
-        and all(f"{symbol}:{timeframe}" in bindings["ohlc_data"]
-                for symbol in SYMBOLS for timeframe in ("M5", "D1", "W1"))
+        and _sha256(bindings.get("manifest_sha256"))
+        and isinstance(audit_logs, dict)
+        and len(audit_logs) >= 3
+        and all(isinstance(key, str) and key and _sha256(value)
+                for key, value in audit_logs.items())
+        and isinstance(ohlc_data, dict)
+        and set(ohlc_data) == expected_ohlc
+        and all(_sha256(value) for value in ohlc_data.values())
     )
     if (preflight.get("preflight_pass") is not True
             or preflight.get("evaluator_may_run") is not True
-            or preflight.get("checks_passed") != preflight.get("checks_total")
+            or not checks_valid
             or preflight.get("evaluation_window_utc") != expected_window
             or not bindings_ok):
-        raise ValueError("OOS evaluator blocked: fail-closed preflight has not passed for the frozen evidence bundle")
+        raise ValueError("OOS evaluator blocked: fail-closed preflight report or evidence bindings are invalid")
     return preflight
 
 
