@@ -459,29 +459,29 @@ Interpretation constraints:
 
 ## Phase 6 interim OOS collection progress monitor
 
-Use \`open_price_oos_progress.py\` during the frozen collection period to check
+Use `open_price_oos_progress.py` during the frozen collection period to check
 audit-log completeness, pre-FVG event counts, M5 timestamp coverage and
 forward-window availability without reading OHLC values or event outcomes.
 It is intentionally separate from the final coverage gate: incomplete
 12/24-bar windows are expected for recent events while collection is ongoing.
-The report always sets \`evaluator_authorized=false\`.
+The report always sets `evaluator_authorized=false`.
 
 Example:
 
-\`\`\`powershell
-python .\\open_price_oos_progress.py \`
-  --audit-log .\\new_audit_part1.log \`
-  --audit-log .\\new_audit_part2.log \`
-  --audit-log .\\new_audit_part3.log \`
-  --data EURUSD:M5=.\\EURUSD_M5.csv \`
-  --data XAUUSD:M5=.\\XAUUSD_M5.csv \`
-  --data BTCUSD:M5=.\\BTCUSD_M5.csv \`
-  --broker-gmt-offset 0 \`
+```powershell
+python .\\open_price_oos_progress.py `
+  --audit-log .\\new_audit_part1.log `
+  --audit-log .\\new_audit_part2.log `
+  --audit-log .\\new_audit_part3.log `
+  --data EURUSD:M5=.\\EURUSD_M5.csv `
+  --data XAUUSD:M5=.\\XAUUSD_M5.csv `
+  --data BTCUSD:M5=.\\BTCUSD_M5.csv `
+  --broker-gmt-offset 0 `
   --json-output .\\open_price_oos_progress.json
-\`\`\`
+```
 
-The report labels the collection as \`COLLECTING\` until the frozen window
-expires. After expiry it can report \`READY_FOR_FINAL_GATES\` only when audit
+The report labels the collection as `COLLECTING` until the frozen window
+expires. After expiry it can report `READY_FOR_FINAL_GATES` only when audit
 snapshots, event confirmation bars, 12/24-bar windows and all three M5 data
 tails are complete. This status is not evaluator authorization: generate the
 full nine-file OHLC manifest, raw/derived parity report, final coverage report,
