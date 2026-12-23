@@ -1,6 +1,6 @@
 import pandas as pd
 
-from open_price_event_study import build_event_study, _require_preflight_for_oos_events
+from open_price_event_study import build_event_study, _require_preflight_for_oos_events, _validate_oos_horizons
 
 
 def test_event_study_uses_next_bar_and_direction_adjusted_excursions():
@@ -113,3 +113,24 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
     path = tmp_path / "preflight.json"
     path.write_text(json.dumps(report), encoding="utf-8")
     assert _require_preflight_for_oos_events(audit, path) == report
+
+
+def test_oos_event_study_requires_exact_frozen_horizon_set():
+    audit = [{
+        "asof_utc": "2026.12.20T00:05",
+        "_tag_fields": {"CISD_OPEN_PRICE_CISD_LONG_SHADOW": {}},
+    }]
+    _validate_oos_horizons(audit, (1, 3, 6, 12, 24))
+    import pytest
+    with pytest.raises(ValueError, match="requires the frozen horizons"):
+        _validate_oos_horizons(audit, (1, 3, 6, 12))
+    with pytest.raises(ValueError, match="requires the frozen horizons"):
+        _validate_oos_horizons(audit, (1, 3, 6, 12, 48))
+
+
+def test_development_event_study_can_use_custom_horizons():
+    audit = [{
+        "asof_utc": "2026.12.10T00:05",
+        "_tag_fields": {"CISD_OPEN_PRICE_CISD_LONG_SHADOW": {}},
+    }]
+    _validate_oos_horizons(audit, (2, 4))
