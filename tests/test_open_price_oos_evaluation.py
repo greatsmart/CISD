@@ -325,3 +325,32 @@ def test_oos_evaluation_rejects_primary_event_off_m5_grid():
     frame.loc[0, "event_time_utc"] = "2027-01-01T00:02:00Z"
     with pytest.raises(ValueError, match="align to the M5 grid"):
         build_oos_evaluation(frame, bootstrap_samples=200, seed=3)
+
+
+def test_evaluator_rejects_preflight_without_gate_report_hashes(tmp_path):
+    import json
+    import pytest
+
+    path = tmp_path / "preflight.json"
+    report = {
+        "preflight_pass": True, "evaluator_may_run": True,
+        "checks_passed": 1, "checks_total": 1,
+        "checks": [{"check": "all", "passed": True}],
+        "evaluation_window_utc": {
+            "start_inclusive": "2026-12-20T00:00:00+00:00",
+            "end_exclusive": "2027-03-20T00:00:00+00:00",
+            "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+        },
+        "evidence_bindings": {
+            "manifest_sha256": "a" * 64,
+            "audit_logs": {f"/audit/{i}": str(i) * 64 for i in range(1, 4)},
+            "ohlc_data": {
+                f"{symbol}:{timeframe}": "d" * 64
+                for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+                for timeframe in ("M5", "D1", "W1")
+            },
+        },
+    }
+    path.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
+        _require_passed_preflight(path)
