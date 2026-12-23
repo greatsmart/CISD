@@ -572,11 +572,56 @@ def test_parity_gate_reconciles_mismatch_extract_to_full_parity_csv(tmp_path):
             "parity_csv": hashlib.sha256(parity_csv.read_bytes()).hexdigest(),
             "mismatch_csv": hashlib.sha256(mismatch_csv.read_bytes()).hexdigest(),
         },
-        "mismatches": 0, "mismatch_rows": 0,
+        "comparisons": 2, "mismatches": 0, "mismatch_rows": 0,
         "mismatches_by_field": {}, "mismatches_by_symbol": {},
     }
     assert _parity_outputs_valid(report) is False
 
+
+
+def test_parity_gate_requires_full_csv_row_count_to_match_summary(tmp_path):
+    import hashlib
+    from open_price_oos_evaluation import _parity_outputs_valid
+
+    parity_csv = tmp_path / "parity.csv"
+    mismatch_csv = tmp_path / "mismatches.csv"
+    parity_csv.write_text(
+        "symbol,field,match\\nEURUSD,m5_close,True\\n",
+        encoding="utf-8",
+    )
+    mismatch_csv.write_text("symbol,field,match\\n", encoding="utf-8")
+    report = {
+        "output": str(parity_csv),
+        "mismatch_output": str(mismatch_csv),
+        "output_sha256": {
+            "parity_csv": hashlib.sha256(parity_csv.read_bytes()).hexdigest(),
+            "mismatch_csv": hashlib.sha256(mismatch_csv.read_bytes()).hexdigest(),
+        },
+        "comparisons": 2, "mismatches": 0, "mismatch_rows": 0,
+        "mismatches_by_field": {}, "mismatches_by_symbol": {},
+    }
+    assert _parity_outputs_valid(report) is False
+
+
+def test_parity_gate_rejects_outputs_that_overwrite_source_evidence(tmp_path):
+    import hashlib
+    from open_price_oos_evaluation import _parity_outputs_valid
+
+    parity_csv = tmp_path / "parity.csv"
+    mismatch_csv = tmp_path / "mismatches.csv"
+    parity_csv.write_text("symbol,field,match\\nEURUSD,m5_close,True\\n", encoding="utf-8")
+    mismatch_csv.write_text("symbol,field,match\\n", encoding="utf-8")
+    report = {
+        "output": str(parity_csv),
+        "mismatch_output": str(mismatch_csv),
+        "output_sha256": {
+            "parity_csv": hashlib.sha256(parity_csv.read_bytes()).hexdigest(),
+            "mismatch_csv": hashlib.sha256(mismatch_csv.read_bytes()).hexdigest(),
+        },
+        "comparisons": 1, "mismatches": 0, "mismatch_rows": 0,
+        "mismatches_by_field": {}, "mismatches_by_symbol": {},
+    }
+    assert _parity_outputs_valid(report, forbidden_paths=[parity_csv]) is False
 
 
 def test_evaluator_rejects_collection_ledger_changed_after_preflight(tmp_path):
