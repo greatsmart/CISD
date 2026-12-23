@@ -328,15 +328,26 @@ def _require_passed_preflight(path: Path) -> dict:
                 for record in gate_reports.values()
             )
             integrity_recheck = verify_manifest(manifest_file)
+            integrity_payload = json.loads(
+                Path(gate_reports["integrity"]["path"]).expanduser().read_text(encoding="utf-8")
+            )
+            integrity_report_current = (
+                integrity_payload.get("integrity_pass") is True
+                and integrity_payload.get("files_checked") == integrity_recheck.get("files_checked")
+                and integrity_payload.get("files_verified") == integrity_recheck.get("files_verified")
+                and integrity_payload.get("failures") == integrity_recheck.get("failures")
+                and Path(integrity_payload.get("manifest", "")).expanduser().resolve()
+                    == manifest_file.resolve()
+            )
             files_current = (
                 manifest_hash == bindings["manifest_sha256"]
-                and reports_current
+                and reports_current and integrity_report_current
                 and integrity_recheck.get("integrity_pass") is True
                 and manifest_logs == audit_logs
                 and manifest_ohlc_hashes == ohlc_data
                 and manifest_ohlc_paths == ohlc_paths
             )
-        except OSError:
+        except (OSError, ValueError, TypeError, AttributeError):
             files_current = False
     if (preflight.get("preflight_pass") is not True
             or preflight.get("evaluator_may_run") is not True
