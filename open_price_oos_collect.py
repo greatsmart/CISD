@@ -77,8 +77,8 @@ def run_collection_cycle(
     broker_gmt_offset: int | None = None,
     now_utc: pd.Timestamp | None = None,
 ) -> dict:
-    if len(audit_logs) < 3:
-        raise ValueError("at least three split audit-log files are required")
+    if not audit_logs:
+        raise ValueError("at least one audit-log file is required")
     if set(data_files) != set(SYMBOLS):
         raise ValueError(f"exactly one M5 CSV is required for each of {SYMBOLS}")
     resolved_audits = [path.expanduser().resolve(strict=True) for path in audit_logs]
