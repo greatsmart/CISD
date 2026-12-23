@@ -237,6 +237,36 @@ def build_entry(report, previous=None):
     return entry
 
 
+def _validate_ledger_progression(previous, current, line_no):
+    """Reject a self-consistent hash chain whose collection counters move backwards."""
+    for key in ("audit_snapshots_seen", "complete_audit_snapshots", "calendar_window_progress_pct"):
+        if current[key] < previous[key]:
+            raise ValueError(f"{key} regressed on line {line_no}")
+    old_events = previous["pre_fvg_events_by_symbol_direction"]
+    new_events = current["pre_fvg_events_by_symbol_direction"]
+    for symbol in SYMBOLS:
+        for side in ("LONG", "SHORT"):
+            if new_events[symbol][side] < old_events[symbol][side]:
+                raise ValueError(f"{symbol} {side} pre-FVG event count regressed on line {line_no}")
+    old_tails = previous["m5_timestamp_coverage_by_symbol"]
+    new_tails = current["m5_timestamp_coverage_by_symbol"]
+    for symbol in SYMBOLS:
+        old_item, new_item = old_tails[symbol], new_tails[symbol]
+        if new_item["rows"] < old_item["rows"]:
+            raise ValueError(f"{symbol} M5 row count regressed on line {line_no}")
+        if _utc_datetime(new_item["latest_timestamp_utc"], f"{symbol} M5 tail") < _utc_datetime(
+            old_item["latest_timestamp_utc"], f"previous {symbol} M5 tail"
+        ):
+            raise ValueError(f"{symbol} M5 tail regressed on line {line_no}")
+        if old_item["tail_complete"] and not new_item["tail_complete"]:
+            raise ValueError(f"{symbol} M5 tail completeness regressed on line {line_no}")
+    old_coverage = previous["coverage_window_counts"]
+    new_coverage = current["coverage_window_counts"]
+    for key, old_value in old_coverage.items():
+        if key in new_coverage and new_coverage[key] < old_value:
+            if not any(token in key.casefold() for token in ("missing", "unresolved", "incomplete")):
+                raise ValueError(f"coverage count {key} regressed on line {line_no}")
+
 def verify_ledger(path):
     entries = []
     if not path.exists():
@@ -267,13 +297,7 @@ def verify_ledger(path):
                 previous["generated_at_utc"], "previous collection timestamp"
             ):
                 raise ValueError(f"collection timestamp did not advance on line {line_no}")
-            for symbol in SYMBOLS:
-                old = previous["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
-                new = entry["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
-                if _utc_datetime(new, f"{symbol} M5 tail") < _utc_datetime(
-                    old, f"previous {symbol} M5 tail"
-                ):
-                    raise ValueError(f"{symbol} M5 tail regressed on line {line_no}")
+            _validate_ledger_progression(previous, entry, line_no)
         entries.append(entry)
     return {
         "ledger": str(path), "entries": len(entries), "integrity_pass": True,
