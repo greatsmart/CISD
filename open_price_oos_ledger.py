@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Append and verify an outcome-blind, hash-chained OOS collection ledger."""
 from __future__ import annotations
-import argparse, hashlib, json
+import argparse, hashlib, json, os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -157,6 +157,8 @@ def append_progress(progress_path, ledger_path):
     ledger_path.parent.mkdir(parents=True,exist_ok=True)
     with ledger_path.open("a",encoding="utf-8",newline="\n") as stream:
         stream.write(json.dumps(entry,sort_keys=True,separators=(",",":"))+"\n")
+        stream.flush()
+        os.fsync(stream.fileno())
     return {"appended":True,"sequence":entry["sequence"],"entry_sha256":entry["entry_sha256"],
             "ledger_verification":verify_ledger(ledger_path),
             "interpretation":"Outcome-blind metadata only; evaluator remains locked."}
