@@ -21,11 +21,19 @@ REQUIRED = {
 
 
 def _non_overlapping(frame: pd.DataFrame) -> pd.DataFrame:
-    """Greedy chronological event selection; no same-symbol windows overlap."""
+    """Greedy chronological event selection; no same-symbol windows overlap.
+
+    Normalize timestamps here as well as at the report boundary because this
+    helper is also used directly by tests and may receive CSV-style strings.
+    """
     if frame.empty:
         return frame.copy()
+    normalized = frame.copy()
+    normalized["event_time_utc"] = pd.to_datetime(
+        normalized["event_time_utc"], utc=True, errors="raise"
+    )
     selected = []
-    for symbol, group in frame.sort_values(
+    for symbol, group in normalized.sort_values(
         ["symbol", "event_time_utc", "direction"]
     ).groupby("symbol", sort=True):
         next_allowed = None
@@ -34,7 +42,9 @@ def _non_overlapping(frame: pd.DataFrame) -> pd.DataFrame:
             if next_allowed is None or start >= next_allowed:
                 selected.append(idx)
                 next_allowed = start + pd.Timedelta(minutes=5 * int(row["horizon_m5_bars"]))
-    return frame.loc[selected].sort_values(["symbol", "event_time_utc"]).reset_index(drop=True)
+    return normalized.loc[selected].sort_values(
+        ["symbol", "event_time_utc"]
+    ).reset_index(drop=True)
 
 
 def _cluster_ci(values_by_day, all_days, rng, repetitions):
