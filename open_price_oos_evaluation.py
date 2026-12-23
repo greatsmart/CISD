@@ -20,6 +20,9 @@ START = pd.Timestamp("2026-12-20T00:00:00Z")
 END = pd.Timestamp("2027-03-19T23:59:59Z")
 SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
 PRIMARY_LABELS = ("ALIGNED", "OPPOSED")
+ALL_ALIGNMENT_LABELS = (
+    "ALIGNED", "OPPOSED", "NON_DIRECTIONAL", "TRANSITIONING", "INSUFFICIENT"
+)
 HORIZON = 12
 FROZEN_HORIZONS = (1, 3, 6, 12, 24)
 REQUIRED_PREFLIGHT_CHECKS = {
@@ -120,22 +123,29 @@ def build_oos_evaluation(detail: pd.DataFrame, bootstrap_samples=BOOTSTRAP_SAMPL
     )
     if data["event_time_utc"].isna().any():
         raise ValueError("event detail contains invalid event timestamps")
-    data = data[
-        data["symbol"].isin(SYMBOLS)
-        & data["alignment"].isin(PRIMARY_LABELS)
-        & data["horizon_m5_bars"].eq(HORIZON)
-        & data["event_time_utc"].between(START, END, inclusive="both")
-    ].copy()
-    if data.duplicated(["symbol", "event_time_utc", "direction"]).any():
-        raise ValueError("duplicate symbol/time/direction primary event rows")
-    if not data.empty and not data["direction"].isin(("LONG", "SHORT")).all():
-        raise ValueError("primary OOS events must have LONG or SHORT direction")
+    if not data["symbol"].isin(SYMBOLS).all():
+        raise ValueError("event detail contains symbols outside the frozen Phase 6 universe")
+    if not data["alignment"].isin(ALL_ALIGNMENT_LABELS).all():
+        raise ValueError("event detail contains an alignment label outside the frozen protocol")
+    if not data["direction"].isin(("LONG", "SHORT")).all():
+        raise ValueError("event detail must contain LONG or SHORT direction")
+    if (data["horizon_m5_bars"] % 1 != 0).any() or not data["horizon_m5_bars"].isin(
+        FROZEN_HORIZONS
+    ).all():
+        raise ValueError("event detail horizons must be the frozen M5 bar set")
     if data["directional_return_atr"].isna().any() or not np.isfinite(
         data["directional_return_atr"].to_numpy(dtype=float)
     ).all():
-        raise ValueError("primary OOS event rows contain missing or non-finite outcomes")
+        raise ValueError("event detail contains missing or non-finite outcomes")
     if (data["event_time_utc"].dt.floor("5min") != data["event_time_utc"]).any():
-        raise ValueError("primary OOS event timestamps must align to the M5 grid")
+        raise ValueError("event detail timestamps must align to the M5 grid")
+    if data.duplicated(["symbol", "event_time_utc", "direction", "horizon_m5_bars"]).any():
+        raise ValueError("duplicate symbol/time/direction/horizon event rows")
+    data = data[
+        data["alignment"].isin(PRIMARY_LABELS)
+        & data["horizon_m5_bars"].eq(HORIZON)
+        & data["event_time_utc"].between(START, END, inclusive="both")
+    ].copy()
     data = _non_overlapping(data)
     data["_utc_day"] = data["event_time_utc"].dt.strftime("%Y-%m-%d")
 
