@@ -44,6 +44,20 @@ def _evidence(tmp_path):
         "unresolved_audit_snapshots": 0, "audit_snapshot_unresolved": [],
         "pre_fvg_shadow_events_reconciled": 20,
         "events_with_confirmation_bar": 20,
+        "m5_snapshot_coverage_by_symbol": {
+            symbol: {
+                "first_m5_close_in_evaluation_window_utc": "2026-12-20T00:05:00+00:00",
+                "last_m5_close_in_evaluation_window_utc": "2027-03-19T23:55:00+00:00",
+                "audit_span_start_asof_utc": "2026-12-20T00:05:00+00:00",
+                "audit_span_end_asof_utc": "2027-03-19T23:55:00+00:00",
+                "m5_bars_closing_within_audit_span": 100,
+                "matching_audit_snapshots": 100,
+                "missing_audit_snapshots": 0,
+                "m5_bars_before_first_audit_snapshot": 0,
+                "m5_bars_after_latest_audit_snapshot": 0,
+            }
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+        },
     })
     _write_json(parity_path, {
         "input_sha256": {
@@ -340,3 +354,19 @@ def test_successful_preflight_report_is_rehashable_by_event_study_and_evaluator(
     assert {item["check"] for item in result["checks"]} == REQUIRED_PREFLIGHT_CHECKS
     report_path = _write_json(tmp_path / "preflight.json", result)
     assert _require_passed_preflight(report_path, now_utc=pd.Timestamp('2027-03-20T03:00:00Z')) == result
+
+
+
+def test_preflight_blocks_m5_export_tail_beyond_last_tester_snapshot(tmp_path):
+    paths = list(_evidence(tmp_path))
+    coverage = json.loads(paths[2].read_text())
+    coverage["m5_snapshot_coverage_by_symbol"]["EURUSD"][
+        "m5_bars_after_latest_audit_snapshot"
+    ] = 705
+    coverage["coverage_pass"] = False
+    paths[2] = _write_json(tmp_path / "coverage.json", coverage)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_event_coverage" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
