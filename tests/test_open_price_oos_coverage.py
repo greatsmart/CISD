@@ -30,6 +30,8 @@ def test_coverage_counts_complete_and_incomplete_windows_without_outcomes():
     assert report["pre_fvg_shadow_events_reconciled"] == 2
     assert report["complete_12_bar_windows"] == 1
     assert report["incomplete_12_bar_windows"] == 1
+    assert report["complete_24_bar_windows"] == 0
+    assert report["incomplete_24_bar_windows"] == 2
     assert report["events_by_symbol"]["EURUSD"]["events_seen"] == 2
     assert report["coverage_pass"] is False
     assert "forward returns" in report["interpretation"]
@@ -60,6 +62,8 @@ def test_coverage_does_not_count_noncontiguous_forward_bars_as_complete():
     report = reconcile_coverage(audit, 1, data)
     assert report["complete_12_bar_windows"] == 0
     assert report["incomplete_12_bar_windows"] == 1
+    assert report["complete_24_bar_windows"] == 0
+    assert report["incomplete_24_bar_windows"] == 1
     assert report["event_coverage"][0]["forward_bars_available"] == 4
 
 
