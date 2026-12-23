@@ -552,7 +552,9 @@ python .\\open_price_oos_coverage.py `
 ```
 
 The tool uses timestamps and row availability only; it does not read OHLC
-prices, calculate forward returns, or inspect event outcomes. A non-zero exit
+prices, calculate forward returns, or inspect event outcomes. Its JSON report
+includes SHA-256 hashes for every audit-log part and each M5 CSV so the final
+preflight can bind coverage to the exact evidence bundle. A non-zero exit
 code means at least one event could not be reconciled to its confirmation bar.
 Resolve missing history or timestamp issues before proceeding. Preserve the
 coverage report beside the manifest and parity reports. The Phase 6 evaluator
@@ -570,6 +572,8 @@ revisions, tester metadata, integrity status, exact nine-file OHLC matrix,
 parity counts with zero mismatches, complete audit snapshots, zero unresolved
 events, and zero incomplete 12-bar windows.
 
+The parity summary now separates raw-reference and derived-context comparisons,
+and includes SHA-256 hashes for all split audit logs and all nine OHLC CSVs.
 The preflight reads only manifest/report metadata and the timestamp column of
 the three M5 CSVs. It checks that the evaluation window has elapsed and each
 M5 export reaches at least 2027-03-20 02:00 UTC. It does not read OHLC prices,
