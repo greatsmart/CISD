@@ -250,6 +250,7 @@ def _zero_int(value) -> bool:
 
 
 def _parity_outputs_valid(report: dict) -> bool:
+    """Verify hashes and reconcile the full parity CSV with its mismatch-only extract."""
     outputs = report.get("output_sha256", {})
     output_paths = {
         "parity_csv": report.get("output"),
@@ -262,7 +263,9 @@ def _parity_outputs_valid(report: dict) -> bool:
         if not isinstance(raw_path, str) or not raw_path.strip():
             return False
         path = Path(raw_path).expanduser()
-        if not path.is_file() or not isinstance(outputs.get(key), str) or re.fullmatch(r"[0-9a-f]{64}", outputs[key]) is None:
+        if not path.is_file() or not isinstance(outputs.get(key), str) or re.fullmatch(
+            r"[0-9a-f]{64}", outputs[key]
+        ) is None:
             return False
         try:
             actual = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -273,10 +276,41 @@ def _parity_outputs_valid(report: dict) -> bool:
         resolved.append(path.resolve())
     if len(set(resolved)) != 2:
         return False
+
+    def mismatch_counts(path: Path, chunksize: int | None = None):
+        fields: dict[str, int] = {}
+        symbols: dict[str, int] = {}
+        count = 0
+        chunks = pd.read_csv(path, chunksize=chunksize) if chunksize else [pd.read_csv(path)]
+        for chunk in chunks:
+            if not {"symbol", "field", "match"} <= set(chunk.columns):
+                return None
+            flags = chunk["match"].astype(str).str.casefold()
+            if not flags.isin({"true", "false", "1", "0"}).all():
+                return None
+            failed = chunk.loc[~flags.isin({"true", "1"})]
+            count += len(failed)
+            for key, value in failed["field"].value_counts().items():
+                fields[str(key)] = fields.get(str(key), 0) + int(value)
+            for key, value in failed["symbol"].value_counts().items():
+                symbols[str(key)] = symbols.get(str(key), 0) + int(value)
+        return count, dict(sorted(fields.items())), dict(sorted(symbols.items()))
+
+    try:
+        full_counts = mismatch_counts(resolved[0], chunksize=100_000)
+        extract_counts = mismatch_counts(resolved[1])
+    except (OSError, ValueError, pd.errors.ParserError):
+        return False
+    expected = (
+        report.get("mismatches"),
+        report.get("mismatches_by_field"),
+        report.get("mismatches_by_symbol"),
+    )
     return (
-        report.get("mismatch_rows") == report.get("mismatches")
-        and sum(report.get("mismatches_by_field", {}).values()) == report.get("mismatches")
-        and sum(report.get("mismatches_by_symbol", {}).values()) == report.get("mismatches")
+        full_counts is not None
+        and extract_counts is not None
+        and full_counts == extract_counts == expected
+        and report.get("mismatch_rows") == report.get("mismatches")
     )
 
 
