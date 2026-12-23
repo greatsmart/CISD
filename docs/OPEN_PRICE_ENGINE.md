@@ -2,11 +2,16 @@
 
 ## Status
 
-Phase 1 Python engine with Phase 0 raw-reference and Phase 2 derived-context
-MQL5 diagnostic instrumentation. The engine and EA audit remain observational:
-they do not accept/reject signals or modify entry, stop, target, sizing,
-portfolio risk, pending-order lifecycle, or execution. Derived parity has not
-yet been validated by a fresh MetaEditor compile and tester run.
+Phase 1 Python engine, Phase 0 raw-reference parity, and Phase 2 derived-context
+parity are reported passed by the operator on commit `56ed38e`: 2,636,991 raw
+comparisons and 2,636,991 derived comparisons, both with zero mismatches;
+`open_price_derived_mismatches.csv` is header-only. The operator also reports
+109 Python tests passed and a MetaEditor compile with zero errors and warnings.
+Phase 3 candidate-level shadow telemetry is now implemented on
+`fix/simulator-exit-continuation`; its new source still requires a fresh
+MetaEditor compile, CI completion and tester run. All Open Price functionality
+remains observational and does not accept/reject signals or modify entry,
+stop, target, sizing, portfolio risk, pending-order lifecycle, or execution.
 
 ## Reference levels
 
