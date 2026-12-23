@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pandas as pd
+import open_price_parity as parity
 
 from open_price_engine import OpenPriceConfig, build_open_price_context
 from open_price_parity import (_same_minute, _price_matches, parse_audit_log, parse_audit_logs,
@@ -267,3 +268,75 @@ def test_load_ohlc_rejects_duplicate_timestamps(tmp_path):
     import pytest
     with pytest.raises(ValueError, match="duplicate OHLC timestamps"):
         load_ohlc(path, None)
+
+
+def test_compare_exposes_complete_raw_derived_and_per_symbol_totals(monkeypatch, tmp_path):
+    raw = {
+        "m5_close": 1.1, "daily_open": 1.09,
+        "daily_time_utc": "2026.10.25T00:00", "daily_status": "AVAILABLE",
+        "weekly_open": 1.08, "weekly_time_utc": "2026.10.19T00:00",
+        "weekly_status": "AVAILABLE",
+    }
+    item = {
+        "symbol": "EURUSD", "asof_utc": "2026.10.25T08:00",
+        "_lines": {
+            "CISD_OPEN_PRICE_DERIVED": "present",
+            "CISD_OPEN_PRICE_EVENTS": "present",
+        },
+        "_tag_fields": {},
+        "m5_close": "1.1", "d1_open": "1.09",
+        "d1_time_utc": "2026.10.25T00:00", "d1_status": "AVAILABLE",
+        "w1_open": "1.08", "w1_time_utc": "2026.10.19T00:00",
+        "w1_status": "AVAILABLE",
+    }
+    for name in ("ny_midnight", "asia", "london", "new_york"):
+        raw[name] = 1.1
+        raw[f"{name}_time_utc"] = "2026.10.25T07:00"
+        raw[f"{name}_status"] = "AVAILABLE"
+        item[name] = "1.1"
+        item[f"{name}_time_utc"] = "2026.10.25T07:00"
+        item[f"{name}_status"] = "AVAILABLE"
+    derived = {
+        "atr": 0.01, "score": 0.0, "coverage": 1.0, "state": "NEUTRAL",
+        "weekly_pos": 0, "daily_pos": 0, "ny_midnight_pos": 0,
+        "asia_pos": 0, "london_pos": 0, "new_york_pos": 0,
+        "weekly_dist": 0.0, "daily_dist": 0.0, "ny_midnight_dist": 0.0,
+        "asia_dist": 0.0, "london_dist": 0.0, "new_york_dist": 0.0,
+        "crossed_mask": 0, "bullish_reclaim_mask": 0, "bearish_reclaim_mask": 0,
+    }
+    item.update({
+        "atr": "0.01", "score": "0", "coverage": "1", "state": "NEUTRAL",
+        **{key: "0" for key in (
+            "weekly_pos", "daily_pos", "ny_midnight_pos", "asia_pos",
+            "london_pos", "new_york_pos", "weekly_dist", "daily_dist",
+            "ny_midnight_dist", "asia_dist", "london_dist", "new_york_dist",
+            "crossed_mask", "bullish_reclaim_mask", "bearish_reclaim_mask",
+        )},
+    })
+    monkeypatch.setattr(parity, "parse_audit_logs", lambda paths: ([item], 1))
+    monkeypatch.setattr(parity, "_expected_raw_snapshot", lambda *args: raw)
+    monkeypatch.setattr(parity, "_prepare_derived_history", lambda *args: None)
+    monkeypatch.setattr(parity, "_expected_derived_snapshot", lambda *args: derived)
+
+    empty = pd.DataFrame()
+    totals, complete, seen = parity.compare(
+        [], {"EURUSD": {"M5": empty, "D1": empty, "W1": empty}},
+        0, 15, 1e-8, tmp_path / "parity.csv",
+    )
+    assert (complete, seen) == (1, 1)
+    assert totals["comparisons"] == totals["matches"] == 41
+    assert totals["mismatches"] == 0
+    assert totals["raw_comparisons"] == totals["raw_matches"] == 19
+    assert totals["raw_mismatches"] == 0
+    assert totals["derived_comparisons"] == totals["derived_matches"] == 22
+    assert totals["derived_mismatches"] == 0
+    assert totals["comparisons_by_symbol"]["EURUSD"] == {
+        "raw_comparisons": 19, "raw_mismatches": 0,
+        "derived_comparisons": 22, "derived_mismatches": 0,
+    }
+    assert totals["audit_snapshot_counts_by_symbol"] == {"EURUSD": 1}
+    assert totals["derived_snapshot_counts_by_symbol"]["EURUSD"] == {
+        "derived_snapshots": 1, "event_snapshots": 1,
+    }
+    assert totals["derived_snapshots_complete"] == 1
+    assert totals["event_snapshots_complete"] == 1
