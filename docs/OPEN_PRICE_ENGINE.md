@@ -21,7 +21,7 @@ The frozen OOS evidence pipeline is implemented on
 `fix/simulator-exit-continuation`:
 
 - The evidence manifest pins full EA/Python commits and hashes the EA source,
-  all eight Python pipeline modules, the exact nine-file
+  all nine Python pipeline modules, the exact nine-file
   EURUSD/XAUUSD/BTCUSD × M5/D1/W1 OHLC matrix, broker symbol specifications,
   preregistration and split tester logs. It now rejects any preregistration
   that differs from the frozen Phase 6 JSON protocol, an imprecise tester
@@ -491,7 +491,7 @@ Before the untouched evaluation run, create
 `open_price_oos_evidence_manifest.json` with
 `open_price_oos_manifest.py`. The utility records SHA-256 hashes and byte
 sizes for the EA source and compiled `.ex5` binary, the MetaEditor compile
-report proving zero errors and zero warnings, the eight frozen Python
+report proving zero errors and zero warnings, the nine frozen Python
 evidence-pipeline modules, and the preregistration JSON, broker symbol-specification export, all nine
 EURUSD/XAUUSD/BTCUSD M5/D1/W1 OHLC files, and each split tester audit log.
 It also records the EA/Python commit IDs, tester/broker metadata, and the
@@ -537,7 +537,7 @@ python .\open_price_oos_manifest.py `
 ```
 
 The manifest builder requires the complete 3-symbol × 3-timeframe data matrix,
-at least three distinct split audit logs, and all eight named Python pipeline modules (engine, parity, event study, evaluator, coverage, manifest, verifier and preflight),
+at least three distinct split audit logs, and all nine named Python pipeline modules (engine, parity, event study, evaluator, coverage, manifest, verifier and preflight),
 the EA source, compiled `.ex5` binary, zero-warning MetaEditor compile report, symbol specifications and non-empty run metadata. It records the Python implementation, pandas/numpy versions and timezone search paths automatically. It hashes
 raw file bytes and does not inspect OHLC values, parse shadow outcomes, run
 parity, or invoke the OOS evaluator. Preserve the manifest alongside the
