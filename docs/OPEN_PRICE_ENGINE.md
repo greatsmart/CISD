@@ -467,6 +467,10 @@ python .\open_price_oos_manifest.py `
   --source "open_price_parity.py=.\open_price_parity.py" `
   --source "open_price_event_study.py=.\open_price_event_study.py" `
   --source "open_price_oos_evaluation.py=.\open_price_oos_evaluation.py" `
+  --source "open_price_oos_coverage.py=.\open_price_oos_coverage.py" `
+  --source "open_price_oos_manifest.py=.\open_price_oos_manifest.py" `
+  --source "open_price_oos_verify.py=.\open_price_oos_verify.py" `
+  --source "open_price_oos_preflight.py=.\open_price_oos_preflight.py" `
   --audit-log ".\new_audit_part1.log" `
   --audit-log ".\new_audit_part2.log" `
   --audit-log ".\new_audit_part3.log" `
