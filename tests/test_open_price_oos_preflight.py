@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from open_price_oos_preflight import evaluate_preflight
 from open_price_oos_manifest import build_manifest
