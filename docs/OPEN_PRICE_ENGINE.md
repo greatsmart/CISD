@@ -620,7 +620,7 @@ python .\open_price_oos_manifest.py `
 ```
 
 The manifest builder requires the complete 3-symbol × 3-timeframe data matrix,
-at least three distinct split audit logs, and all nine named Python pipeline modules (engine, parity, event study, evaluator, coverage, manifest, verifier and preflight),
+at least three distinct split audit logs, and all ten named Python pipeline modules (including the append-only collection ledger and independent result verifier),
 the EA source, compiled `.ex5` binary, zero-warning MetaEditor compile report, symbol specifications and non-empty run metadata. It records the Python implementation, pandas/numpy versions and timezone search paths automatically. It hashes
 raw file bytes and does not inspect OHLC values, parse shadow outcomes, run
 parity, or invoke the OOS evaluator. Preserve the manifest alongside the
@@ -710,9 +710,7 @@ report includes hashes for all audit logs and three M5 files. The preflight
 reads only manifest/report metadata and the timestamp column of the three M5
 CSVs. It checks that the evaluation window has elapsed and each M5 export
 reaches at least 2027-03-20 02:00 UTC. It does not read OHLC prices, event-study
-outcomes, or invoke the evaluator. The successful report carries the manifest
-SHA-256 and exact input-hash bindings consumed by the later event-study
-provenance and evaluator checks. It exits non-zero unless every gate passes.
+outcomes, or invoke the evaluator. The successful report carries the manifest SHA-256, exact input-hash bindings, and the collection-ledger path/hash/entry count. The ledger must have a valid chain, no readiness blockers, a final `READY_FOR_FINAL_GATES` snapshot generated after the evaluation window, and exact matches to the final audit-log hashes, M5 hashes and M5 tails. The evaluator re-verifies the ledger and its binding before loading any outcome values. It exits non-zero unless every gate passes.
 
 Example (the parity summary can be captured from the parity command's JSON
 stdout):
@@ -723,6 +721,7 @@ python .\\open_price_oos_preflight.py `
   --integrity .\\open_price_oos_integrity.json `
   --coverage .\\open_price_oos_coverage.json `
   --parity .\\open_price_parity_summary.json `
+  --ledger .\\open_price_oos_collection_ledger.jsonl `
   --output .\\open_price_oos_preflight.json
 ```
 
