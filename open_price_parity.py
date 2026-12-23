@@ -617,11 +617,27 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
     cisd_shadow_snapshots = sum(
          any(tag in item["_lines"] for tag in ("CISD_OPEN_PRICE_CISD_LONG_SHADOW", "CISD_OPEN_PRICE_CISD_SHORT_SHADOW")) for item in audit
     )
-    return {"comparisons": comparisons, "matches": matches,
-            "mismatches": mismatches,
-            "candidate_shadow_snapshots": candidate_shadow_snapshots,
-            "cisd_shadow_snapshots": cisd_shadow_snapshots,
-            "shadow_alignment_summary": _shadow_alignment_summary(audit)}, len(audit), snapshot_count
+    return {
+        "comparisons": comparisons,
+        "matches": matches,
+        "mismatches": mismatches,
+        "raw_comparisons": raw_comparisons,
+        "raw_matches": raw_matches,
+        "raw_mismatches": raw_mismatches,
+        "derived_comparisons": derived_comparisons,
+        "derived_matches": derived_matches,
+        "derived_mismatches": derived_mismatches,
+        "comparisons_by_symbol": comparisons_by_symbol,
+        "audit_snapshot_counts_by_symbol": audit_snapshot_counts,
+        "derived_snapshot_counts_by_symbol": derived_snapshot_counts,
+        "derived_snapshots_complete": derived_snapshots_complete,
+        "event_snapshots_complete": sum(
+            counts["event_snapshots"] for counts in derived_snapshot_counts.values()
+        ),
+        "candidate_shadow_snapshots": candidate_shadow_snapshots,
+        "cisd_shadow_snapshots": cisd_shadow_snapshots,
+        "shadow_alignment_summary": _shadow_alignment_summary(audit),
+    }, len(audit), snapshot_count
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
