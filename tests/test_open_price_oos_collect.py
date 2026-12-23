@@ -149,7 +149,7 @@ def test_collection_cycle_rejects_duplicate_audit_paths(tmp_path, monkeypatch):
     _patch_collection(monkeypatch)
     with pytest.raises(ValueError, match="duplicate audit-log"):
         collect.run_collection_cycle(
-            audit_logs=[audits[0], audits[0]], data_files=data,
+            audit_logs=[audits[0], audits[0], audits[2]], data_files=data,
             progress_path=tmp_path / "progress.json",
             ledger_path=tmp_path / "ledger.jsonl",
         )
