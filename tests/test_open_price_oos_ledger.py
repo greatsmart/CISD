@@ -114,7 +114,7 @@ def test_ledger_append_repairs_missing_final_jsonl_newline(tmp_path):
     ledger = tmp_path / "ledger.jsonl"
     progress.write_text(json.dumps(report()), encoding="utf-8")
     append_progress(progress, ledger)
-    ledger.write_bytes(ledger.read_bytes().rstrip(b"\\n"))
+    ledger.write_bytes(ledger.read_bytes().rstrip(b"\n"))
     next_report = report("2026-12-24T19:30:00+00:00", "2026-12-24T19:25:00+00:00")
     next_report["input_sha256"]["audit_logs"]["tester.log"] = "b" * 64
     progress.write_text(json.dumps(next_report), encoding="utf-8")
