@@ -1173,6 +1173,101 @@ bool FindSessionOpenAudit(const string symbol,const datetime boundary_utc,
       status="WAITING_FOR_FIRST_BAR";
    return false;
   }
+// Calculate recent close crosses and wick-sweep/reclaim flags using the
+// same chronological four-closed-M5-bar window as open_price_engine.py.
+void AuditOpenPriceLevelEvents(const MqlRates &bars[],int count,double level,
+                               bool &crossed,bool &bullish,bool &bearish)
+  {
+   crossed=false; bullish=false; bearish=false;
+   if(level<=0.0 || count<2) return;
+   int first=MathMax(0,count-4);
+   for(int i=first+1;i<count;i++)
+     {
+      int prev=count-i;
+      int cur=count-1-i;
+      double pc=bars[prev].close, cc=bars[cur].close;
+      if((pc<=level && cc>level) || (pc>=level && cc<level))
+         crossed=true;
+     }
+   for(int i=first;i<count;i++)
+     {
+      int ix=count-1-i;
+      if(bars[ix].low<level)
+        {
+         for(int j=i;j<count;j++)
+           {
+            int jx=count-1-j;
+            if(bars[jx].close>level) { bullish=true; break; }
+           }
+        }
+      if(bars[ix].high>level)
+        {
+         for(int j=i;j<count;j++)
+           {
+            int jx=count-1-j;
+            if(bars[jx].close<level) { bearish=true; break; }
+           }
+        }
+     }
+  }
+
+void AuditOpenPriceDerived(const string symbol,datetime asof_utc,double current_price,
+                           const double &prices[],const string &statuses[])
+  {
+   double atr=ATRValue(symbol,PERIOD_M5,14);
+   int positions[6];
+   double distances[6];
+   double weights[6]={0.25,0.25,0.20,0.10,0.10,0.10};
+   string names[6]={"weekly","daily","ny_midnight","asia","london","new_york"};
+   double weighted=0.0,available_weight=0.0;
+   bool all_neutral=true;
+   for(int i=0;i<6;i++)
+     {
+      positions[i]=0; distances[i]=0.0;
+      if(prices[i]<=0.0 || current_price<=0.0) continue;
+      double delta=current_price-prices[i];
+      if(atr>0.0) distances[i]=delta/atr;
+      positions[i]=(atr>0.0 && MathAbs(distances[i])<=0.05 ? 0 : (delta>0.0 ? 1 : (delta<0.0 ? -1 : 0)));
+      weighted+=weights[i]*positions[i];
+      available_weight+=weights[i];
+      if(positions[i]!=0) all_neutral=false;
+     }
+   double coverage=available_weight;
+   double score=(available_weight>0.0 ? weighted/available_weight : 0.0);
+
+   MqlRates recent[];
+   ArraySetAsSeries(recent,true);
+   int copied=CopyRates(symbol,PERIOD_M5,1,4,recent);
+   int crossed_mask=0,bullish_mask=0,bearish_mask=0;
+   if(copied>0)
+     for(int i=0;i<6;i++)
+       {
+        if(prices[i]<=0.0) continue;
+        bool crossed=false,bullish=false,bearish=false;
+        AuditOpenPriceLevelEvents(recent,copied,prices[i],crossed,bullish,bearish);
+        if(crossed) crossed_mask|=(1<<i);
+        if(bullish) bullish_mask|=(1<<i);
+        if(bearish) bearish_mask|=(1<<i);
+       }
+
+   string state="INSUFFICIENT_DATA";
+   if(current_price>0.0 && available_weight>0.0)
+     {
+      if(crossed_mask!=0 || bullish_mask!=0 || bearish_mask!=0) state="TRANSITIONING";
+      else if(score>=0.50) state="BULLISH_ALIGNED";
+      else if(score<=-0.50) state="BEARISH_ALIGNED";
+      else if(all_neutral) state="NEUTRAL";
+      else state="MIXED";
+     }
+   string asof_text=TimeToString(asof_utc,TIME_DATE|TIME_MINUTES);
+   PrintFormat("CISD_OPEN_PRICE_DERIVED symbol=%s asof_utc=%s atr=%.8f score=%.8f coverage=%.8f state=%s weekly_pos=%d daily_pos=%d ny_midnight_pos=%d asia_pos=%d london_pos=%d new_york_pos=%d weekly_dist=%.8f daily_dist=%.8f ny_midnight_dist=%.8f asia_dist=%.8f london_dist=%.8f new_york_dist=%.8f",
+      symbol,asof_text,atr,score,coverage,state,
+      positions[0],positions[1],positions[2],positions[3],positions[4],positions[5],
+      distances[0],distances[1],distances[2],distances[3],distances[4],distances[5]);
+   PrintFormat("CISD_OPEN_PRICE_EVENTS symbol=%s asof_utc=%s crossed_mask=%d bullish_reclaim_mask=%d bearish_reclaim_mask=%d",
+      symbol,asof_text,crossed_mask,bullish_mask,bearish_mask);
+  }
+
 void AuditOpenPriceReferences(const string symbol)
   {
    if(!EnableOpenPriceDiagnostics) return;
@@ -1240,6 +1335,9 @@ void AuditOpenPriceReferences(const string symbol)
       symbol,asof_text,
       prices[2],(times[2]>0 ? AuditTimeUtc(times[2]) : "NA"),states[2],
       prices[3],(times[3]>0 ? AuditTimeUtc(times[3]) : "NA"),states[3]);
+   double level_prices[6]={w1_price,d1_price,prices[0],prices[1],prices[2],prices[3]};
+   string level_statuses[6]={w1_status,d1_status,states[0],states[1],states[2],states[3]};
+   AuditOpenPriceDerived(symbol,asof_utc,current_price,level_prices,level_statuses);
   }
 
 void ProcessSymbol(const string symbol)
