@@ -343,6 +343,45 @@ def _expected_derived_snapshot(symbol, datasets, asof, raw, prepared):
         expected[name + "_dist"] = distances[name]
     return expected
 
+def _shadow_alignment_summary(audit):
+    """Count shadow alignment labels by stage, symbol and direction.
+
+    Percentages are descriptive cohort shares only; they are not outcome or
+    profitability statistics.
+    """
+    grouped = {}
+    for item in audit:
+        for stage, tag in (
+            ("pre_fvg_cisd", "CISD_OPEN_PRICE_CISD_LONG_SHADOW"),
+            ("pre_fvg_cisd", "CISD_OPEN_PRICE_CISD_SHORT_SHADOW"),
+            ("final_signal", "CISD_OPEN_PRICE_SIGNAL_SHADOW"),
+        ):
+            record = item.get("_tag_fields", {}).get(tag)
+            if record is None:
+                continue
+            key = (stage, item["symbol"], record.get("direction", "INVALID"),
+                   record.get("alignment", "INVALID"))
+            grouped[key] = grouped.get(key, 0) + 1
+
+    totals = {}
+    for (stage, symbol, direction, _alignment), count in grouped.items():
+        key = (stage, symbol, direction)
+        totals[key] = totals.get(key, 0) + count
+
+    return [
+        {
+            "stage": stage,
+            "symbol": symbol,
+            "direction": direction,
+            "alignment": alignment,
+            "count": count,
+            "direction_total": totals[(stage, symbol, direction)],
+            "percent": round(100.0 * count / totals[(stage, symbol, direction)], 2),
+        }
+        for (stage, symbol, direction, alignment), count in sorted(grouped.items())
+    ]
+
+
 def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
             tolerance: float, output_path: Path, derived_tolerance: float = 1e-6):
     audit, snapshot_count = parse_audit_logs(log_paths)
@@ -522,7 +561,8 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
     return {"comparisons": comparisons, "matches": matches,
             "mismatches": mismatches,
             "candidate_shadow_snapshots": candidate_shadow_snapshots,
-            "cisd_shadow_snapshots": cisd_shadow_snapshots}, len(audit), snapshot_count
+            "cisd_shadow_snapshots": cisd_shadow_snapshots,
+            "shadow_alignment_summary": _shadow_alignment_summary(audit)}, len(audit), snapshot_count
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
