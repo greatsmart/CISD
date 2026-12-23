@@ -57,7 +57,7 @@ def test_h1_rejects_sweep_and_reclaim_split_across_different_candles(direction):
 
 def test_h1_swing_selection_applies_ea_three_bar_start_shift():
     frame = _h1_frame()
-    # A newer pivot at index 40 is not eligible: it lacks the EA's
+    # A newer pivot at index 44 is not eligible: it lacks the EA's
     # three extra closed bars after its two-bar swing confirmation.
     frame.loc[frame.index[44], "low"] = 85.0
     for i in (42, 43, 45, 46):
