@@ -384,3 +384,23 @@ def test_evaluator_rejects_preflight_report_changed_after_event_study(tmp_path):
     preflight.write_text(preflight.read_text(encoding="utf-8") + " ", encoding="utf-8")
     with pytest.raises(ValueError, match="provenance does not match"):
         _require_valid_provenance(*paths)
+
+
+def test_evaluator_rejects_market_data_changed_after_preflight(tmp_path):
+    import json
+    paths = list(_provenance_fixture(tmp_path))
+    preflight = json.loads(paths[0].read_text(encoding="utf-8"))
+    m5_path = Path(preflight["evidence_bindings"]["ohlc_paths"]["EURUSD:M5"])
+    m5_path.write_text("tampered OHLC bytes", encoding="utf-8")
+    with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
+        _require_valid_provenance(*paths)
+
+
+def test_evaluator_rejects_gate_report_changed_after_preflight(tmp_path):
+    import json
+    paths = list(_provenance_fixture(tmp_path))
+    preflight = json.loads(paths[0].read_text(encoding="utf-8"))
+    gate_path = Path(preflight["evidence_bindings"]["gate_reports"]["parity"]["path"])
+    gate_path.write_text("tampered parity report", encoding="utf-8")
+    with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
+        _require_valid_provenance(*paths)
