@@ -142,19 +142,7 @@ def append_progress(progress_path, ledger_path):
             if line.strip()
         ]
         previous=json.loads(ledger_lines[-1])
-    if previous is not None and previous.get("input_sha256") == report.get("input_sha256"):
-        return {
-            "appended": False,
-            "sequence": previous["sequence"],
-            "entry_sha256": previous["entry_sha256"],
-            "ledger_verification": verified,
-            "interpretation": "Identical input hashes already recorded; duplicate collection snapshot not appended.",
-        }
     if previous is not None:
-        if _utc_datetime(report.get("generated_at_utc"), "collection timestamp") <= _utc_datetime(
-            previous.get("generated_at_utc"), "previous collection timestamp"
-        ):
-            raise ValueError("collection timestamp did not advance")
         for symbol in SYMBOLS:
             new_tail = report["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
             old_tail = previous["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
@@ -162,6 +150,18 @@ def append_progress(progress_path, ledger_path):
                 old_tail, f"previous {symbol} M5 tail"
             ):
                 raise ValueError(f"{symbol} M5 tail regressed")
+        if previous.get("input_sha256") == report.get("input_sha256"):
+            return {
+                "appended": False,
+                "sequence": previous["sequence"],
+                "entry_sha256": previous["entry_sha256"],
+                "ledger_verification": verified,
+                "interpretation": "Identical input hashes already recorded; duplicate collection snapshot not appended.",
+            }
+        if _utc_datetime(report.get("generated_at_utc"), "collection timestamp") <= _utc_datetime(
+            previous.get("generated_at_utc"), "previous collection timestamp"
+        ):
+            raise ValueError("collection timestamp did not advance")
     entry=build_entry(report,previous)
     ledger_path.parent.mkdir(parents=True,exist_ok=True)
     needs_separator = False
