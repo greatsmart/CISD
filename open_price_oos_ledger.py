@@ -161,11 +161,11 @@ def _validate_snapshot_fields(snapshot, label):
         ("complete_24_bar_windows", "incomplete_24_bar_windows", "events_with_confirmation_bar"),
     )
     for left, right, total in reconciliations:
-        present = (left in coverage, right in coverage, total in coverage)
-        if any(present) and not all(present):
-            raise ValueError(f"{label} coverage counters are missing members of {left}+{right}={total}")
-        if all(present) and coverage[left] + coverage[right] != coverage[total]:
-            raise ValueError(f"{label} coverage counters do not reconcile: {left}+{right}!={total}")
+        if total in coverage:
+            if left not in coverage or right not in coverage:
+                raise ValueError(f"{label} coverage counters are missing members of {left}+{right}={total}")
+            if coverage[left] + coverage[right] != coverage[total]:
+                raise ValueError(f"{label} coverage counters do not reconcile: {left}+{right}!={total}")
     if "complete_12_bar_windows" in coverage and "complete_24_bar_windows" in coverage:
         if coverage["complete_12_bar_windows"] > coverage["complete_24_bar_windows"]:
             raise ValueError(f"{label} 12-bar complete windows exceed 24-bar complete windows")
