@@ -143,7 +143,7 @@ def main():
     print(json.dumps({
         "audit_snapshots_seen": seen,
         "complete_audit_snapshots": len(audit),
-        "pre_fvg_events_with_outcomes": int(detail["event_time_utc"].nunique()) if not detail.empty else 0,
+        "pre_fvg_events_with_outcomes": int(detail[["symbol", "event_time_utc", "direction"]].drop_duplicates().shape[0]) if not detail.empty else 0,
         "event_horizon_rows": len(detail),
         "horizons_m5_bars": horizons,
         "detail_output": str(args.detail_output),
