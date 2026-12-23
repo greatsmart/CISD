@@ -5,7 +5,7 @@ import pandas as pd
 from open_price_engine import OpenPriceConfig, build_open_price_context
 from open_price_parity import (_same_minute, _price_matches, parse_audit_log, parse_audit_logs,
                               _expected_raw_snapshot, _expected_derived_snapshot,
-                              _prepare_derived_history), _shadow_alignment_summary
+                              _prepare_derived_history, _shadow_alignment_summary)
 
 
 def test_split_audit_records_join_by_symbol_and_asof(tmp_path):
