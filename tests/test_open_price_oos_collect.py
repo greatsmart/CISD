@@ -212,3 +212,16 @@ def test_collection_cycle_rejects_reusing_one_m5_file_for_multiple_symbols(tmp_p
             progress_path=tmp_path / "progress.json",
             ledger_path=tmp_path / "ledger.jsonl",
         )
+
+
+
+def test_collection_cycle_rejects_duplicate_audit_log_contents(tmp_path, monkeypatch):
+    audits, data = _inputs(tmp_path)
+    audits[1].write_bytes(audits[0].read_bytes())
+    _patch_collection(monkeypatch)
+    with pytest.raises(ValueError, match="distinct contents"):
+        collect.run_collection_cycle(
+            audit_logs=audits, data_files=data,
+            progress_path=tmp_path / "progress.json",
+            ledger_path=tmp_path / "ledger.jsonl",
+        )
