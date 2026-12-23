@@ -29,15 +29,38 @@ SHADOW_TAGS = (
 def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFrame]) -> dict:
     events = []
     unresolved = []
+    audit_snapshot_unresolved = []
+    audit_snapshot_keys = set()
+    audit_snapshots_in_window = 0
+    audit_snapshots_with_confirmation = 0
     excluded_outside_evaluation_window = 0
     for item in audit:
         symbol = item["symbol"]
+        event_time = _utc_timestamp(item["asof_utc"])
+        in_window = EVAL_START <= event_time < EVAL_END_EXCLUSIVE
+        if in_window:
+            audit_snapshots_in_window += 1
+            snapshot_key = (symbol, event_time)
+            if snapshot_key in audit_snapshot_keys:
+                audit_snapshot_unresolved.append({
+                    "symbol": symbol, "asof_utc": event_time.isoformat(),
+                    "reason": "DUPLICATE_AUDIT_SNAPSHOT",
+                })
+            audit_snapshot_keys.add(snapshot_key)
+            snapshot_frame = m5_data.get(symbol)
+            confirmation_open = event_time - pd.Timedelta(minutes=5)
+            if snapshot_frame is None or confirmation_open not in snapshot_frame.index:
+                audit_snapshot_unresolved.append({
+                    "symbol": symbol, "asof_utc": event_time.isoformat(),
+                    "reason": "AUDIT_SNAPSHOT_CONFIRMATION_BAR_NOT_FOUND",
+                })
+            else:
+                audit_snapshots_with_confirmation += 1
         tags = item.get("_tag_fields", {})
         for tag, direction in SHADOW_TAGS:
             if tag not in tags:
                 continue
-            event_time = _utc_timestamp(item["asof_utc"])
-            if event_time < EVAL_START or event_time >= EVAL_END_EXCLUSIVE:
+            if not in_window:
                 excluded_outside_evaluation_window += 1
                 continue
             frame = m5_data.get(symbol)
@@ -85,6 +108,10 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
         "complete_audit_snapshots": len(audit),
         "pre_fvg_shadow_events_reconciled": len(events) + len(unresolved),
         "events_excluded_outside_evaluation_window": excluded_outside_evaluation_window,
+        "audit_snapshots_in_evaluation_window": audit_snapshots_in_window,
+        "audit_snapshots_with_m5_confirmation": audit_snapshots_with_confirmation,
+        "unresolved_audit_snapshots": len(audit_snapshot_unresolved),
+        "audit_snapshot_unresolved": audit_snapshot_unresolved,
         "events_with_confirmation_bar": len(events),
         "complete_12_bar_windows": len(complete_events),
         "incomplete_12_bar_windows": len(incomplete_events),
@@ -94,6 +121,8 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
         "event_coverage": events,
         "coverage_pass": (
             len(unresolved) == 0
+            and len(audit_snapshot_unresolved) == 0
+            and audit_snapshots_with_confirmation == audit_snapshots_in_window
             and len(audit) == int(snapshots_seen)
             and len(events) == len(complete_events) + len(incomplete_events)
             and len(incomplete_events) == 0
