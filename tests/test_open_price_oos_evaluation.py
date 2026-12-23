@@ -95,9 +95,41 @@ def test_evaluator_preflight_gate_rejects_missing_or_failed_report(tmp_path):
         _require_passed_preflight(failed)
 
 
+
+def _evidence_files(tmp_path):
+    import hashlib
+
+    def record(path, content):
+        path.write_text(content, encoding="utf-8")
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    manifest_path = tmp_path / "manifest.json"
+    manifest_hash = record(manifest_path, "manifest evidence")
+    gate_reports = {}
+    for label in ("integrity", "coverage", "parity"):
+        path = tmp_path / f"{label}.json"
+        gate_reports[label] = {
+            "path": str(path.resolve()),
+            "sha256": record(path, f"{label} report"),
+        }
+    audit_logs = {}
+    for i in range(1, 4):
+        path = tmp_path / f"audit_part{i}.log"
+        audit_logs[str(path.resolve())] = record(path, f"audit {i}")
+    ohlc_data, ohlc_paths = {}, {}
+    for symbol in ("EURUSD", "XAUUSD", "BTCUSD"):
+        for timeframe in ("M5", "D1", "W1"):
+            key = f"{symbol}:{timeframe}"
+            path = tmp_path / f"{symbol}_{timeframe}.csv"
+            ohlc_data[key] = record(path, f"{key} OHLC")
+            ohlc_paths[key] = str(path.resolve())
+    return manifest_path, manifest_hash, gate_reports, audit_logs, ohlc_data, ohlc_paths
+
+
 def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
     import json
 
+    manifest_path, manifest_hash, gate_reports, audit_logs, ohlc_data, ohlc_paths = _evidence_files(tmp_path)
     passed = tmp_path / "passed.json"
     report = {
         "preflight_pass": True, "evaluator_may_run": True,
@@ -109,18 +141,12 @@ def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
             "ohlc_required_through": "2027-03-20T02:00:00+00:00",
         },
         "evidence_bindings": {
-            "manifest_sha256": "a" * 64,
-            "gate_reports": {
-                "integrity": {"path": "/reports/integrity.json", "sha256": "e" * 64},
-                "coverage": {"path": "/reports/coverage.json", "sha256": "f" * 64},
-                "parity": {"path": "/reports/parity.json", "sha256": "0" * 64},
-            },
-            "audit_logs": {"/audit/1": "a" * 64, "/audit/2": "b" * 64, "/audit/3": "c" * 64},
-            "ohlc_data": {
-                f"{symbol}:{timeframe}": "d" * 64
-                for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
-                for timeframe in ("M5", "D1", "W1")
-            },
+            "manifest_path": str(manifest_path.resolve()),
+            "manifest_sha256": manifest_hash,
+            "gate_reports": gate_reports,
+            "audit_logs": audit_logs,
+            "ohlc_data": ohlc_data,
+            "ohlc_paths": ohlc_paths,
         },
     }
     passed.write_text(json.dumps(report), encoding="utf-8")
@@ -131,20 +157,14 @@ def _provenance_fixture(tmp_path):
     import hashlib
     import json
 
+    manifest_path, manifest_hash, gate_reports, audit_hashes, ohlc_hashes, ohlc_paths = _evidence_files(tmp_path)
     detail = tmp_path / "detail.csv"
-    detail.write_text("symbol,event_time_utc,direction,alignment,horizon_m5_bars,directional_return_atr\n", encoding="utf-8")
+    detail.write_text("symbol,event_time_utc,direction,alignment,horizon_m5_bars,directional_return_atr\\n", encoding="utf-8")
     detail_hash = hashlib.sha256(detail.read_bytes()).hexdigest()
-    audit_hashes = {f"/evidence/audit_part{i}.log": str(i) * 64 for i in range(1, 4)}
-    ohlc_hashes = {
-        f"{symbol}:{timeframe}": hashlib.sha256(f"{symbol}:{timeframe}".encode()).hexdigest()
-        for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
-        for timeframe in ("M5", "D1", "W1")
-    }
     event_m5_hashes = {
         f"{symbol}:M5": ohlc_hashes[f"{symbol}:M5"]
         for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
     }
-    manifest_hash = "a" * 64
     preflight = {
         "preflight_pass": True, "evaluator_may_run": True,
         "checks_passed": 12, "checks_total": 12,
@@ -155,14 +175,12 @@ def _provenance_fixture(tmp_path):
             "ohlc_required_through": "2027-03-20T02:00:00+00:00",
         },
         "evidence_bindings": {
+            "manifest_path": str(manifest_path.resolve()),
             "manifest_sha256": manifest_hash,
-            "gate_reports": {
-                "integrity": {"path": "/reports/integrity.json", "sha256": "e" * 64},
-                "coverage": {"path": "/reports/coverage.json", "sha256": "f" * 64},
-                "parity": {"path": "/reports/parity.json", "sha256": "0" * 64},
-            },
+            "gate_reports": gate_reports,
             "audit_logs": audit_hashes,
             "ohlc_data": ohlc_hashes,
+            "ohlc_paths": ohlc_paths,
         },
     }
     preflight_path = tmp_path / "preflight.json"
