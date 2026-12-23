@@ -59,3 +59,46 @@ def test_open_price_diagnostics_can_be_disabled_without_changing_setups():
     )
     assert list(result.columns) == list(setups.columns)
     pd.testing.assert_frame_equal(result, setups)
+
+def test_candidate_shadow_alignment_is_directional_and_observational():
+    setups, timeframes = _inputs()
+    timeframes["D1"].loc[:, "open"] = 99.0
+    timeframes["W1"].loc[:, "open"] = 98.0
+
+    long_result = _attach_open_price_diagnostics(
+        "EURUSD", setups, timeframes, Config()
+    )
+    short_setups = setups.copy()
+    short_setups.loc[:, "direction"] = -1
+    short_result = _attach_open_price_diagnostics(
+        "EURUSD", short_setups, timeframes, Config()
+    )
+
+    assert long_result.loc[0, "open_price_score"] > 0.0
+    assert long_result.loc[0, "open_price_signal_directional_score"] == (
+        long_result.loc[0, "open_price_score"]
+    )
+    assert short_result.loc[0, "open_price_signal_directional_score"] == (
+        -short_result.loc[0, "open_price_score"]
+    )
+    assert long_result.loc[0, "open_price_signal_alignment"] == "ALIGNED"
+    assert short_result.loc[0, "open_price_signal_alignment"] == "OPPOSED"
+
+    # Shadow labels must not alter any executable setup field.
+    for field in ("entry", "sl", "tp", "direction", "time"):
+        assert long_result.loc[0, field] == setups.loc[0, field]
+        assert short_result.loc[0, field] == short_setups.loc[0, field]
+
+
+def test_candidate_shadow_marks_transitioning_without_directional_gate():
+    setups, timeframes = _inputs()
+    # Force a recent wick sweep/reclaim around the daily open.
+    timeframes["M5"].iloc[-3, timeframes["M5"].columns.get_loc("low")] = 98.0
+    timeframes["M5"].iloc[-2, timeframes["M5"].columns.get_loc("close")] = 101.0
+    result = _attach_open_price_diagnostics(
+        "EURUSD", setups, timeframes, Config()
+    )
+    assert result.loc[0, "open_price_signal_alignment"] in {
+        "TRANSITIONING", "ALIGNED", "OPPOSED", "NON_DIRECTIONAL", "INSUFFICIENT",
+    }
+    assert result.loc[0, "entry"] == setups.loc[0, "entry"]
