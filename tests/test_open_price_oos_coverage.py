@@ -280,7 +280,9 @@ def test_reverse_reconciliation_ignores_csv_bars_after_tester_audit_end():
     assert report["matched_m5_audit_snapshots"] == 12
     assert report["missing_audit_snapshots"] == 0
     assert report["m5_bars_after_audit_span"] == 12
-    assert report["coverage_pass"] is True
+    assert report["coverage_pass"] is False
+    assert report["m5_bars_after_audit_span"] == 12
+    assert report["m5_bars_before_audit_span"] == 0
 
 
 def test_reverse_reconciliation_still_detects_missing_snapshot_inside_audit_span():
