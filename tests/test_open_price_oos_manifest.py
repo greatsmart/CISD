@@ -44,7 +44,7 @@ def _build(fixture, **overrides):
         "data_files": data, "symbol_specs": specs, "protocol": protocol,
         "ea_commit": "a" * 40, "python_commit": "b" * 40,
         "tester_build": "MetaTrader 5 build 0000", "broker": "Demo Broker",
-        "account_server": "Demo-Server", "tester_period": "2026-12-20 to 2027-03-19",
+        "account_server": "Demo-Server", "tester_period": "2026-12-20T00:00:00Z/2027-03-19T23:59:59Z",
         "test_model": "Every tick based on real ticks",
     }
     args.update(overrides)
@@ -112,3 +112,15 @@ def test_manifest_rejects_protocol_not_frozen_before_evaluation(tmp_path):
     fixture[5].write_text(json.dumps(protocol), encoding="utf-8")
     with pytest.raises(ValueError, match="does not match the frozen Phase 6 protocol"):
         _build(fixture)
+
+
+def test_manifest_rejects_inexact_tester_period(tmp_path):
+    fixture = _fixture(tmp_path)
+    with pytest.raises(ValueError, match="exact frozen UTC interval"):
+        _build(fixture, tester_period="2026-12-20 to 2027-03-19")
+
+
+def test_manifest_rejects_non_real_tick_model(tmp_path):
+    fixture = _fixture(tmp_path)
+    with pytest.raises(ValueError, match="Every tick based on real ticks"):
+        _build(fixture, test_model="1 minute OHLC")
