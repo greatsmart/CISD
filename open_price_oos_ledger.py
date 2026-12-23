@@ -165,6 +165,13 @@ def _validate_snapshot_fields(snapshot, label):
             if left not in coverage or right not in coverage:
                 raise ValueError(f"{label} coverage counters are missing members of {left}+{right}={total}")
             if coverage[left] + coverage[right] != coverage[total]:
+                if total == "events_with_confirmation_bar" and left.startswith("complete_"):
+                    horizon = "12" if "12_bar" in left else "24"
+                    raise ValueError(f"{label} {horizon}-bar windows do not reconcile")
+                if total == "expected_m5_audit_snapshots":
+                    raise ValueError(f"{label} matched_m5_audit_snapshots plus missing_audit_snapshots do not reconcile")
+                if total == "audit_snapshots_in_evaluation_window":
+                    raise ValueError(f"{label} audit_snapshots_with_m5_confirmation plus unresolved_audit_snapshots do not reconcile")
                 raise ValueError(f"{label} coverage counters do not reconcile: {left}+{right}!={total}")
     if "complete_12_bar_windows" in coverage and "complete_24_bar_windows" in coverage:
         if coverage["complete_12_bar_windows"] > coverage["complete_24_bar_windows"]:
