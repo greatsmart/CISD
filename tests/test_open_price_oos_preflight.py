@@ -6,7 +6,7 @@ import pandas as pd
 
 from open_price_oos_preflight import evaluate_preflight
 from open_price_oos_manifest import build_manifest
-from open_price_oos_verify import verify_manifest
+from oos_test_support import evidence_files
 from open_price_oos_evaluation import _require_passed_preflight, REQUIRED_PREFLIGHT_CHECKS
 
 
@@ -20,62 +20,17 @@ def _write_json(path: Path, value):
 
 
 def _evidence(tmp_path):
-    def file(name: str, content: str) -> Path:
-        path = tmp_path / name
-        path.write_text(content, encoding="utf-8")
-        return path
-
-    ea_source = file("CISD_Master_EA.mq5", "void OnTick() {}\\n")
-    source_labels = (
-        "open_price_engine.py", "open_price_parity.py",
-        "open_price_event_study.py", "open_price_oos_evaluation.py",
-        "open_price_oos_coverage.py", "open_price_oos_manifest.py",
-        "open_price_oos_verify.py", "open_price_oos_preflight.py",
-    )
-    sources = {
-        label: file(label, f"# frozen source {label}\\n")
-        for label in source_labels
-    }
-    audit_paths = [
-        file(f"audit_part{i}.log", f"split audit {i}\\n")
-        for i in range(1, 4)
-    ]
-    data_files = {}
-    for symbol in ("EURUSD", "XAUUSD", "BTCUSD"):
-        for timeframe in ("M5", "D1", "W1"):
-            stamp = "2027-03-20T02:00:00Z" if timeframe == "M5" else "2027-03-20T00:00:00Z"
-            path = file(
-                f"{symbol}_{timeframe}.csv",
-                f"timestamp,open,high,low,close\\n{stamp},1,1,1,1\\n",
-            )
-            data_files[(symbol, timeframe)] = path
-    specs = file(
-        "symbol_specs.json",
-        '{"EURUSD":{"digits":5},"XAUUSD":{"digits":2},"BTCUSD":{"digits":2}}\\n',
-    )
-    protocol = Path(__file__).resolve().parents[1] / "docs" / "OPEN_PRICE_OOS_PREREGISTRATION.json"
-    manifest = build_manifest(
-        ea_source=ea_source, sources=sources, audit_logs=audit_paths,
-        data_files=data_files, symbol_specs=specs, protocol=protocol,
-        ea_commit="a" * 40, python_commit="b" * 40,
-        tester_build="MetaTrader 5 build 0000", broker="Demo Broker",
-        account_server="Demo-Server",
-        tester_period="2026-12-20T00:00:00Z/2027-03-19T23:59:59Z",
-        test_model="Every tick based on real ticks",
-    )
-    manifest_path = _write_json(tmp_path / "manifest.json", manifest)
-    integrity_path = _write_json(
-        tmp_path / "integrity.json", verify_manifest(manifest_path)
-    )
-    audit_hashes = {
-        str(Path(record["path"]).resolve()): record["sha256"]
-        for record in manifest["audit_logs"]
-    }
+    manifest_path, _, _, audit_hashes, ohlc_hashes, _ = evidence_files(tmp_path)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    integrity_path = tmp_path / "integrity.json"
+    coverage_path = tmp_path / "coverage.json"
+    parity_path = tmp_path / "parity.json"
+    data_records = manifest["ohlc_data"]
     m5_hashes = {
-        f"{symbol}:M5": manifest["ohlc_data"][f"{symbol}:M5"]["sha256"]
+        f"{symbol}:M5": data_records[f"{symbol}:M5"]["sha256"]
         for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
     }
-    coverage_path = _write_json(tmp_path / "coverage.json", {
+    _write_json(coverage_path, {
         "input_sha256": {"audit_logs": audit_hashes, "m5_data": m5_hashes},
         "evaluation_window_start_utc": "2026-12-20T00:00:00+00:00",
         "evaluation_window_end_exclusive_utc": "2027-03-20T00:00:00+00:00",
@@ -90,12 +45,10 @@ def _evidence(tmp_path):
         "pre_fvg_shadow_events_reconciled": 20,
         "events_with_confirmation_bar": 20,
     })
-    parity_path = _write_json(tmp_path / "parity.json", {
+    _write_json(parity_path, {
         "input_sha256": {
             "audit_logs": audit_hashes,
-            "ohlc_data": {
-                key: record["sha256"] for key, record in manifest["ohlc_data"].items()
-            },
+            "ohlc_data": ohlc_hashes,
         },
         "audit_snapshots_seen": 100, "audit_snapshots_complete": 100,
         "comparisons": 1000, "matches": 1000, "mismatches": 0,
