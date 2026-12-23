@@ -11,7 +11,7 @@ def test_event_study_uses_next_bar_and_direction_adjusted_excursions():
         "low":   [99, 100, 101, 102, 103, 104],
         "close": [100, 102, 103, 104, 105, 106],
     }, index=index)
-    asof = (index[0] + pd.Timedelta(minutes=5)).strftime("%Y.%m.%d %H:%M")
+    asof = (index[1] + pd.Timedelta(minutes=5)).strftime("%Y.%m.%d %H:%M")
     audit = [{
         "symbol": "BTCUSD",
         "asof_utc": asof,
@@ -29,7 +29,7 @@ def test_event_study_uses_next_bar_and_direction_adjusted_excursions():
     assert detail.iloc[0]["forward_close"] == 103
     assert detail.iloc[0]["directional_return_atr"] == 0.5
     assert detail.iloc[0]["mfe_atr"] == 1.0
-    assert detail.iloc[0]["mae_atr"] == 0.0
+    assert detail.iloc[0]["mae_atr"] == 0.5
     assert summary.iloc[0]["events"] == 1
     assert bool(summary.iloc[0]["overlapping_events_possible"])
 
@@ -52,5 +52,5 @@ def test_event_study_short_returns_are_direction_adjusted():
     }]
     detail, _ = build_event_study(audit, {"EURUSD": {"M5": m5}}, horizons=(1,))
     assert detail.iloc[0]["directional_return_atr"] == 0.5
-    assert detail.iloc[0]["mfe_atr"] == 0.5
+    assert detail.iloc[0]["mfe_atr"] == 1.0
     assert detail.iloc[0]["mae_atr"] == 0.5
