@@ -226,7 +226,7 @@ def main():
     }
     args.provenance_output.parent.mkdir(parents=True, exist_ok=True)
     args.provenance_output.write_text(
-        json.dumps(provenance, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(provenance, indent=2) + "\n", encoding="utf-8"
     )
     print(json.dumps({
         "audit_snapshots_seen": seen,
