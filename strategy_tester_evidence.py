@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import hashlib
 import json
 import re
@@ -112,10 +113,17 @@ def validate_evidence(payload: dict[str, Any], base_dir: Path) -> dict[str, Any]
         if tester["model"] != MODEL:
             errors.append(f"tester.model must be exactly {MODEL!r}")
         try:
-            if float(tester["initial_deposit"]) <= 0:
+            if isinstance(tester["initial_deposit"], bool) or float(tester["initial_deposit"]) <= 0:
                 errors.append("tester.initial_deposit must be positive")
         except (TypeError, ValueError):
             errors.append("tester.initial_deposit must be numeric")
+        try:
+            start_date = dt.date.fromisoformat(tester["date_from"])
+            end_date = dt.date.fromisoformat(tester["date_to"])
+            if start_date > end_date:
+                errors.append("tester.date_from must not be after tester.date_to")
+        except (TypeError, ValueError):
+            errors.append("tester.date_from and tester.date_to must be ISO dates")
 
     counts = payload.get("stage_counts")
     if not isinstance(counts, dict) or set(counts) != set(STAGES):
