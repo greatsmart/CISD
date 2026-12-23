@@ -181,15 +181,19 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         )
     )
     per_symbol = parity.get("comparisons_by_symbol", {})
+    def _positive_int(value) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and value > 0
+    def _zero_int(value) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and value == 0
     per_symbol_complete = (
         isinstance(per_symbol, dict)
         and set(per_symbol) == set(SYMBOLS)
         and all(
             isinstance(per_symbol.get(symbol), dict)
-            and per_symbol[symbol].get("raw_comparisons", 0) > 0
-            and per_symbol[symbol].get("derived_comparisons", 0) > 0
-            and per_symbol[symbol].get("raw_mismatches") == 0
-            and per_symbol[symbol].get("derived_mismatches") == 0
+            and _positive_int(per_symbol[symbol].get("raw_comparisons"))
+            and _positive_int(per_symbol[symbol].get("derived_comparisons"))
+            and _zero_int(per_symbol[symbol].get("raw_mismatches"))
+            and _zero_int(per_symbol[symbol].get("derived_mismatches"))
             for symbol in SYMBOLS
         )
     )
@@ -309,7 +313,7 @@ def main() -> None:
             coverage_path=args.coverage, parity_path=args.parity,
             broker_gmt_offset=args.broker_gmt_offset,
         )
-    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, json.JSONDecodeError) as exc:
         parser.error(str(exc))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
