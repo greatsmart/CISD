@@ -2,6 +2,7 @@
 """Append and verify an outcome-blind, hash-chained OOS collection ledger."""
 from __future__ import annotations
 import argparse, hashlib, json
+from datetime import datetime, timezone
 from pathlib import Path
 
 SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
@@ -12,6 +13,15 @@ def _canonical(value):
 
 def _entry_hash(entry):
     return hashlib.sha256(_canonical({k:v for k,v in entry.items() if k != "entry_sha256"})).hexdigest()
+
+def _utc_datetime(value, label):
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{label} is not a valid ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None:
+        raise ValueError(f"{label} must include a UTC offset")
+    return parsed.astimezone(timezone.utc)
 
 def _validate_progress(report):
     if report.get("protocol") != "CISD Open Price Engine Phase 6" or report.get("report_type") != "collection_progress_only":
@@ -70,12 +80,15 @@ def verify_ledger(path):
         if entry.get("evaluator_authorized") is not False or entry.get("outcome_values_read") is not False:
             raise ValueError(f"entry {line_no} is not outcome-blind")
         if entries:
-            if entry["generated_at_utc"] <= entries[-1]["generated_at_utc"]:
+            if _utc_datetime(entry["generated_at_utc"], "collection timestamp") <= _utc_datetime(
+                entries[-1]["generated_at_utc"], "previous collection timestamp"
+            ):
                 raise ValueError(f"collection timestamp did not advance on line {line_no}")
             for symbol in SYMBOLS:
                 old=entries[-1]["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
                 new=entry["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
-                if new < old: raise ValueError(f"{symbol} M5 tail regressed on line {line_no}")
+                if _utc_datetime(new, f"{symbol} M5 tail") < _utc_datetime(old, f"previous {symbol} M5 tail"):
+                    raise ValueError(f"{symbol} M5 tail regressed on line {line_no}")
         entries.append(entry)
     return {"ledger":str(path),"entries":len(entries),"integrity_pass":True,
             "last_entry_sha256":entries[-1]["entry_sha256"] if entries else None,
@@ -87,6 +100,18 @@ def append_progress(progress_path, ledger_path):
     previous=None
     if verified["entries"]:
         previous=json.loads(ledger_path.read_text(encoding="utf-8").splitlines()[-1])
+    if previous is not None:
+        if _utc_datetime(report.get("generated_at_utc"), "collection timestamp") <= _utc_datetime(
+            previous.get("generated_at_utc"), "previous collection timestamp"
+        ):
+            raise ValueError("collection timestamp did not advance")
+        for symbol in SYMBOLS:
+            new_tail = report["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+            old_tail = previous["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+            if _utc_datetime(new_tail, f"{symbol} M5 tail") < _utc_datetime(
+                old_tail, f"previous {symbol} M5 tail"
+            ):
+                raise ValueError(f"{symbol} M5 tail regressed")
     if previous is not None and previous.get("input_sha256") == report.get("input_sha256"):
         return {
             "appended": False,
