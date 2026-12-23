@@ -255,9 +255,27 @@ is emitted only after the existing signal detector returns true; it cannot
 change signal validity, entry, stop, target, probability, risk, or order
 placement. A missing Open Price context also does not block a signal.
 
+The six-month tester run produced no final-signal shadow records because no
+setup passed the full FVG/H1/H4 chain. To collect diagnostic context without
+weakening those filters, the EA now also emits direction-specific
+`CISD_OPEN_PRICE_CISD_LONG_SHADOW` and
+`CISD_OPEN_PRICE_CISD_SHORT_SHADOW` records immediately after the existing
+M5 structure, sweep and CISD confirmation checks pass, before FVG evaluation.
+These records carry the same score, directional score, coverage, state,
+alignment and event masks, and the parity harness compares them against the
+same Python history. Direction-specific tags allow both directions to be
+represented at one symbol/timestamp without duplicate-record ambiguity.
+
+**Interpretation boundary:** a pre-FVG CISD shadow record is not a tradable
+candidate. It has not passed FVG, H1, H4, RR, probability, spread, exposure or
+risk checks. It exists only to measure Open Price context at the CISD
+confirmation stage and diagnose whether later strategy filters are removing
+all observations. Final-signal records remain separate and continue to mean
+that the existing `DetectSignal` routine returned true.
+
 The next evidence gate is a tester run with the updated EA and the Python
-research pipeline run on the same broker CSVs. Review candidate counts and
-alignment distributions by symbol and direction, then evaluate outcomes by
-alignment cohort only after enough completed trades exist. Do not turn any
-label into an execution gate or tune weights/thresholds on the same sample
-used to evaluate performance.
+research pipeline run on the same broker CSVs. Review pre-FVG CISD shadow
+counts and alignment distributions by symbol and direction separately from
+final-signal counts. Evaluate trade outcomes by alignment cohort only after
+enough completed trades exist. Do not turn any label into an execution gate
+or tune weights/thresholds on the same sample used to evaluate performance.
