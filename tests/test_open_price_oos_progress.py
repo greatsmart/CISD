@@ -33,7 +33,7 @@ def test_progress_report_is_collecting_and_never_authorizes_evaluation():
 
 
 def test_progress_report_ready_status_requires_elapsed_window_and_complete_tails():
-    start = pd.Timestamp("2027-03-19T23:55:00Z")
+    start = pd.Timestamp("2027-03-19T23:50:00Z")
     data = {symbol: _frame(start, 27) for symbol in SYMBOLS}
     report = build_progress_report(
         _audit(stamp="2027.03.19T23:55"), 1, data,
@@ -46,7 +46,7 @@ def test_progress_report_ready_status_requires_elapsed_window_and_complete_tails
 
 
 def test_progress_report_flags_incomplete_audit_and_never_claims_ready():
-    start = pd.Timestamp("2027-03-19T23:55:00Z")
+    start = pd.Timestamp("2027-03-19T23:50:00Z")
     data = {symbol: _frame(start, 27) for symbol in SYMBOLS}
     report = build_progress_report(
         _audit(stamp="2027.03.19T23:55"), 2, data,
@@ -58,7 +58,7 @@ def test_progress_report_flags_incomplete_audit_and_never_claims_ready():
 
 
 def test_progress_report_requires_full_24_bar_windows_for_final_collection_status():
-    start = pd.Timestamp("2027-03-19T23:55:00Z")
+    start = pd.Timestamp("2027-03-19T23:50:00Z")
     data = {symbol: _frame(start, 15) for symbol in SYMBOLS}
     report = build_progress_report(
         _audit(stamp="2027.03.19T23:55"), 1, data,
