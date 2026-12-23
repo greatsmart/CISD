@@ -16,6 +16,8 @@ from open_price_oos_evaluation import (
 from open_price_oos_result_verify import verify_oos_result
 from oos_test_support import evidence_files
 
+POST_WINDOW_NOW = pd.Timestamp('2027-03-20T03:00:00Z')
+
 
 def _result_bundle(tmp_path):
     manifest_path, manifest_hash, gate_reports, audit_logs, ohlc_data, ohlc_paths = evidence_files(tmp_path)
@@ -112,7 +114,7 @@ def test_result_verifier_recomputes_frozen_report_and_counts(tmp_path):
     paths = _result_bundle(tmp_path)
     result = verify_oos_result(
         result_path=paths[0], preflight_path=paths[1],
-        provenance_path=paths[2], detail_path=paths[3], counts_path=paths[4],
+        provenance_path=paths[2], detail_path=paths[3], counts_path=paths[4], now_utc=POST_WINDOW_NOW,
     )
     assert result["verification_pass"] is True
     assert result["classification"] == "INSUFFICIENT DATA"
@@ -128,7 +130,7 @@ def test_result_verifier_rejects_modified_published_classification(tmp_path):
     with pytest.raises(ValueError, match="differs from deterministic frozen recomputation"):
         verify_oos_result(
             result_path=paths[0], preflight_path=paths[1],
-            provenance_path=paths[2], detail_path=paths[3], counts_path=paths[4],
+            provenance_path=paths[2], detail_path=paths[3], counts_path=paths[4], now_utc=POST_WINDOW_NOW,
         )
 
 
@@ -138,7 +140,7 @@ def test_result_verifier_rejects_modified_counts_csv(tmp_path):
     with pytest.raises(ValueError, match="evidence-chain hashes"):
         verify_oos_result(
             result_path=paths[0], preflight_path=paths[1],
-            provenance_path=paths[2], detail_path=paths[3], counts_path=paths[4],
+            provenance_path=paths[2], detail_path=paths[3], counts_path=paths[4], now_utc=POST_WINDOW_NOW,
         )
 
 
@@ -152,5 +154,5 @@ def test_result_verifier_rejects_changed_manifest_input(tmp_path):
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
         verify_oos_result(
             result_path=paths[0], preflight_path=paths[1],
-            provenance_path=paths[2], detail_path=paths[3], counts_path=paths[4],
+            provenance_path=paths[2], detail_path=paths[3], counts_path=paths[4], now_utc=POST_WINDOW_NOW,
         )
