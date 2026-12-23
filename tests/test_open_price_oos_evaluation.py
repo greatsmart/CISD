@@ -288,3 +288,25 @@ def test_evaluator_rejects_non_frozen_horizon_set_in_provenance(tmp_path):
     paths[1].write_text(json.dumps(provenance), encoding="utf-8")
     with pytest.raises(ValueError, match="provenance does not match"):
         _require_valid_provenance(*paths)
+
+
+def test_oos_evaluation_rejects_invalid_direction_for_primary_rows():
+    frame = _detail()
+    frame.loc[0, "direction"] = "SIDEWAYS"
+    with pytest.raises(ValueError, match="LONG or SHORT"):
+        build_oos_evaluation(frame, bootstrap_samples=200, seed=3)
+
+
+def test_oos_evaluation_rejects_non_finite_primary_outcome():
+    import numpy as np
+    frame = _detail()
+    frame.loc[0, "directional_return_atr"] = np.inf
+    with pytest.raises(ValueError, match="non-finite outcomes"):
+        build_oos_evaluation(frame, bootstrap_samples=200, seed=3)
+
+
+def test_oos_evaluation_rejects_primary_event_off_m5_grid():
+    frame = _detail()
+    frame.loc[0, "event_time_utc"] = "2027-01-01T00:02:00Z"
+    with pytest.raises(ValueError, match="align to the M5 grid"):
+        build_oos_evaluation(frame, bootstrap_samples=200, seed=3)
