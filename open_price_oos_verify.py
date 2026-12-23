@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from open_price_oos_manifest import _validate_preregistration, _validate_compile_report
+from open_price_oos_manifest import _validate_preregistration, _validate_compile_report, _runtime_environment
 
 EXPECTED_DATA = {
     f"{symbol}:{timeframe}"
@@ -90,6 +90,8 @@ def verify_manifest(manifest_path: Path) -> dict:
         and isinstance(runtime.get("zoneinfo_tzpath"), list)
     ):
         raise ValueError("manifest is missing reproducible Python, package or timezone runtime metadata")
+    if runtime != _runtime_environment():
+        raise ValueError("current Python/package/platform/timezone environment differs from the frozen manifest")
     try:
         _validate_preregistration(Path(manifest["protocol"]["preregistration"]["path"]))
         ea_binary_path = Path(manifest["ea_artifacts"]["binary"]["path"])
