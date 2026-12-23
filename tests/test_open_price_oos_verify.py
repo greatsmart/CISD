@@ -45,7 +45,7 @@ def test_verifier_accepts_unchanged_complete_manifest(tmp_path):
     manifest_path, _, _ = _fixture(tmp_path)
     result = verify_manifest(manifest_path)
     assert result["integrity_pass"] is True
-    assert result["files_verified"] == 17
+    assert result["files_verified"] == 19
     assert result["failures"] == []
 
 
