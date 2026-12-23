@@ -28,7 +28,7 @@ def _sha256(path: Path) -> str:
 
 def verify_oos_result(
     *, result_path: Path, preflight_path: Path, provenance_path: Path,
-    detail_path: Path, counts_path: Path,
+    detail_path: Path, counts_path: Path, now_utc=None,
 ) -> dict:
     try:
         result = json.loads(result_path.read_text(encoding="utf-8"))
@@ -38,7 +38,7 @@ def verify_oos_result(
         raise ValueError("OOS result must be a JSON object")
 
     preflight, provenance = _require_valid_provenance(
-        preflight_path, provenance_path, detail_path
+        preflight_path, provenance_path, detail_path, now_utc=now_utc
     )
     evidence = result.get("evidence_chain", {})
     expected_evidence = {
