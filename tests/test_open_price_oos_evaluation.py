@@ -268,6 +268,16 @@ def test_evaluator_requires_provenance_bound_to_preflight_inputs(tmp_path):
     assert provenance["schema"] == "cisd-open-price-event-study-provenance-v1"
 
 
+def test_evaluator_rejects_aliased_preflight_provenance_and_detail_paths(tmp_path):
+    import pytest
+    shared = tmp_path / "shared.json"
+    shared.write_text("{}", encoding="utf-8")
+    detail = tmp_path / "detail.csv"
+    detail.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="paths must be distinct"):
+        _require_valid_provenance(shared, shared, detail, now_utc=POST_WINDOW_NOW)
+
+
 def test_evaluator_rejects_tampered_event_study_detail(tmp_path):
     paths = list(_provenance_fixture(tmp_path))
     paths[2].write_text(paths[2].read_text() + "EURUSD,2027-01-01T00:00:00Z,LONG,ALIGNED,12,1.0\n", encoding="utf-8")
