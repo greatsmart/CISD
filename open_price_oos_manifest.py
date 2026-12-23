@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -77,6 +78,16 @@ def build_manifest(*, ea_source: Path, sources: dict[str, Path],
     extra_data = sorted(set(data_files).difference(expected_data))
     if missing_data or extra_data:
         raise ValueError(f"data matrix must contain exactly 9 symbol/timeframe files; missing={missing_data}, extra={extra_data}")
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", ea_commit):
+        raise ValueError("ea_commit must be a full 40-character Git commit SHA")
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", python_commit):
+        raise ValueError("python_commit must be a full 40-character Git commit SHA")
+    if not all((tester_build, broker, account_server, tester_period, test_model)):
+        raise ValueError("tester build, broker, server, period and model metadata are required")
+    if "2026-12-20" not in tester_period or "2027-03-19" not in tester_period:
+        raise ValueError("tester_period must cover the frozen 2026-12-20 through 2027-03-19 UTC window")
+    if "real tick" not in test_model.lower():
+        raise ValueError("test_model must identify an every-tick real-tick test")
     if len(audit_logs) < 3:
         raise ValueError("at least three split audit log files are required")
     if len({p.resolve() for p in audit_logs}) != len(audit_logs):
