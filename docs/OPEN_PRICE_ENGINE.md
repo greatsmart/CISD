@@ -558,3 +558,36 @@ Resolve missing history or timestamp issues before proceeding. Preserve the
 coverage report beside the manifest and parity reports. The Phase 6 evaluator
 must not be run until raw/derived parity passes and the coverage report
 accounts for all raw pre-FVG shadow events.
+
+
+### Phase 6 fail-closed evaluation preflight
+
+Run `open_price_oos_preflight.py` only after the evidence bundle exists. It
+requires four JSON inputs: the evidence manifest, its successful integrity
+verification report, the raw-event coverage report, and the raw/derived parity
+summary. It verifies the frozen window and source labels, pinned EA/Python
+revisions, tester metadata, integrity status, exact nine-file OHLC matrix,
+parity counts with zero mismatches, complete audit snapshots, zero unresolved
+events, and zero incomplete 12-bar windows.
+
+The preflight reads only manifest/report metadata and the timestamp column of
+the three M5 CSVs. It checks that the evaluation window has elapsed and each
+M5 export reaches at least 2027-03-20 02:00 UTC. It does not read OHLC prices,
+event-study outcomes, or invoke the evaluator. It exits non-zero unless every
+gate passes.
+
+Example (the parity summary can be captured from the parity command's JSON
+stdout):
+
+```powershell
+python .\\open_price_oos_preflight.py `
+  --manifest .\\open_price_oos_evidence_manifest.json `
+  --integrity .\\open_price_oos_integrity.json `
+  --coverage .\\open_price_oos_coverage.json `
+  --parity .\\open_price_parity_summary.json `
+  --output .\\open_price_oos_preflight.json
+```
+
+Only a `preflight_pass: true` result permits running the frozen evaluator.
+A pass is a procedural evidence gate, not a strategy approval, trading filter,
+deployment authorization, or live-trading authorization.
