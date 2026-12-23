@@ -69,12 +69,12 @@ def _evidence(tmp_path):
     parity_csv = tmp_path / "parity.csv"
     mismatch_csv = tmp_path / "mismatches.csv"
     parity_csv.write_text(
-        "symbol,asof_utc,field,mql5,python,match,delta\\n"
-        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\\n",
+        "symbol,asof_utc,field,mql5,python,match,delta\n"
+        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\n",
         encoding="utf-8",
     )
     mismatch_csv.write_text(
-        "symbol,asof_utc,field,mql5,python,match,delta\\n",
+        "symbol,asof_utc,field,mql5,python,match,delta\n",
         encoding="utf-8",
     )
     parity_report = json.loads(parity_path.read_text(encoding="utf-8"))
