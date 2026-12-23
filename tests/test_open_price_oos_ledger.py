@@ -24,7 +24,9 @@ def test_ledger_appends_hash_chained_outcome_blind_snapshots(tmp_path):
     progress=tmp_path/"progress.json"; ledger=tmp_path/"ledger.jsonl"
     progress.write_text(json.dumps(report()),encoding="utf-8")
     assert append_progress(progress,ledger)["sequence"]==1
-    progress.write_text(json.dumps(report("2026-12-24T19:30:00+00:00","2026-12-24T19:25:00+00:00")),encoding="utf-8")
+    next_report = report("2026-12-24T19:30:00+00:00","2026-12-24T19:25:00+00:00")
+    next_report["input_sha256"]["audit_logs"]["tester.log"] = "b" * 64
+    progress.write_text(json.dumps(next_report),encoding="utf-8")
     assert append_progress(progress,ledger)["sequence"]==2
     result=verify_ledger(ledger)
     assert result["integrity_pass"] and result["entries"]==2
