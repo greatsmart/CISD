@@ -609,6 +609,34 @@ python .\\open_price_oos_preflight.py `
   --output .\\open_price_oos_preflight.json
 ```
 
+Before running the preflight, produce the parity and coverage JSON reports
+from the same three audit-log parts and the exact OHLC files in the manifest.
+The parity invocation must include all nine symbol/timeframe CSVs:
+
+```powershell
+python .\\open_price_parity.py `
+  --audit-log .\\new_audit_part1.log `
+  --audit-log .\\new_audit_part2.log `
+  --audit-log .\\new_audit_part3.log `
+  --data "EURUSD:M5=.\\EURUSD_M5.csv" `
+  --data "EURUSD:D1=.\\EURUSD_D1.csv" `
+  --data "EURUSD:W1=.\\EURUSD_W1.csv" `
+  --data "XAUUSD:M5=.\\XAUUSD_M5.csv" `
+  --data "XAUUSD:D1=.\\XAUUSD_D1.csv" `
+  --data "XAUUSD:W1=.\\XAUUSD_W1.csv" `
+  --data "BTCUSD:M5=.\\BTCUSD_M5.csv" `
+  --data "BTCUSD:D1=.\\BTCUSD_D1.csv" `
+  --data "BTCUSD:W1=.\\BTCUSD_W1.csv" `
+  --price-tolerance 1e-8 `
+  --derived-tolerance 1e-6 `
+  --output .\\open_price_parity.csv `
+  --summary-json-output .\\open_price_parity_summary.json
+```
+
+Then run the M5-only coverage reconciliation for EURUSD, XAUUSD and BTCUSD.
+Use the resulting JSON reports in the preflight command above; do not substitute
+reports from another tester run or another OHLC export.
+
 Only a `preflight_pass: true` result permits running the frozen evaluator.
 A pass is a procedural evidence gate, not a strategy approval, trading filter,
 deployment authorization, or live-trading authorization.
