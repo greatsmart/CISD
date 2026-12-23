@@ -97,6 +97,20 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
           bool(re.fullmatch(r"[0-9a-fA-F]{40}", str(revisions.get("ea_commit", ""))))
           and bool(re.fullmatch(r"[0-9a-fA-F]{40}", str(revisions.get("python_commit", "")))),
           json.dumps(revisions, sort_keys=True))
+    runtime = manifest.get("runtime_environment", {})
+    runtime_packages = runtime.get("packages", {}) if isinstance(runtime, dict) else {}
+    runtime_ok = (
+        isinstance(runtime, dict)
+        and bool(runtime.get("python_version"))
+        and bool(runtime.get("python_implementation"))
+        and bool(runtime.get("platform"))
+        and isinstance(runtime_packages, dict)
+        and bool(runtime_packages.get("numpy"))
+        and bool(runtime_packages.get("pandas"))
+        and isinstance(runtime.get("zoneinfo_tzpath"), list)
+    )
+    check("runtime_environment_pinned", runtime_ok,
+          json.dumps(runtime, sort_keys=True))
     audit_records = manifest.get("audit_logs", [])
     check("audit_log_manifest_complete",
           isinstance(audit_records, list) and len(audit_records) >= 3
