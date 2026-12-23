@@ -5,6 +5,8 @@ from pathlib import Path
 import pandas as pd
 
 from open_price_oos_preflight import evaluate_preflight
+from open_price_oos_manifest import build_manifest
+from open_price_oos_verify import verify_manifest
 from open_price_oos_evaluation import _require_passed_preflight, REQUIRED_PREFLIGHT_CHECKS
 
 
@@ -18,81 +20,82 @@ def _write_json(path: Path, value):
 
 
 def _evidence(tmp_path):
-    data = {}
+    def file(name: str, content: str) -> Path:
+        path = tmp_path / name
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    ea_source = file("CISD_Master_EA.mq5", "void OnTick() {}\\n")
+    source_labels = (
+        "open_price_engine.py", "open_price_parity.py",
+        "open_price_event_study.py", "open_price_oos_evaluation.py",
+        "open_price_oos_coverage.py", "open_price_oos_manifest.py",
+        "open_price_oos_verify.py", "open_price_oos_preflight.py",
+    )
+    sources = {
+        label: file(label, f"# frozen source {label}\\n")
+        for label in source_labels
+    }
+    audit_paths = [
+        file(f"audit_part{i}.log", f"split audit {i}\\n")
+        for i in range(1, 4)
+    ]
+    data_files = {}
     for symbol in ("EURUSD", "XAUUSD", "BTCUSD"):
         for timeframe in ("M5", "D1", "W1"):
-            path = tmp_path / f"{symbol}_{timeframe}.csv"
-            if timeframe == "M5":
-                path.write_text(
-                    "timestamp,open,high,low,close\n"
-                    "2027-03-20T02:00:00Z,1,1,1,1\n",
-                    encoding="utf-8",
-                )
-            else:
-                path.write_text(
-                    "timestamp,open,high,low,close\n"
-                    "2027-03-20T00:00:00Z,1,1,1,1\n",
-                    encoding="utf-8",
-                )
-            data[f"{symbol}:{timeframe}"] = {"path": str(path), "sha256": _sha(path)}
-    manifest = {
-        "manifest_schema": "cisd-open-price-oos-evidence-v1",
-        "protocol": {"evaluation_window_utc": {
-            "start": "2026-12-20T00:00:00Z",
-            "end": "2027-03-19T23:59:59Z",
-            "ohlc_required_through": "2027-03-20T02:00:00Z",
-        }},
-        "revisions": {"ea_commit": "a" * 40, "python_commit": "b" * 40},
-        "tester_environment": {
-            "tester_build": "build", "broker": "broker", "account_server": "demo",
-            "tester_period": "2026-12-20T00:00:00Z/2027-03-19T23:59:59Z",
-            "test_model": "Every tick based on real ticks",
-        },
-        "sources": {"python": {
-            name: {} for name in (
-                "open_price_engine.py", "open_price_parity.py",
-                "open_price_event_study.py", "open_price_oos_evaluation.py",
-                "open_price_oos_coverage.py", "open_price_oos_manifest.py",
-                "open_price_oos_verify.py", "open_price_oos_preflight.py",
+            stamp = "2027-03-20T02:00:00Z" if timeframe == "M5" else "2027-03-20T00:00:00Z"
+            path = file(
+                f"{symbol}_{timeframe}.csv",
+                f"timestamp,open,high,low,close\\n{stamp},1,1,1,1\\n",
             )
-        }},
-        "ohlc_data": data,
-    }
-    log_paths = []
-    audit_records = []
-    for index in range(3):
-        log_path = tmp_path / f"audit_part{index + 1}.log"
-        log_path.write_text(f"split audit {index + 1}", encoding="utf-8")
-        log_paths.append(log_path)
-        audit_records.append({"path": str(log_path.resolve()), "sha256": _sha(log_path)})
-    manifest["audit_logs"] = audit_records
+            data_files[(symbol, timeframe)] = path
+    specs = file(
+        "symbol_specs.json",
+        '{"EURUSD":{"digits":5},"XAUUSD":{"digits":2},"BTCUSD":{"digits":2}}\\n',
+    )
+    protocol = Path(__file__).resolve().parents[1] / "docs" / "OPEN_PRICE_OOS_PREREGISTRATION.json"
+    manifest = build_manifest(
+        ea_source=ea_source, sources=sources, audit_logs=audit_paths,
+        data_files=data_files, symbol_specs=specs, protocol=protocol,
+        ea_commit="a" * 40, python_commit="b" * 40,
+        tester_build="MetaTrader 5 build 0000", broker="Demo Broker",
+        account_server="Demo-Server",
+        tester_period="2026-12-20T00:00:00Z/2027-03-19T23:59:59Z",
+        test_model="Every tick based on real ticks",
+    )
     manifest_path = _write_json(tmp_path / "manifest.json", manifest)
-    integrity_path = _write_json(tmp_path / "integrity.json", {
-        "manifest": str(manifest_path.resolve()),
-        "integrity_pass": True, "files_checked": 23, "files_verified": 23, "failures": [],
-    })
-    audit_hashes = {str(path.resolve()): _sha(path) for path in log_paths}
-    m5_hashes = {f"{symbol}:M5": data[f"{symbol}:M5"]["sha256"]
-                 for symbol in ("EURUSD", "XAUUSD", "BTCUSD")}
+    integrity_path = _write_json(
+        tmp_path / "integrity.json", verify_manifest(manifest_path)
+    )
+    audit_hashes = {
+        str(Path(record["path"]).resolve()): record["sha256"]
+        for record in manifest["audit_logs"]
+    }
+    m5_hashes = {
+        f"{symbol}:M5": manifest["ohlc_data"][f"{symbol}:M5"]["sha256"]
+        for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+    }
     coverage_path = _write_json(tmp_path / "coverage.json", {
         "input_sha256": {"audit_logs": audit_hashes, "m5_data": m5_hashes},
         "evaluation_window_start_utc": "2026-12-20T00:00:00+00:00",
         "evaluation_window_end_exclusive_utc": "2027-03-20T00:00:00+00:00",
-        "primary_horizon_m5_bars": 12,
-        "coverage_pass": True, "audit_snapshots_seen": 100,
-        "complete_audit_snapshots": 100, "unresolved_events": 0,
-        "complete_12_bar_windows": 20, "incomplete_12_bar_windows": 0,
+        "primary_horizon_m5_bars": 12, "coverage_pass": True,
+        "audit_snapshots_seen": 100, "complete_audit_snapshots": 100,
+        "unresolved_events": 0, "incomplete_12_bar_windows": 0,
+        "complete_12_bar_windows": 20,
         "complete_24_bar_windows": 20, "incomplete_24_bar_windows": 0,
-        "pre_fvg_shadow_events_reconciled": 20,
-        "events_with_confirmation_bar": 20,
         "audit_snapshots_in_evaluation_window": 100,
         "audit_snapshots_with_m5_confirmation": 100,
         "unresolved_audit_snapshots": 0, "audit_snapshot_unresolved": [],
+        "pre_fvg_shadow_events_reconciled": 20,
+        "events_with_confirmation_bar": 20,
     })
     parity_path = _write_json(tmp_path / "parity.json", {
         "input_sha256": {
             "audit_logs": audit_hashes,
-            "ohlc_data": {key: record["sha256"] for key, record in data.items()},
+            "ohlc_data": {
+                key: record["sha256"] for key, record in manifest["ohlc_data"].items()
+            },
         },
         "audit_snapshots_seen": 100, "audit_snapshots_complete": 100,
         "comparisons": 1000, "matches": 1000, "mismatches": 0,
