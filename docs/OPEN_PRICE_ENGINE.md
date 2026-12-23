@@ -2,29 +2,55 @@
 
 ## Status
 
-Phase 1 raw-reference parity and Phase 2 derived-context parity were reported
-passed by the operator on commit `56ed38e`: 2,636,991 raw comparisons and
-2,636,991 derived comparisons, both with zero mismatches;
-`open_price_derived_mismatches.csv` is header-only. The operator also
-reported 109 Python tests passed and a MetaEditor compile with zero errors and
-warnings for that earlier Phase 2 build.
+The Open Price Engine remains observational. It does not accept or reject
+signals and does not modify entry, stop, target, sizing, portfolio risk,
+pending-order lifecycle, or execution.
 
-The latest tester logs, pushed in commit `dd6036a`, cover 2026-12-01 through
-2026-12-19 on Deriv-Demo real ticks. They contain 12,986 complete snapshots
-across the five base/derived/event record types and 446 pre-FVG CISD shadow
-observations (225 LONG, 221 SHORT). No final-signal shadow records were
-observed. The tester reports 22,545,280 total ticks and a final balance of
-$100.00; the log states the test passed. The pre-FVG shadow labels were 59
-ALIGNED, 123 OPPOSED, 76 NON_DIRECTIONAL and 188 TRANSITIONING. These are
-descriptive CISD-stage observations, not completed trades or outcome evidence.
+Earlier raw-reference and derived-context parity runs were reported passed by
+the operator. However, the latest corrected Phase 3 pre-FVG parity report for
+the 12,986-snapshot December development dataset contained 250,748
+comparisons, 250,746 matches and **2 mismatches**. Treat those mismatches as
+unresolved; the Phase 6 preflight deliberately requires zero raw and derived
+mismatches before any OOS evaluation can run.
 
-The parity CLI now reports alignment cohorts separately by stage, symbol and
-direction. Its latest summary-report changes are on
-`fix/simulator-exit-continuation`; CI for the current head and a fresh
-standalone MetaEditor compiler transcript have not yet been confirmed here.
-All Open Price functionality remains observational and does not accept/reject
-signals or modify entry, stop, target, sizing, portfolio risk, pending-order
-lifecycle, or execution.
+### Phase 6 engineering implementation
+
+The frozen OOS evidence pipeline is implemented on
+`fix/simulator-exit-continuation`:
+
+- The evidence manifest pins the full EA/Python commits and hashes the EA
+  source, all eight Python pipeline modules, the exact nine-file
+  EURUSD/XAUUSD/BTCUSD × M5/D1/W1 OHLC matrix, broker symbol specifications,
+  preregistration and at least three split tester logs.
+- The integrity verifier re-hashes every manifest file.
+- The parity report separates raw and derived comparison totals by symbol,
+  verifies DERIVED and EVENTS records exist for every complete raw snapshot,
+  and records hashes for every audit log and OHLC file. Duplicate OHLC
+  timestamps are rejected.
+- The coverage report filters to the frozen OOS window, reconciles every
+  direction-specific pre-FVG event to its confirmation candle and requires
+  twelve contiguous forward M5 bars. It records hashes for the exact logs and
+  M5 files.
+- The fail-closed preflight binds the manifest, parity and coverage reports,
+  requires complete raw/derived/event records and zero mismatches for every
+  symbol, waits until the evaluation window has elapsed, and verifies all M5
+  exports extend through 2027-03-20 02:00 UTC. It reads timestamps and
+  evidence metadata only; it does not inspect forward outcomes.
+- OOS event-study generation requires a successful preflight and emits a
+  provenance file hashing its inputs and outputs. The evaluator requires both
+  that provenance and the preflight, verifies their hashes against the
+  manifest, and embeds the evidence-chain hashes in its result.
+
+GitHub Actions passed **159 Python tests** on the current branch head
+`ebd8218903095f096cde5615d1dc353742224d50`. The latest changes are Python
+research/evidence tooling and documentation only; no MQL5 source or trading
+rules were changed in this phase, so no new MetaEditor compile is claimed.
+
+The untouched evaluation window is 2026-12-20 00:00 UTC through
+2027-03-19 23:59:59 UTC. As of 2026-12-23 it is still in progress. No OOS
+outcomes have been inspected and the evaluator must remain blocked until the
+window, data tail, parity and evidence checks all pass. This is a pre-FVG
+event study, not executed-trade performance or strategy approval.
 
 ## Reference levels
 
