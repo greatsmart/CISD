@@ -269,6 +269,7 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         and coverage.get("audit_snapshots_seen") == coverage.get("complete_audit_snapshots")
         and coverage.get("unresolved_events") == 0
         and coverage.get("unresolved_audit_snapshots") == 0
+        and coverage.get("audit_snapshot_unresolved") == []
         and coverage.get("audit_snapshots_with_m5_confirmation")
             == coverage.get("audit_snapshots_in_evaluation_window")
         and coverage.get("incomplete_12_bar_windows") == 0
@@ -303,6 +304,20 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         },
         "evidence_bindings": {
             "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+            "gate_reports": {
+                "integrity": {
+                    "path": str(integrity_path.expanduser().resolve()),
+                    "sha256": hashlib.sha256(integrity_path.read_bytes()).hexdigest(),
+                },
+                "coverage": {
+                    "path": str(coverage_path.expanduser().resolve()),
+                    "sha256": hashlib.sha256(coverage_path.read_bytes()).hexdigest(),
+                },
+                "parity": {
+                    "path": str(parity_path.expanduser().resolve()),
+                    "sha256": hashlib.sha256(parity_path.read_bytes()).hexdigest(),
+                },
+            },
             "audit_logs": manifest_log_hashes,
             "ohlc_data": {
                 key: record.get("sha256")
