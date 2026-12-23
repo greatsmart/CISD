@@ -1,6 +1,6 @@
 import pandas as pd
 
-from open_price_oos_coverage import reconcile_coverage
+from open_price_oos_coverage import reconcile_coverage, load_m5_timestamps
 
 
 def _frame(start, periods):
@@ -131,3 +131,25 @@ def test_coverage_passes_only_with_contiguous_24_bar_horizon():
     assert report["complete_24_bar_windows"] == 1
     assert report["incomplete_24_bar_windows"] == 0
     assert report["coverage_pass"] is True
+
+
+def test_timestamp_loader_does_not_require_or_read_ohlc_columns(tmp_path):
+    path = tmp_path / "timestamps_only.csv"
+    path.write_text(
+        "timestamp\n2026-12-20T00:00:00Z\n2026-12-20T00:05:00Z\n",
+        encoding="utf-8",
+    )
+    frame = load_m5_timestamps(path)
+    assert len(frame.index) == 2
+    assert frame.index[0] == pd.Timestamp("2026-12-20T00:00:00Z")
+
+
+def test_timestamp_loader_rejects_duplicate_bars(tmp_path):
+    path = tmp_path / "duplicate_timestamps.csv"
+    path.write_text(
+        "timestamp\n2026-12-20T00:00:00Z\n2026-12-20T00:00:00Z\n",
+        encoding="utf-8",
+    )
+    import pytest
+    with pytest.raises(ValueError, match="duplicate M5 timestamps"):
+        load_m5_timestamps(path)
