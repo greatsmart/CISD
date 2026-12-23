@@ -96,9 +96,7 @@ def verify_manifest(manifest_path: Path) -> dict:
         compile_report_path = Path(manifest["ea_artifacts"]["compile_report"]["path"])
         if ea_binary_path.suffix.casefold() != ".ex5":
             raise ValueError("compiled EA artifact must be an .ex5 file")
-        compile_text = compile_report_path.read_text(encoding="utf-8-sig", errors="replace")
-        if len(re.findall(r"\b0\s+errors?\s*,\s*0\s+warnings?\b", compile_text, re.IGNORECASE)) != 1:
-            raise ValueError("MetaEditor compile report is not a unique zero-error/zero-warning result")
+        _validate_compile_report(compile_report_path)
     except (KeyError, TypeError) as exc:
         raise ValueError("manifest preregistration or compiled EA artifact record is malformed") from exc
 
