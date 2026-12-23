@@ -300,6 +300,17 @@ def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
         f"{symbol}:M5": binding_ohlc.get(f"{symbol}:M5")
         for symbol in SYMBOLS
     }
+    preflight_record = provenance.get("preflight_report", {})
+    try:
+        preflight_hash = hashlib.sha256(preflight_path.read_bytes()).hexdigest()
+    except OSError as exc:
+        raise ValueError(f"preflight report cannot be hashed: {exc}") from exc
+    preflight_bound = (
+        isinstance(preflight_record, dict)
+        and Path(str(preflight_record.get("path", ""))).expanduser().resolve()
+            == preflight_path.expanduser().resolve()
+        and preflight_record.get("sha256") == preflight_hash
+    )
     detail_record = outputs.get("detail", {})
     if (not isinstance(detail_record, dict)
             or not isinstance(detail_record.get("path"), str)
@@ -325,6 +336,7 @@ def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
     provenance_ok = (
         isinstance(horizons, list)
         and provenance.get("preflight_manifest_sha256") == bindings.get("manifest_sha256")
+        and preflight_bound
         and inputs.get("audit_logs") == bindings.get("audit_logs")
         and ohlc_inputs_match
         and all(event_ohlc.get(key) == value for key, value in expected_m5.items())
