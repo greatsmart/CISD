@@ -16,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 from open_price_oos_verify import verify_manifest
+from open_price_oos_ledger import verify_ledger
 
 START = pd.Timestamp("2026-12-20T00:00:00Z")
 END_EXCLUSIVE = pd.Timestamp("2027-03-20T00:00:00Z")
@@ -32,6 +33,7 @@ REQUIRED_PYTHON = {
     "open_price_oos_verify.py",
     "open_price_oos_preflight.py",
     "open_price_oos_result_verify.py",
+    "open_price_oos_ledger.py",
 }
 
 
@@ -67,6 +69,7 @@ def _timestamp_column(path: Path, broker_gmt_offset: int | None) -> pd.Timestamp
 
 def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
                        coverage_path: Path, parity_path: Path,
+                       ledger_path: Path,
                        now_utc: pd.Timestamp | None = None,
                        broker_gmt_offset: int | None = None) -> dict:
     manifest = _read_json(manifest_path, "evidence manifest")
@@ -283,6 +286,61 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         f"{symbol}:M5": data_records.get(f"{symbol}:M5", {}).get("sha256")
         for symbol in SYMBOLS
     }
+
+    ledger_ok = False
+    ledger_summary = {"entries": 0, "last_entry_sha256": None}
+    try:
+        ledger_summary = verify_ledger(ledger_path)
+        ledger_lines = [
+            json.loads(line) for line in ledger_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        latest_entry = ledger_lines[-1] if ledger_lines else {}
+        latest_m5 = latest_entry.get("m5_timestamp_coverage_by_symbol", {})
+        expected_window = {
+            "start_inclusive": START.isoformat(),
+            "end_exclusive": END_EXCLUSIVE.isoformat(),
+            "ohlc_required_through": OHLC_REQUIRED_THROUGH.isoformat(),
+        }
+        try:
+            ledger_generated = pd.Timestamp(latest_entry.get("generated_at_utc"))
+            ledger_generated = (
+                ledger_generated.tz_localize("UTC")
+                if ledger_generated.tzinfo is None else ledger_generated.tz_convert("UTC")
+            )
+        except (TypeError, ValueError):
+            ledger_generated = pd.NaT
+        latest_tails_match = all(
+            isinstance(latest_m5.get(symbol), dict)
+            and tails.get(symbol) is not None
+            and pd.Timestamp(latest_m5[symbol].get("latest_timestamp_utc"))
+                == tails[symbol]
+            for symbol in SYMBOLS
+        )
+        ledger_ok = (
+            ledger_summary.get("integrity_pass") is True
+            and _positive_int(ledger_summary.get("entries"))
+            and latest_entry.get("schema") == "cisd-open-price-oos-collection-ledger-v1"
+            and latest_entry.get("entry_sha256") == ledger_summary.get("last_entry_sha256")
+            and latest_entry.get("evaluator_authorized") is False
+            and latest_entry.get("outcome_values_read") is False
+            and latest_entry.get("collection_status") == "READY_FOR_FINAL_GATES"
+            and latest_entry.get("readiness_blockers") == []
+            and latest_entry.get("evaluation_window_utc") == expected_window
+            and latest_entry.get("input_sha256", {}).get("audit_logs") == manifest_log_hashes
+            and latest_entry.get("input_sha256", {}).get("m5_data") == manifest_m5_hashes
+            and latest_tails_match
+            and not pd.isna(ledger_generated)
+            and END_EXCLUSIVE <= ledger_generated <= now
+        )
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+        ledger_ok = False
+    check("collection_ledger_integrity", ledger_ok,
+          f"entries={ledger_summary.get('entries', 0)}, "
+          f"chain_pass={ledger_summary.get('integrity_pass', False)}, "
+          f"latest_hash={ledger_summary.get('last_entry_sha256')}, "
+          "latest snapshot must be READY_FOR_FINAL_GATES and bind the exact final audit/M5 hashes and tails")
+
     coverage_inputs = coverage.get("input_sha256", {})
     parity_inputs = parity.get("input_sha256", {})
     coverage_binding_ok = (
@@ -374,6 +432,12 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
                     "sha256": hashlib.sha256(parity_path.read_bytes()).hexdigest(),
                 },
             },
+            "collection_ledger": {
+                "path": str(ledger_path.expanduser().resolve()),
+                "sha256": hashlib.sha256(ledger_path.read_bytes()).hexdigest(),
+                "entries": ledger_summary.get("entries", 0),
+                "last_entry_sha256": ledger_summary.get("last_entry_sha256"),
+            },
             "audit_logs": manifest_log_hashes,
             "ohlc_data": {
                 key: record.get("sha256")
@@ -399,6 +463,8 @@ def main() -> None:
                         help="JSON output from open_price_oos_coverage.py")
     parser.add_argument("--parity", required=True, type=Path,
                         help="JSON-captured summary from open_price_parity.py")
+    parser.add_argument("--ledger", required=True, type=Path,
+                        help="Verified outcome-blind OOS collection ledger JSONL")
     parser.add_argument("--broker-gmt-offset", type=int, default=None,
                         help="Broker UTC offset for naive CSV timestamps; omit if CSV timestamps are UTC")
     parser.add_argument("--output", type=Path, default=Path("open_price_oos_preflight.json"))
@@ -407,7 +473,7 @@ def main() -> None:
         result = evaluate_preflight(
             manifest_path=args.manifest, integrity_path=args.integrity,
             coverage_path=args.coverage, parity_path=args.parity,
-            broker_gmt_offset=args.broker_gmt_offset,
+            ledger_path=args.ledger, broker_gmt_offset=args.broker_gmt_offset,
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError, json.JSONDecodeError) as exc:
         parser.error(str(exc))
