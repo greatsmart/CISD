@@ -62,15 +62,18 @@ def _non_overlapping(frame: pd.DataFrame) -> pd.DataFrame:
     ).reset_index(drop=True)
 
 
-def _effect(frame: pd.DataFrame) -> tuple[float, dict[str, float]]:
-    effects = {}
+def _effect(frame: pd.DataFrame) -> tuple[float, dict[str, float | None]]:
+    effects: dict[str, float | None] = {}
     for symbol in SYMBOLS:
         cohort = frame[frame["symbol"] == symbol]
         aligned = cohort.loc[cohort["alignment"] == "ALIGNED", "directional_return_atr"]
         opposed = cohort.loc[cohort["alignment"] == "OPPOSED", "directional_return_atr"]
         if aligned.empty or opposed.empty:
-            return float("nan"), effects
-        effects[symbol] = float(aligned.mean() - opposed.mean())
+            effects[symbol] = None
+        else:
+            effects[symbol] = float(aligned.mean() - opposed.mean())
+    if any(value is None for value in effects.values()):
+        return float("nan"), effects
     return float(np.mean(list(effects.values()))), effects
 
 
@@ -192,9 +195,9 @@ def build_oos_evaluation(detail: pd.DataFrame, bootstrap_samples=BOOTSTRAP_SAMPL
         and observed_both
         and valid_pct >= 95.0
     )
-    positive_symbols = sum(value > 0 for value in symbol_effects.values())
+    positive_symbols = sum(value is not None and value > 0 for value in symbol_effects.values())
     supported = (
-        minimums_met and effect >= 0.10 and low is not None and low > 0
+        minimums_met and np.isfinite(effect) and effect >= 0.10 and low is not None and low > 0
         and positive_symbols >= 2
     )
     classification = (
