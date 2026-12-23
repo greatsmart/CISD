@@ -93,9 +93,9 @@ def _evidence(tmp_path):
         "raw_comparisons": 500, "raw_mismatches": 0,
         "derived_comparisons": 500, "derived_mismatches": 0,
         "comparisons_by_symbol": {
-            symbol: {"raw_comparisons": 100, "raw_mismatches": 0,
-                     "derived_comparisons": 100, "derived_mismatches": 0}
-            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+            symbol: {"raw_comparisons": count, "raw_mismatches": 0,
+                     "derived_comparisons": count, "derived_mismatches": 0}
+            for symbol, count in (("EURUSD", 167), ("XAUUSD", 167), ("BTCUSD", 166))
         },
         "audit_snapshot_counts_by_symbol": {"EURUSD": 33, "XAUUSD": 33, "BTCUSD": 34},
         "derived_snapshot_counts_by_symbol": {
@@ -253,6 +253,30 @@ def test_preflight_rejects_malformed_per_symbol_parity_counts(tmp_path):
     paths = list(_evidence(tmp_path))
     parity = json.loads(paths[3].read_text())
     parity["comparisons_by_symbol"]["EURUSD"]["raw_comparisons"] = "100"
+    paths[3] = _write_json(tmp_path / "parity.json", parity)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_and_derived_parity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_per_symbol_parity_totals_that_do_not_reconcile(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text())
+    parity["comparisons_by_symbol"]["BTCUSD"]["derived_comparisons"] = 165
+    paths[3] = _write_json(tmp_path / "parity.json", parity)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_and_derived_parity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_rejects_boolean_snapshot_counts(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text())
+    parity["audit_snapshot_counts_by_symbol"]["EURUSD"] = True
     paths[3] = _write_json(tmp_path / "parity.json", parity)
     result = _run(paths)
     assert result["preflight_pass"] is False
