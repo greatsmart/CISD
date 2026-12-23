@@ -329,6 +329,17 @@ def main() -> None:
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
+    input_paths = [
+        ea_path.expanduser().resolve()
+        for ea_path in (
+            [args.ea_source, args.ea_binary, args.compile_report, args.symbol_specs, args.protocol]
+            + [Path(value) for value in sources.values()]
+            + [Path(value) for value in args.audit_log]
+            + [Path(value) for value in (item[2] for item in [_parse_data(spec) for spec in args.data])]
+        )
+    ]
+    if args.output.expanduser().resolve() in input_paths:
+        parser.error("manifest output path must not overwrite any source or evidence input")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({
