@@ -39,7 +39,7 @@ def _collection_ledger_binding(tmp_path, audit_hashes, ohlc_hashes):
     }
     entry = build_entry(progress)
     ledger_path.write_text(
-        __import__("json").dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        __import__("json").dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
     verified = verify_ledger(ledger_path)
@@ -185,7 +185,7 @@ def _provenance_fixture(tmp_path):
     manifest_path, manifest_hash, gate_reports, audit_hashes, ohlc_hashes, ohlc_paths = _evidence_files(tmp_path)
     ledger_binding = _collection_ledger_binding(tmp_path, audit_hashes, ohlc_hashes)
     detail = tmp_path / "detail.csv"
-    detail.write_text("symbol,event_time_utc,direction,alignment,horizon_m5_bars,directional_return_atr\\n", encoding="utf-8")
+    detail.write_text("symbol,event_time_utc,direction,alignment,horizon_m5_bars,directional_return_atr\n", encoding="utf-8")
     detail_hash = hashlib.sha256(detail.read_bytes()).hexdigest()
     event_m5_hashes = {
         f"{symbol}:M5": ohlc_hashes[f"{symbol}:M5"]
@@ -519,7 +519,7 @@ def test_preflight_rejects_parity_csv_changed_after_summary_creation(tmp_path):
     parity_report = json.loads(parity_report_path.read_text(encoding="utf-8"))
     parity_csv = Path(parity_report["output"])
     parity_csv.write_text(
-        parity_csv.read_text(encoding="utf-8") + "EURUSD,2026-12-20T00:05,m5_close,1,2,False,-1\\n",
+        parity_csv.read_text(encoding="utf-8") + "EURUSD,2026-12-20T00:05,m5_close,1,2,False,-1\n",
         encoding="utf-8",
     )
     paths[0].write_text(json.dumps(preflight), encoding="utf-8")
