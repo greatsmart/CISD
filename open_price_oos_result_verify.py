@@ -89,7 +89,7 @@ def verify_oos_result(
         "evidence_chain_verified": True,
         "result_recomputed": True,
         "counts_csv_recomputed": True,
-        "verified_artifact_sha256": {
+        "verified_artifact_hashes": {
             "result": _sha256(result_path),
             "preflight": _sha256(preflight_path),
             "provenance": _sha256(provenance_path),
