@@ -1,0 +1,301 @@
+{
+  "audit_snapshots_complete": 12986,
+  "audit_snapshots_seen": 12986,
+  "comparisons": 497482,
+  "matches": 497482,
+  "mismatches": 0,
+  "raw_comparisons": 246734,
+  "raw_matches": 246734,
+  "raw_mismatches": 0,
+  "derived_comparisons": 250748,
+  "derived_matches": 250748,
+  "derived_mismatches": 0,
+  "comparisons_by_symbol": {
+    "BTCUSD": {
+      "raw_comparisons": 98097,
+      "raw_mismatches": 0,
+      "derived_comparisons": 99645,
+      "derived_mismatches": 0
+    },
+    "EURUSD": {
+      "raw_comparisons": 75886,
+      "raw_mismatches": 0,
+      "derived_comparisons": 77110,
+      "derived_mismatches": 0
+    },
+    "XAUUSD": {
+      "raw_comparisons": 72751,
+      "raw_mismatches": 0,
+      "derived_comparisons": 73993,
+      "derived_mismatches": 0
+    }
+  },
+  "audit_snapshot_counts_by_symbol": {
+    "EURUSD": 3994,
+    "XAUUSD": 3829,
+    "BTCUSD": 5163
+  },
+  "derived_snapshot_counts_by_symbol": {
+    "EURUSD": {
+      "derived_snapshots": 3994,
+      "event_snapshots": 3994
+    },
+    "XAUUSD": {
+      "derived_snapshots": 3829,
+      "event_snapshots": 3829
+    },
+    "BTCUSD": {
+      "derived_snapshots": 5163,
+      "event_snapshots": 5163
+    }
+  },
+  "derived_snapshots_complete": 12986,
+  "event_snapshots_complete": 12986,
+  "candidate_shadow_snapshots": 0,
+  "cisd_shadow_snapshots": 446,
+  "shadow_alignment_summary": [
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "BTCUSD",
+      "direction": "LONG",
+      "alignment": "ALIGNED",
+      "count": 9,
+      "direction_total": 93,
+      "percent": 9.68
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "BTCUSD",
+      "direction": "LONG",
+      "alignment": "NON_DIRECTIONAL",
+      "count": 13,
+      "direction_total": 93,
+      "percent": 13.98
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "BTCUSD",
+      "direction": "LONG",
+      "alignment": "OPPOSED",
+      "count": 22,
+      "direction_total": 93,
+      "percent": 23.66
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "BTCUSD",
+      "direction": "LONG",
+      "alignment": "TRANSITIONING",
+      "count": 49,
+      "direction_total": 93,
+      "percent": 52.69
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "BTCUSD",
+      "direction": "SHORT",
+      "alignment": "ALIGNED",
+      "count": 12,
+      "direction_total": 79,
+      "percent": 15.19
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "BTCUSD",
+      "direction": "SHORT",
+      "alignment": "NON_DIRECTIONAL",
+      "count": 12,
+      "direction_total": 79,
+      "percent": 15.19
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "BTCUSD",
+      "direction": "SHORT",
+      "alignment": "OPPOSED",
+      "count": 23,
+      "direction_total": 79,
+      "percent": 29.11
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "BTCUSD",
+      "direction": "SHORT",
+      "alignment": "TRANSITIONING",
+      "count": 32,
+      "direction_total": 79,
+      "percent": 40.51
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "EURUSD",
+      "direction": "LONG",
+      "alignment": "ALIGNED",
+      "count": 6,
+      "direction_total": 69,
+      "percent": 8.7
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "EURUSD",
+      "direction": "LONG",
+      "alignment": "NON_DIRECTIONAL",
+      "count": 11,
+      "direction_total": 69,
+      "percent": 15.94
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "EURUSD",
+      "direction": "LONG",
+      "alignment": "OPPOSED",
+      "count": 24,
+      "direction_total": 69,
+      "percent": 34.78
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "EURUSD",
+      "direction": "LONG",
+      "alignment": "TRANSITIONING",
+      "count": 28,
+      "direction_total": 69,
+      "percent": 40.58
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "EURUSD",
+      "direction": "SHORT",
+      "alignment": "ALIGNED",
+      "count": 14,
+      "direction_total": 67,
+      "percent": 20.9
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "EURUSD",
+      "direction": "SHORT",
+      "alignment": "NON_DIRECTIONAL",
+      "count": 13,
+      "direction_total": 67,
+      "percent": 19.4
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "EURUSD",
+      "direction": "SHORT",
+      "alignment": "OPPOSED",
+      "count": 18,
+      "direction_total": 67,
+      "percent": 26.87
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "EURUSD",
+      "direction": "SHORT",
+      "alignment": "TRANSITIONING",
+      "count": 22,
+      "direction_total": 67,
+      "percent": 32.84
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "XAUUSD",
+      "direction": "LONG",
+      "alignment": "ALIGNED",
+      "count": 2,
+      "direction_total": 63,
+      "percent": 3.17
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "XAUUSD",
+      "direction": "LONG",
+      "alignment": "NON_DIRECTIONAL",
+      "count": 7,
+      "direction_total": 63,
+      "percent": 11.11
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "XAUUSD",
+      "direction": "LONG",
+      "alignment": "OPPOSED",
+      "count": 28,
+      "direction_total": 63,
+      "percent": 44.44
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "XAUUSD",
+      "direction": "LONG",
+      "alignment": "TRANSITIONING",
+      "count": 26,
+      "direction_total": 63,
+      "percent": 41.27
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "XAUUSD",
+      "direction": "SHORT",
+      "alignment": "ALIGNED",
+      "count": 16,
+      "direction_total": 75,
+      "percent": 21.33
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "XAUUSD",
+      "direction": "SHORT",
+      "alignment": "NON_DIRECTIONAL",
+      "count": 20,
+      "direction_total": 75,
+      "percent": 26.67
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "XAUUSD",
+      "direction": "SHORT",
+      "alignment": "OPPOSED",
+      "count": 8,
+      "direction_total": 75,
+      "percent": 10.67
+    },
+    {
+      "stage": "pre_fvg_cisd",
+      "symbol": "XAUUSD",
+      "direction": "SHORT",
+      "alignment": "TRANSITIONING",
+      "count": 31,
+      "direction_total": 75,
+      "percent": 41.33
+    }
+  ],
+  "mismatch_rows": 0,
+  "mismatches_by_field": {},
+  "mismatches_by_symbol": {},
+  "output": "open_price_parity_20261223.csv",
+  "mismatch_output": "open_price_mismatches_20261223.csv",
+  "output_sha256": {
+    "parity_csv": "66d23cc4297ffbcb82e7e223b2e6cf0f0f0808c200bf36046bb926d6ba20c2a5",
+    "mismatch_csv": "88333a8fceb6eb1bae0d5ad30919d112eb9ff813eb2d2290e06c3d91e2970a9e"
+  },
+  "input_sha256": {
+    "audit_logs": {
+      "C:\\Users\\user\\projects\\CISD\\new_audit_part1.log": "f295f6ac432eb4f746409ec1f7b9a020f3f3c06d4e2d627705f31268925bf11d",
+      "C:\\Users\\user\\projects\\CISD\\new_audit_part2.log": "3626ff3118ef9f3283c032869bc5137a7ec1545750e65660c8990043b87914b5",
+      "C:\\Users\\user\\projects\\CISD\\new_audit_part3.log": "2fee35b36a995e4dffa8a3d4d8d8688e55492a69879ba44c238760c1898dc14c"
+    },
+    "ohlc_data": {
+      "EURUSD:M5": "e7cc3d0f247603106b46a299957e374e7b463b37a4f0a003cfa4fd4156303b83",
+      "EURUSD:D1": "98fde134748c9afd54e72ea1f0a476747027e27d956eb0b09550b00f3d71424f",
+      "EURUSD:W1": "713752bd90f8844ce2e8a9091408837af240504389a6c2bfaeed56df7b5c476b",
+      "XAUUSD:M5": "dc197ce976e14a2c711235ad4496b7d4225ecd2e538a22d066dda52b50b3f047",
+      "XAUUSD:D1": "531118c191d68b11d26379588d8a145021190df472e637f146ac3a9c59526f12",
+      "XAUUSD:W1": "afc0e38f9682c6c75ca7b2a2fc12ef9163c5f2eb4bc4017f2a32f7ff5ac76a96",
+      "BTCUSD:M5": "55f764ef889f372f4d44ed5fe34469032727b605e5eb8b62b49f3c8900d7fe11",
+      "BTCUSD:D1": "205ef358b995b46db89b62fbe3fdc3d7d6ab0ea15e3d20bd878c6a31950e663c",
+      "BTCUSD:W1": "68ba10eaf788e765c74a31174e09d4ef564ab08d1c334c723014523cb4a02f48"
+    }
+  }
+}
