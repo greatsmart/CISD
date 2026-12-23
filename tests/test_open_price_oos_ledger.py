@@ -106,3 +106,18 @@ def test_ledger_rejects_malformed_symbol_tail_map(tmp_path):
     path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="invalid EURUSD M5 tail"):
         verify_ledger(path)
+
+
+
+def test_ledger_append_repairs_missing_final_jsonl_newline(tmp_path):
+    progress = tmp_path / "progress.json"
+    ledger = tmp_path / "ledger.jsonl"
+    progress.write_text(json.dumps(report()), encoding="utf-8")
+    append_progress(progress, ledger)
+    ledger.write_bytes(ledger.read_bytes().rstrip(b"\\n"))
+    next_report = report("2026-12-24T19:30:00+00:00", "2026-12-24T19:25:00+00:00")
+    next_report["input_sha256"]["audit_logs"]["tester.log"] = "b" * 64
+    progress.write_text(json.dumps(next_report), encoding="utf-8")
+    result = append_progress(progress, ledger)
+    assert result["appended"] is True
+    assert verify_ledger(ledger)["entries"] == 2
