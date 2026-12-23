@@ -573,7 +573,7 @@ Before the untouched evaluation run, create
 `open_price_oos_evidence_manifest.json` with
 `open_price_oos_manifest.py`. The utility records SHA-256 hashes and byte
 sizes for the EA source and compiled `.ex5` binary, the MetaEditor compile
-report proving zero errors and zero warnings, the nine frozen Python
+report proving zero errors and zero warnings, the eleven frozen Python
 evidence-pipeline modules, and the preregistration JSON, broker symbol-specification export, all nine
 EURUSD/XAUUSD/BTCUSD M5/D1/W1 OHLC files, and each split tester audit log.
 It also records the EA/Python commit IDs, tester/broker metadata, and the
@@ -621,7 +621,7 @@ python .\open_price_oos_manifest.py `
 ```
 
 The manifest builder requires the complete 3-symbol × 3-timeframe data matrix,
-at least three distinct split audit logs, and all ten named Python pipeline modules (including the append-only collection ledger and independent result verifier),
+at least three distinct split audit logs, and all eleven named Python pipeline modules (including the append-only collection ledger and independent result verifier),
 the EA source, compiled `.ex5` binary, zero-warning MetaEditor compile report, symbol specifications and non-empty run metadata. It records the Python implementation, pandas/numpy versions and timezone search paths automatically. It hashes
 raw file bytes and does not inspect OHLC values, parse shadow outcomes, run
 parity, or invoke the OOS evaluator. Preserve the manifest alongside the
@@ -765,6 +765,34 @@ range, per-symbol M5 tails, pre-FVG event counts, coverage counts and blockers.
 The ledger rejects non-monotonic collection timestamps and M5-tail regressions,
 and detects accidental edits, deletion, reordering or insertion in prior
 entries. It does not read OHLC prices, forward returns or event-study results.
+
+### One-command collection cycle
+
+Use the collection runner to parse the three split audit records, load only
+M5 timestamp columns, hash all raw inputs, write the progress report atomically,
+and append/verify the ledger in one operation. This replaces the separate
+manual progress-report and ledger-append commands during routine collection.
+
+```powershell
+python .\\open_price_oos_collect.py `
+  --audit-log .\\oos_raw_part1.log `
+  --audit-log .\\oos_raw_part2.log `
+  --audit-log .\\oos_raw_part3.log `
+  --data "EURUSD:M5=.\\oos_EURUSD_M5.csv" `
+  --data "XAUUSD:M5=.\\oos_XAUUSD_M5.csv" `
+  --data "BTCUSD:M5=.\\oos_BTCUSD_M5.csv" `
+  --progress-report .\\open_price_oos_progress.json `
+  --ledger .\\open_price_oos_collection_ledger.jsonl
+```
+
+Run it after each new tester-log and M5 export snapshot. Re-running against
+identical raw input hashes is idempotent: the progress report is refreshed,
+but a duplicate ledger entry is not appended. Changed logs or M5 exports
+produce a new ledger entry, subject to monotonic timestamp and M5-tail checks.
+The runner never parses OHLC prices or forward outcomes and always reports
+`evaluator_authorized: false`. A collection status of
+`READY_FOR_FINAL_GATES` is not a substitute for final manifest, parity,
+coverage, integrity and preflight verification.
 
 Append a snapshot after generating the progress report:
 
