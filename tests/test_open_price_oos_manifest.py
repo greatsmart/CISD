@@ -27,6 +27,7 @@ def _fixture(tmp_path: Path):
             "open_price_oos_verify.py",
             "open_price_oos_preflight.py",
             "open_price_oos_result_verify.py",
+            "open_price_oos_ledger.py",
         )
     }
     logs = [file(f"audit_part{i}.log", f"log part {i}\n") for i in range(1, 4)]
