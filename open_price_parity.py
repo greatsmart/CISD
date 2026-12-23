@@ -8,6 +8,7 @@ they are interpreted as broker-server time and converted to UTC.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -617,8 +618,26 @@ def main():
         args.session_max_delay_minutes, args.price_tolerance, args.output,
         args.derived_tolerance
     )
+    def sha256_file(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
     summary = {"audit_snapshots_complete": complete, "audit_snapshots_seen": seen,
                **totals, "output": str(args.output)}
+    summary["input_sha256"] = {
+        "audit_logs": {
+            str(path.expanduser().resolve()): sha256_file(path.expanduser().resolve())
+            for path in args.audit_log
+        },
+        "ohlc_data": {
+            f"{spec.split('=', 1)[0].upper()}": sha256_file(
+                Path(spec.split("=", 1)[1]).expanduser().resolve()
+            )
+            for spec in args.data
+        },
+    }
     print(json.dumps(summary, indent=2))
     if totals["mismatches"]:
         raise SystemExit(1)
