@@ -225,3 +225,17 @@ def test_collection_cycle_rejects_duplicate_audit_log_contents(tmp_path, monkeyp
             progress_path=tmp_path / "progress.json",
             ledger_path=tmp_path / "ledger.jsonl",
         )
+
+
+
+def test_collection_cycle_accepts_single_combined_audit_log(tmp_path, monkeypatch):
+    audits, data = _inputs(tmp_path)
+    _patch_collection(monkeypatch)
+    result = collect.run_collection_cycle(
+        audit_logs=[audits[0]], data_files=data,
+        progress_path=tmp_path / "progress.json",
+        ledger_path=tmp_path / "ledger.jsonl",
+        now_utc=pd.Timestamp("2026-12-23T20:00:00Z"),
+    )
+    assert result["ledger"]["appended"] is True
+    assert result["ledger_entries_after"] == 1
