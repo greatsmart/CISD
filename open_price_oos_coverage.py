@@ -28,7 +28,7 @@ SHADOW_TAGS = (
 )
 
 
-def load_m5_timestamps(path: Path) -> pd.DataFrame:
+def load_m5_timestamps(path: Path, broker_gmt_offset: int | None = None) -> pd.DataFrame:
     """Load only the timestamp column; never read OHLC price columns."""
     header = pd.read_csv(path, nrows=0)
     lookup = {str(column).lower(): column for column in header.columns}
@@ -42,6 +42,8 @@ def load_m5_timestamps(path: Path) -> pd.DataFrame:
     timestamps = pd.to_datetime(values, errors="raise")
     if timestamps.dt.tz is None:
         timestamps = timestamps.dt.tz_localize("UTC")
+        if broker_gmt_offset is not None:
+            timestamps = timestamps - pd.Timedelta(hours=broker_gmt_offset)
     else:
         timestamps = timestamps.dt.tz_convert("UTC")
     index = pd.DatetimeIndex(timestamps).sort_values()
@@ -182,7 +184,7 @@ def main() -> None:
             parser.error(f"invalid --data {spec!r}; expected SYMBOL:M5=CSV for {SYMBOLS}")
         if symbol in m5_data:
             parser.error(f"duplicate M5 data for {symbol}")
-        m5_data[symbol] = load_m5_timestamps(Path(filename))
+        m5_data[symbol] = load_m5_timestamps(Path(filename), args.broker_gmt_offset)
     missing = sorted(set(SYMBOLS).difference(m5_data))
     if missing:
         parser.error(f"missing M5 datasets for {missing}")
