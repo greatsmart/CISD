@@ -276,7 +276,7 @@ def main() -> None:
     parser.add_argument("--compile-report", required=True, type=Path,
                         help="MetaEditor compile report proving zero errors and zero warnings")
     parser.add_argument("--source", action="append", default=[], metavar="LABEL=PATH",
-                        help="Python source file; repeat for all eight required labels")
+                        help="Python source file; repeat for all nine required labels")
     parser.add_argument("--audit-log", action="append", default=[], type=Path,
                         help="Split tester audit log; provide all parts")
     parser.add_argument("--data", action="append", default=[], metavar="SYMBOL:TF=PATH",
