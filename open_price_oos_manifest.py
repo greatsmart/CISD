@@ -188,8 +188,12 @@ def build_manifest(*, ea_source: Path, ea_binary: Path, compile_report: Path,
                    python_commit: str, tester_build: str, broker: str,
                    account_server: str, tester_period: str, test_model: str) -> dict:
     missing_sources = sorted(set(REQUIRED_SOURCES).difference(sources))
-    if missing_sources:
-        raise ValueError(f"missing required source labels: {missing_sources}")
+    extra_sources = sorted(set(sources).difference(REQUIRED_SOURCES))
+    if missing_sources or extra_sources:
+        raise ValueError(
+            "source labels must match the exact frozen set; "
+            f"missing={missing_sources}, extra={extra_sources}"
+        )
     expected_data = {(symbol, timeframe) for symbol in SYMBOLS for timeframe in TIMEFRAMES}
     missing_data = sorted(expected_data.difference(data_files))
     extra_data = sorted(set(data_files).difference(expected_data))
