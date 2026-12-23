@@ -115,7 +115,7 @@ def test_result_verifier_recomputes_frozen_report_and_counts(tmp_path):
         provenance_path=paths[2], detail_path=paths[3], counts_path=paths[4],
     )
     assert result["verification_pass"] is True
-    assert result["classification"] == "INSUFFICIENT_DATA"
+    assert result["classification"] == "INSUFFICIENT DATA"
     assert result["bootstrap_samples"] == 5000
     assert result["seed"] == 20261223
 
