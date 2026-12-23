@@ -185,7 +185,7 @@ def test_preflight_blocks_ledger_coverage_snapshot_mismatch(tmp_path, field, val
     entry = json.loads(ledger_path.read_text(encoding="utf-8"))
     entry["coverage_window_counts"][field] = value
     entry["entry_sha256"] = _entry_hash(entry)
-    ledger_path.write_text(json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+    ledger_path.write_text(json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
                            encoding="utf-8")
     result = _run(paths)
     assert result["preflight_pass"] is False
@@ -492,7 +492,7 @@ def test_evaluator_rejects_rebound_ledger_with_coverage_snapshot_drift(tmp_path)
     entry["coverage_window_counts"]["complete_12_bar_windows"] = 19
     entry["entry_sha256"] = _entry_hash(entry)
     ledger_path.write_text(
-        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
     binding = result["evidence_bindings"]["collection_ledger"]
@@ -595,7 +595,7 @@ def test_preflight_blocks_valid_ledger_with_coverage_counters_from_other_snapsho
     from open_price_oos_ledger import _entry_hash
     entry["entry_sha256"] = _entry_hash(entry)
     paths[4].write_text(
-        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
     result = _run(paths)
@@ -613,7 +613,7 @@ def test_preflight_blocks_valid_ledger_with_different_snapshot_totals(tmp_path):
     from open_price_oos_ledger import _entry_hash
     entry["entry_sha256"] = _entry_hash(entry)
     paths[4].write_text(
-        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
     result = _run(paths)
