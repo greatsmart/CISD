@@ -311,3 +311,28 @@ def test_preflight_blocks_unmatched_oos_audit_snapshots(tmp_path):
     assert "raw_event_coverage" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
+
+
+def test_preflight_rejects_zero_oos_audit_snapshot_coverage(tmp_path):
+    paths = list(_evidence(tmp_path))
+    coverage = json.loads(paths[2].read_text())
+    coverage["audit_snapshots_in_evaluation_window"] = 0
+    coverage["audit_snapshots_with_m5_confirmation"] = 0
+    paths[2] = _write_json(tmp_path / "coverage.json", coverage)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_event_coverage" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_rejects_boolean_coverage_counters(tmp_path):
+    paths = list(_evidence(tmp_path))
+    coverage = json.loads(paths[2].read_text())
+    coverage["unresolved_audit_snapshots"] = False
+    paths[2] = _write_json(tmp_path / "coverage.json", coverage)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_event_coverage" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
