@@ -542,3 +542,39 @@ def test_preflight_blocks_missing_collection_ledger(tmp_path):
     assert "collection_ledger_integrity" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
+
+
+def test_preflight_blocks_valid_ledger_with_coverage_counters_from_other_snapshot(tmp_path):
+    paths = list(_evidence(tmp_path))
+    entry = json.loads(paths[4].read_text(encoding="utf-8").splitlines()[0])
+    entry["coverage_window_counts"]["complete_12_bar_windows"] = 19
+    entry["coverage_window_counts"]["incomplete_12_bar_windows"] = 1
+    from open_price_oos_ledger import _entry_hash
+    entry["entry_sha256"] = _entry_hash(entry)
+    paths[4].write_text(
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        encoding="utf-8",
+    )
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "collection_ledger_integrity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_valid_ledger_with_different_snapshot_totals(tmp_path):
+    paths = list(_evidence(tmp_path))
+    entry = json.loads(paths[4].read_text(encoding="utf-8").splitlines()[0])
+    entry["audit_snapshots_seen"] = 99
+    entry["complete_audit_snapshots"] = 99
+    from open_price_oos_ledger import _entry_hash
+    entry["entry_sha256"] = _entry_hash(entry)
+    paths[4].write_text(
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        encoding="utf-8",
+    )
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "collection_ledger_integrity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
