@@ -100,6 +100,14 @@ def test_manifest_requires_collection_ledger_source(tmp_path):
         _build(fixture, sources=sources)
 
 
+def test_manifest_requires_collection_runner_source(tmp_path):
+    fixture = _fixture(tmp_path)
+    sources = dict(fixture[1])
+    sources.pop("open_price_oos_collect.py")
+    with pytest.raises(ValueError, match="missing required source"):
+        _build(fixture, sources=sources)
+
+
 def test_manifest_hash_changes_when_file_bytes_change(tmp_path):
     fixture = _fixture(tmp_path)
     before = _build(fixture)["ohlc_data"]["EURUSD:M5"]["sha256"]
