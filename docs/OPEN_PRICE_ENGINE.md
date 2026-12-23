@@ -490,10 +490,12 @@ python .\\open_price_oos_evaluation.py `
 Before the untouched evaluation run, create
 `open_price_oos_evidence_manifest.json` with
 `open_price_oos_manifest.py`. The utility records SHA-256 hashes and byte
-sizes for the EA source, the eight frozen Python evidence-pipeline modules,
-the preregistration JSON, broker symbol-specification export, all nine
+sizes for the EA source and compiled `.ex5` binary, the MetaEditor compile
+report proving zero errors and zero warnings, the eight frozen Python
+evidence-pipeline modules, and the preregistration JSON, broker symbol-specification export, all nine
 EURUSD/XAUUSD/BTCUSD M5/D1/W1 OHLC files, and each split tester audit log.
-It also records the EA/Python commit IDs, tester/broker metadata, and the\nPython/pandas/numpy/timezone runtime environment.
+It also records the EA/Python commit IDs, tester/broker metadata, and the
+Python/pandas/numpy/timezone runtime environment.
 
 Example PowerShell invocation (replace paths and metadata with the exact
 artifacts from the frozen run):
