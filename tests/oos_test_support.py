@@ -120,8 +120,8 @@ def evidence_files(tmp_path: Path):
     }))
     parity_csv = tmp_path / "parity.csv"
     mismatch_csv = tmp_path / "mismatches.csv"
-    write(parity_csv, "symbol,asof_utc,field,mql5,python,match,delta\\nEURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\\n")
-    write(mismatch_csv, "symbol,asof_utc,field,mql5,python,match,delta\\n")
+    write(parity_csv, "symbol,asof_utc,field,mql5,python,match,delta\nEURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\n")
+    write(mismatch_csv, "symbol,asof_utc,field,mql5,python,match,delta\n")
     parity_payload = json.loads(parity_path.read_text(encoding="utf-8"))
     parity_payload.update({
         "output": str(parity_csv.resolve()),
