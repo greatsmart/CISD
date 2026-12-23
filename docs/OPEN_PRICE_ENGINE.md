@@ -757,3 +757,30 @@ reports from another tester run or another OHLC export.
 Only a `preflight_pass: true` result permits running the frozen evaluator.
 A pass is a procedural evidence gate, not a strategy approval, trading filter,
 deployment authorization, or live-trading authorization.
+
+
+## Phase 6 — append-only collection ledger
+
+Preserve each outcome-blind progress snapshot in an append-only JSONL hash
+chain. Each entry records the report timestamp, input SHA-256 hashes, audit
+range, per-symbol M5 tails, pre-FVG event counts, coverage counts and blockers.
+The ledger rejects non-monotonic collection timestamps and M5-tail regressions,
+and detects accidental edits, deletion, reordering or insertion in prior
+entries. It does not read OHLC prices, forward returns or event-study results.
+
+Append a snapshot after generating the progress report:
+
+```powershell
+python .\\open_price_oos_ledger.py \\
+  --progress-report .\\open_price_oos_progress.json \\
+  --ledger .\\open_price_oos_collection_ledger.jsonl
+```
+
+Verify the chain without appending:
+
+```powershell
+python .\\open_price_oos_ledger.py --verify-only --ledger .\\open_price_oos_collection_ledger.jsonl
+```
+
+This is a tamper-evident hash chain, not a digital signature. Keep copies with
+the raw audit logs and OHLC exports. It never authorizes the evaluator.
