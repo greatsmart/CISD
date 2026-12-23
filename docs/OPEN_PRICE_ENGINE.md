@@ -453,7 +453,7 @@ python .\\open_price_oos_evaluation.py `
 Before the untouched evaluation run, create
 `open_price_oos_evidence_manifest.json` with
 `open_price_oos_manifest.py`. The utility records SHA-256 hashes and byte
-sizes for the EA source, the four frozen Python research/evaluation modules,
+sizes for the EA source, the eight frozen Python evidence-pipeline modules,
 the preregistration JSON, broker symbol-specification export, all nine
 EURUSD/XAUUSD/BTCUSD M5/D1/W1 OHLC files, and each split tester audit log.
 It also records the EA/Python commit IDs and tester/broker metadata.
@@ -579,8 +579,7 @@ events, and zero incomplete 12-bar windows.
 
 The parity summary now separates raw-reference and derived-context comparisons,
 and includes SHA-256 hashes for all split audit logs and all nine OHLC CSVs.
-The preflight reads only manifest/report metadata and the timestamp column of
-the three M5 CSVs. It checks that the evaluation window has elapsed and each
+The parity summary includes SHA-256 hashes for all audit logs and nine OHLC files. The coverage report includes hashes for all audit logs and three M5 files. The preflight reads only manifest/report metadata and the timestamp column of the three M5 CSVs. It checks that the evaluation window has elapsed and each
 M5 export reaches at least 2027-03-20 02:00 UTC. It does not read OHLC prices,
 event-study outcomes, or invoke the evaluator. It exits non-zero unless every
 gate passes.
