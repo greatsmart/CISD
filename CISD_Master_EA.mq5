@@ -112,6 +112,20 @@ struct SignalData
    datetime signal_time;
   };
 
+struct OpenPriceShadowData
+  {
+   bool valid;
+   datetime asof_utc;
+   double score;
+   double coverage;
+   double atr;
+   string state;
+   int crossed_mask;
+   int bullish_reclaim_mask;
+   int bearish_reclaim_mask;
+  };
+OpenPriceShadowData g_open_price_shadow[MAX_TRACKED_SYMBOLS];
+
 //+------------------------------------------------------------------+
 //| Time and symbol helpers                                           |
 //+------------------------------------------------------------------+
@@ -1258,6 +1272,19 @@ void AuditOpenPriceDerived(const string symbol,datetime asof_utc,double current_
       else if(all_neutral) state="NEUTRAL";
       else state="MIXED";
      }
+   int slot=SymbolSlot(symbol);
+   if(slot>=0)
+     {
+      g_open_price_shadow[slot].valid=(current_price>0.0 && available_weight>0.0);
+      g_open_price_shadow[slot].asof_utc=asof_utc;
+      g_open_price_shadow[slot].score=score;
+      g_open_price_shadow[slot].coverage=coverage;
+      g_open_price_shadow[slot].atr=atr;
+      g_open_price_shadow[slot].state=state;
+      g_open_price_shadow[slot].crossed_mask=crossed_mask;
+      g_open_price_shadow[slot].bullish_reclaim_mask=bullish_mask;
+      g_open_price_shadow[slot].bearish_reclaim_mask=bearish_mask;
+     }
    string asof_text=TimeToString(asof_utc,TIME_DATE|TIME_MINUTES);
    PrintFormat("CISD_OPEN_PRICE_DERIVED symbol=%s asof_utc=%s atr=%.8f score=%.8f coverage=%.8f state=%s weekly_pos=%d daily_pos=%d ny_midnight_pos=%d asia_pos=%d london_pos=%d new_york_pos=%d weekly_dist=%.8f daily_dist=%.8f ny_midnight_dist=%.8f asia_dist=%.8f london_dist=%.8f new_york_dist=%.8f",
       symbol,asof_text,atr,score,coverage,state,
@@ -1338,6 +1365,27 @@ void AuditOpenPriceReferences(const string symbol)
    AuditOpenPriceDerived(symbol,asof_utc,current_price,level_prices);
   }
 
+
+void PrintOpenPriceSignalShadow(const string symbol,const SignalData &signal)
+  {
+   if(!EnableOpenPriceDiagnostics) return;
+   int slot=SymbolSlot(symbol);
+   if(slot<0 || !g_open_price_shadow[slot].valid) return;
+   OpenPriceShadowData context=g_open_price_shadow[slot];
+   if(context.asof_utc!=signal.signal_time) return;
+   double directional_score=signal.direction*context.score;
+   string alignment="NON_DIRECTIONAL";
+   if(context.state=="TRANSITIONING") alignment="TRANSITIONING";
+   else if(context.state=="INSUFFICIENT_DATA") alignment="INSUFFICIENT";
+   else if(directional_score>=0.50) alignment="ALIGNED";
+   else if(directional_score<=-0.50) alignment="OPPOSED";
+   string asof_text=TimeToString(context.asof_utc,TIME_DATE|TIME_MINUTES);
+   PrintFormat("CISD_OPEN_PRICE_SIGNAL_SHADOW symbol=%s asof_utc=%s direction=%s score=%.8f directional_score=%.8f coverage=%.8f state=%s alignment=%s crossed_mask=%d bullish_reclaim_mask=%d bearish_reclaim_mask=%d",
+      symbol,asof_text,(signal.direction>0 ? "LONG" : "SHORT"),
+      context.score,directional_score,context.coverage,context.state,alignment,
+      context.crossed_mask,context.bullish_reclaim_mask,context.bearish_reclaim_mask);
+  }
+
 void ProcessSymbol(const string symbol)
   {
    if(!SymbolSelect(symbol,true)) return;
@@ -1377,6 +1425,8 @@ void ProcessSymbol(const string symbol)
       SignalData signal;
       if(DetectSignal(symbol,signal))
         {
+         // Shadow-only context annotation; never changes signal validity or execution.
+         PrintOpenPriceSignalShadow(symbol,signal);
          DrawHLine("M5_CISD",g_cisd_level,clrLime,"M5 CISD");
          DrawFVG();
          PlaceLimitOrder(symbol,signal);
