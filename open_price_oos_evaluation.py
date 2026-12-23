@@ -22,6 +22,14 @@ SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
 PRIMARY_LABELS = ("ALIGNED", "OPPOSED")
 HORIZON = 12
 FROZEN_HORIZONS = (1, 3, 6, 12, 24)
+REQUIRED_PREFLIGHT_CHECKS = {
+    "manifest_schema", "frozen_evaluation_window", "frozen_source_set",
+    "source_revisions_pinned", "audit_log_manifest_complete",
+    "tester_metadata_present", "manifest_integrity", "ohlc_matrix_complete",
+    "EURUSD_m5_tail", "XAUUSD_m5_tail", "BTCUSD_m5_tail",
+    "evaluation_window_elapsed", "ohlc_tail_complete", "raw_and_derived_parity",
+    "coverage_input_hash_binding", "parity_input_hash_binding", "raw_event_coverage",
+}
 BOOTSTRAP_SAMPLES = 5000
 SEED = 20261223
 REQUIRED = {"symbol", "event_time_utc", "direction", "alignment",
@@ -245,12 +253,19 @@ def _require_passed_preflight(path: Path) -> dict:
         for symbol in SYMBOLS for timeframe in ("M5", "D1", "W1")
     }
     checks = preflight.get("checks")
+    check_names = (
+        [item.get("check") for item in checks]
+        if isinstance(checks, list) and all(isinstance(item, dict) for item in checks)
+        else []
+    )
     checks_valid = (
         isinstance(checks, list)
-        and len(checks) > 0
+        and set(check_names) == REQUIRED_PREFLIGHT_CHECKS
+        and len(check_names) == len(REQUIRED_PREFLIGHT_CHECKS)
         and len(checks) == preflight.get("checks_total")
-        and all(isinstance(item, dict) and item.get("passed") is True for item in checks)
-        and preflight.get("checks_passed") == len(checks)
+        and all(item.get("passed") is True for item in checks)
+        and preflight.get("checks_total") == len(REQUIRED_PREFLIGHT_CHECKS)
+        and preflight.get("checks_passed") == len(REQUIRED_PREFLIGHT_CHECKS)
     )
     bindings_ok = (
         isinstance(bindings, dict)
