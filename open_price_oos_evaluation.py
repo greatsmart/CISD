@@ -237,6 +237,7 @@ def _require_passed_preflight(path: Path) -> dict:
     bindings = preflight.get("evidence_bindings", {})
     audit_logs = bindings.get("audit_logs", {}) if isinstance(bindings, dict) else {}
     ohlc_data = bindings.get("ohlc_data", {}) if isinstance(bindings, dict) else {}
+    ohlc_paths = bindings.get("ohlc_paths", {}) if isinstance(bindings, dict) else {}
     gate_reports = bindings.get("gate_reports", {}) if isinstance(bindings, dict) else {}
     expected_reports = {"integrity", "coverage", "parity"}
     expected_ohlc = {
@@ -253,6 +254,7 @@ def _require_passed_preflight(path: Path) -> dict:
     )
     bindings_ok = (
         isinstance(bindings, dict)
+        and isinstance(bindings.get("manifest_path"), str) and bool(bindings.get("manifest_path"))
         and _sha256(bindings.get("manifest_sha256"))
         and isinstance(gate_reports, dict)
         and set(gate_reports) == expected_reports
@@ -269,12 +271,42 @@ def _require_passed_preflight(path: Path) -> dict:
         and isinstance(ohlc_data, dict)
         and set(ohlc_data) == expected_ohlc
         and all(_sha256(value) for value in ohlc_data.values())
+        and isinstance(ohlc_paths, dict)
+        and set(ohlc_paths) == expected_ohlc
+        and all(isinstance(value, str) and value for value in ohlc_paths.values())
     )
+    files_current = False
+    if bindings_ok:
+        try:
+            manifest_hash = hashlib.sha256(
+                Path(bindings["manifest_path"]).expanduser().read_bytes()
+            ).hexdigest()
+            reports_current = all(
+                hashlib.sha256(Path(record["path"]).expanduser().read_bytes()).hexdigest()
+                    == record["sha256"]
+                for record in gate_reports.values()
+            )
+            audit_current = all(
+                hashlib.sha256(Path(path_value).expanduser().read_bytes()).hexdigest()
+                    == expected_hash
+                for path_value, expected_hash in audit_logs.items()
+            )
+            ohlc_current = all(
+                hashlib.sha256(Path(ohlc_paths[key]).expanduser().read_bytes()).hexdigest()
+                    == ohlc_data[key]
+                for key in expected_ohlc
+            )
+            files_current = (
+                manifest_hash == bindings["manifest_sha256"]
+                and reports_current and audit_current and ohlc_current
+            )
+        except OSError:
+            files_current = False
     if (preflight.get("preflight_pass") is not True
             or preflight.get("evaluator_may_run") is not True
             or not checks_valid
             or preflight.get("evaluation_window_utc") != expected_window
-            or not bindings_ok):
+            or not bindings_ok or not files_current):
         raise ValueError("OOS evaluator blocked: fail-closed preflight report or evidence bindings are invalid")
     return preflight
 
