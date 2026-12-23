@@ -1,6 +1,7 @@
 import pandas as pd
 
 from open_price_event_study import build_event_study, _require_preflight_for_oos_events, _validate_oos_horizons
+from open_price_oos_evaluation import REQUIRED_PREFLIGHT_CHECKS
 
 
 def test_event_study_uses_next_bar_and_direction_adjusted_excursions():
@@ -116,8 +117,8 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
     }]
     report = {
         "preflight_pass": True, "evaluator_may_run": True,
-        "checks_passed": 10, "checks_total": 10,
-        "checks": [{"check": f"gate_{i}", "passed": True} for i in range(10)],
+        "checks_passed": len(REQUIRED_PREFLIGHT_CHECKS), "checks_total": len(REQUIRED_PREFLIGHT_CHECKS),
+        "checks": [{"check": name, "passed": True} for name in sorted(REQUIRED_PREFLIGHT_CHECKS)],
         "evaluation_window_utc": {
             "start_inclusive": "2026-12-20T00:00:00+00:00",
             "end_exclusive": "2027-03-20T00:00:00+00:00",
