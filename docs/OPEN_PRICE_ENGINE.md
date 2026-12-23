@@ -6,54 +6,59 @@ The Open Price Engine remains observational. It does not accept or reject
 signals and does not modify entry, stop, target, sizing, portfolio risk,
 pending-order lifecycle, or execution.
 
-The earlier corrected Phase 3 parity run was reported as 250,748 comparisons,
-250,746 matches and 2 mismatches. The currently checked-in
-`open_price_parity.csv` contains 497,482 comparison rows, all marked as
-matching. These are not yet a single traceable result: the matching CSV has no
-corresponding committed JSON summary with the exact audit-log and OHLC hashes.
-The Phase 6 gate therefore requires a fresh parity invocation using the current
-code, retaining both `open_price_parity.csv` and
-`open_price_parity_summary.json` from that same run.
+The corrected Phase 3 parity run reported 250,748 comparisons, 250,746 matches
+and 2 mismatches. The currently checked-in `open_price_parity.csv` contains
+497,482 comparison rows marked as matching, but it has no corresponding
+committed JSON summary binding those rows to the exact audit logs and OHLC
+hashes. It is not accepted as the current gate evidence. A fresh parity run
+must retain both the CSV and its JSON summary from the same invocation, with
+zero raw and derived mismatches for every symbol.
 
 ### Phase 6 engineering implementation
 
 The frozen OOS evidence pipeline is implemented on
 `fix/simulator-exit-continuation`:
 
-- The evidence manifest pins full EA/Python commits and hashes the EA source,
-  all nine Python pipeline modules, the exact nine-file
+- The manifest pins full EA/Python commits and hashes the EA source, exact
+  compiled `.ex5` binary, a MetaEditor report with exactly one zero-error /
+  zero-warning result, all nine Python pipeline modules, the nine-file
   EURUSD/XAUUSD/BTCUSD × M5/D1/W1 OHLC matrix, broker symbol specifications,
-  preregistration and split tester logs. It now rejects any preregistration
-  that differs from the frozen Phase 6 JSON protocol, an imprecise tester
-  interval, or a non-real-tick test model.
-- The integrity verifier re-hashes every manifest file and checks the compiled\n  binary/compile report and frozen preregistration contents. The preflight and\n  downstream OOS tools repeat this full verification before processing.
-- The parity command returns raw and derived comparison totals, per-symbol
-  counts, and complete DERIVED/EVENTS snapshot counts in its JSON summary.
-  The preflight checks that per-symbol totals reconcile to global totals,
-  with zero mismatches for every symbol.
-- Duplicate OHLC timestamps are rejected. Coverage reconciles every OOS raw
-  audit snapshot to its exact M5 confirmation candle, then reconciles each
-  direction-specific pre-FVG shadow event and its twelve contiguous forward
-  M5 bars.
-- The fail-closed preflight binds the manifest, parity and coverage reports,
-  requires complete raw/derived/event records, exact tester metadata, zero
-  mismatches, an elapsed evaluation window and all M5 exports through
-  2027-03-20 02:00 UTC. It reads timestamps and evidence metadata only.
-- OOS event-study generation requires successful preflight, the exact frozen
-  horizon set, and emits provenance hashes. The evaluator verifies those
-  hashes, rejects invalid primary timestamps/directions/outcomes, and locks
-  the bootstrap to 5,000 samples and seed 20261223.
+  preregistration, split tester logs and the Python/pandas/NumPy/timezone
+  runtime environment.
+- The integrity verifier re-hashes every manifest file, checks the compiled
+  binary and compile report, validates the frozen preregistration and rejects
+  runtime drift. Preflight and downstream OOS tools repeat the verification.
+- The parity summary reports raw and derived comparison totals per symbol and
+  requires complete DERIVED and EVENTS records for every complete raw audit
+  snapshot. Duplicate OHLC timestamps are rejected.
+- Coverage reads only M5 timestamp columns. It reconciles every OOS audit
+  snapshot to its confirmation candle and requires each pre-FVG shadow event
+  to have contiguous 12-bar primary and 24-bar maximum-horizon windows.
+- The fail-closed preflight revalidates the actual coverage and parity report
+  contents, source revisions, tester metadata, evidence hashes, all-symbol
+  parity and the full M5 data tail through 2027-03-20 02:00 UTC.
+- Event-study generation, evaluation and result verification are blocked
+  until the frozen evaluation window has elapsed. The event-study CLI checks
+  the gate before loading forward OHLC outcome values.
+- The evaluator validates the frozen symbol/label/horizon set, uses 5,000
+  global UTC-day bootstrap samples with seed 20261223, and binds the result to
+  its manifest, reports, logs, OHLC data, detail CSV and counts CSV.
+- The independent result verifier rechecks the evidence bundle, reruns the
+  frozen evaluation and compares both the published result and cohort-count
+  CSV. Its verification report records the artifact hashes.
 
-The latest confirmed successful CI before the newest validation-hardening
-changes passed 164 Python tests. A fresh run is pending for the current code.
+GitHub Actions passed **208 Python tests** on commit
+`5f4278482f7c0a38120a675e82140910d95179a8` (run
+[51269343478](https://github.com/greatsmart/CISD/actions/runs/51269343478)).
 No MQL5 source or trading rules were changed in this engineering work, so no
 new MetaEditor compile is claimed.
 
 The untouched evaluation window is 2026-12-20 00:00 UTC through
 2027-03-19 23:59:59 UTC. As of 2026-12-23 it is still in progress. No OOS
-outcomes have been inspected. The evaluator must remain blocked until the
-window, data tail, parity and evidence checks all pass. This is a pre-FVG
-event study, not executed-trade performance or strategy approval.
+outcomes have been inspected. The evaluator remains blocked until the window,
+data tail, parity and evidence checks all pass. This is a pre-FVG event study,
+not executed-trade performance or strategy approval. PR #5 remains draft and
+unmerged; no demo/live trading approval is implied.
 
 ## Reference levels
 
