@@ -333,7 +333,8 @@ python .\\open_price_event_study.py `
   --data "BTCUSD:M5=.\\BTCUSD_M5.csv" `
   --horizons 1,3,6,12,24 `
   --detail-output .\\open_price_event_study.csv `
-  --summary-output .\\open_price_event_study_summary.csv
+  --summary-output .\\open_price_event_study_summary.csv `
+  --provenance-output .\\open_price_event_study_provenance.json
 ```
 
 When the audit contains events in the frozen OOS interval (2026-12-20 through
@@ -428,7 +429,7 @@ Its bootstrap resamples global UTC event days and retains all symbols and both
 labels on each sampled day. The seed and 5,000-replicate default are frozen in
 the protocol.
 
-The evaluator requires `--preflight` and refuses to run unless that JSON report has `preflight_pass: true`, `evaluator_may_run: true`, and every check passed. It writes a JSON result and a per-symbol/label count CSV. It
+The evaluator requires both `--preflight` and `--provenance`. It verifies the detail CSV's SHA-256, checks that the event-study provenance uses the exact audit logs and M5 data bound by the successful preflight, and refuses to run unless every preflight check passed. It writes a JSON result and a per-symbol/label count CSV. It
 classifies the result as `INSUFFICIENT DATA` when the preregistered minimum
 counts or the 95% valid-bootstrap-replicate requirement are not met; otherwise
 it applies the exact +0.10 ATR, positive lower confidence bound and two-of-three
@@ -446,6 +447,7 @@ Example (execute only after the gate above):
 ```powershell
 python .\\open_price_oos_evaluation.py `
   --preflight .\\open_price_oos_preflight.json `
+  --provenance .\\open_price_event_study_provenance.json `
   --detail .\\open_price_event_study.csv `
   --json-output .\\open_price_oos_result.json `
   --counts-output .\\open_price_oos_counts.csv `
@@ -587,7 +589,9 @@ The parity summary now separates raw-reference and derived-context comparisons,
 and includes SHA-256 hashes for all split audit logs and all nine OHLC CSVs.
 The parity summary includes SHA-256 hashes for all audit logs and nine OHLC files. The coverage report includes hashes for all audit logs and three M5 files. The preflight reads only manifest/report metadata and the timestamp column of the three M5 CSVs. It checks that the evaluation window has elapsed and each
 M5 export reaches at least 2027-03-20 02:00 UTC. It does not read OHLC prices,
-event-study outcomes, or invoke the evaluator. It exits non-zero unless every
+event-study outcomes, or invoke the evaluator. The successful report also
+carries the manifest SHA-256 and exact input-hash bindings consumed by the
+later event-study provenance and evaluator checks. It exits non-zero unless every
 gate passes.
 
 Example (the parity summary can be captured from the parity command's JSON
