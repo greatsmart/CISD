@@ -89,7 +89,7 @@ def test_evaluator_preflight_gate_rejects_missing_or_failed_report(tmp_path):
 
     missing = tmp_path / "missing.json"
     with pytest.raises(ValueError, match="cannot be read"):
-        _require_passed_preflight(missing)
+        _require_passed_preflight(missing, now_utc=POST_WINDOW_NOW)
 
     failed = tmp_path / "failed.json"
     failed.write_text(json.dumps({
@@ -97,7 +97,7 @@ def test_evaluator_preflight_gate_rejects_missing_or_failed_report(tmp_path):
         "checks_passed": 8, "checks_total": 9,
     }), encoding="utf-8")
     with pytest.raises(ValueError, match="blocked"):
-        _require_passed_preflight(failed)
+        _require_passed_preflight(failed, now_utc=POST_WINDOW_NOW)
 
 
 
@@ -196,7 +196,7 @@ def test_evaluator_rejects_tampered_event_study_detail(tmp_path):
     paths[2].write_text(paths[2].read_text() + "EURUSD,2027-01-01T00:00:00Z,LONG,ALIGNED,12,1.0\n", encoding="utf-8")
     import pytest
     with pytest.raises(ValueError, match="provenance does not match"):
-        _require_valid_provenance(*paths)
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
 
 
 def test_evaluator_rejects_provenance_from_different_raw_inputs(tmp_path):
@@ -207,7 +207,7 @@ def test_evaluator_rejects_provenance_from_different_raw_inputs(tmp_path):
     paths[1].write_text(json.dumps(provenance), encoding="utf-8")
     import pytest
     with pytest.raises(ValueError, match="provenance does not match"):
-        _require_valid_provenance(*paths)
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
 
 
 def test_evaluator_rejects_malformed_provenance_horizon_type(tmp_path):
@@ -218,7 +218,7 @@ def test_evaluator_rejects_malformed_provenance_horizon_type(tmp_path):
     paths[1].write_text(json.dumps(provenance), encoding="utf-8")
     import pytest
     with pytest.raises(ValueError, match="provenance does not match"):
-        _require_valid_provenance(*paths)
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
 
 
 def test_evaluator_rejects_preflight_with_false_check_even_if_counts_claim_pass(tmp_path):
@@ -252,7 +252,7 @@ def test_evaluator_rejects_preflight_with_false_check_even_if_counts_claim_pass(
     }
     path.write_text(json.dumps(report), encoding="utf-8")
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
-        _require_passed_preflight(path)
+        _require_passed_preflight(path, now_utc=POST_WINDOW_NOW)
 
 
 def test_evaluator_rejects_non_sha256_evidence_bindings(tmp_path):
@@ -281,7 +281,7 @@ def test_evaluator_rejects_non_sha256_evidence_bindings(tmp_path):
     }
     path.write_text(json.dumps(report), encoding="utf-8")
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
-        _require_passed_preflight(path)
+        _require_passed_preflight(path, now_utc=POST_WINDOW_NOW)
 
 
 def test_evaluator_requires_frozen_bootstrap_count_and_seed():
@@ -301,7 +301,7 @@ def test_evaluator_rejects_non_frozen_horizon_set_in_provenance(tmp_path):
     provenance["horizons_m5_bars"] = [1, 3, 6, 12]
     paths[1].write_text(json.dumps(provenance), encoding="utf-8")
     with pytest.raises(ValueError, match="provenance does not match"):
-        _require_valid_provenance(*paths)
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
 
 
 def test_oos_evaluation_rejects_invalid_direction_for_primary_rows():
@@ -352,7 +352,7 @@ def test_evaluator_rejects_preflight_without_gate_report_hashes(tmp_path):
     }
     path.write_text(json.dumps(report), encoding="utf-8")
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
-        _require_passed_preflight(path)
+        _require_passed_preflight(path, now_utc=POST_WINDOW_NOW)
 
 
 def test_evaluator_rejects_preflight_report_changed_after_event_study(tmp_path):
@@ -360,7 +360,7 @@ def test_evaluator_rejects_preflight_report_changed_after_event_study(tmp_path):
     preflight = paths[0]
     preflight.write_text(preflight.read_text(encoding="utf-8") + " ", encoding="utf-8")
     with pytest.raises(ValueError, match="provenance does not match"):
-        _require_valid_provenance(*paths)
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
 
 
 def test_evaluator_rejects_market_data_changed_after_preflight(tmp_path):
@@ -370,7 +370,7 @@ def test_evaluator_rejects_market_data_changed_after_preflight(tmp_path):
     m5_path = Path(preflight["evidence_bindings"]["ohlc_paths"]["EURUSD:M5"])
     m5_path.write_text("tampered OHLC bytes", encoding="utf-8")
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
-        _require_valid_provenance(*paths)
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
 
 
 def test_evaluator_rejects_gate_report_changed_after_preflight(tmp_path):
@@ -380,7 +380,7 @@ def test_evaluator_rejects_gate_report_changed_after_preflight(tmp_path):
     gate_path = Path(preflight["evidence_bindings"]["gate_reports"]["parity"]["path"])
     gate_path.write_text("tampered parity report", encoding="utf-8")
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
-        _require_valid_provenance(*paths)
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
 
 
 def test_oos_evaluation_rejects_symbols_outside_frozen_universe():
