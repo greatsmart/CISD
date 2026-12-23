@@ -59,8 +59,8 @@ def test_h1_swing_selection_applies_ea_three_bar_start_shift():
     frame = _h1_frame()
     # A newer pivot at index 40 is not eligible: it lacks the EA's
     # three extra closed bars after its two-bar swing confirmation.
-    frame.loc[frame.index[40], "low"] = 85.0
-    for i in (38, 39, 41, 42):
+    frame.loc[frame.index[44], "low"] = 85.0
+    for i in (42, 43, 45, 46):
         frame.loc[frame.index[i], "low"] = 94.0
     frame.loc[frame.index[-1], ["low", "close"]] = [89.0, 91.0]
     valid, level = _h1_liquidity_context(frame, 1, Config())
@@ -101,5 +101,5 @@ def test_h1_closed_bar_alignment_excludes_forming_source_candle():
     h1 = _h1_frame()
     execution_open = pd.Timestamp("2026-12-02 10:00")
     closed = _closed_bars_asof(h1, execution_open, 60, 5)
-    assert closed.index.max() == pd.Timestamp("2026-12-02 10:00")
+    assert closed.index.max() == pd.Timestamp("2026-12-02 09:00")
     assert pd.Timestamp("2026-12-02 11:00") not in closed.index
