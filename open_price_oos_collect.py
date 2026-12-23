@@ -19,7 +19,9 @@ from pathlib import Path
 import pandas as pd
 
 from open_price_oos_coverage import SYMBOLS, load_m5_timestamps
-from open_price_oos_ledger import (\n    _same_collection_snapshot, _validate_progress, append_progress, verify_ledger,\n)
+from open_price_oos_ledger import (
+    _same_collection_snapshot, _validate_progress, append_progress, verify_ledger,
+)
 from open_price_oos_progress import build_progress_report
 from open_price_parity import parse_audit_logs
 
