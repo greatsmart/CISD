@@ -185,7 +185,7 @@ def main() -> None:
     }
     args.json_output.parent.mkdir(parents=True, exist_ok=True)
     args.json_output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({k: v for k, v in report.items() if k not in ("event_coverage", "unresolved")}, indent=2))
+    print(json.dumps({k: v for k, v in report.items() if k not in ("event_coverage", "unresolved", "audit_snapshot_unresolved")}, indent=2))
     if not report["coverage_pass"]:
         raise SystemExit(1)
 
