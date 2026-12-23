@@ -2,10 +2,10 @@
 """Run one outcome-blind OOS collection cycle and append its custody ledger.
 
 The command parses MQL5 audit metadata, reads only M5 CSV timestamps, hashes
-input files, stages the progress report, appends and verifies one hash-chain
-entry, then atomically publishes the report. It preserves the previous report
-if ledger append fails. It never reads OHLC price values or forward outcomes
-and cannot authorize the OOS evaluator.
+input files, atomically publishes the progress report, then appends and
+verifies one hash-chain entry. It restores the previous report if ledger
+append fails, and an interrupted cycle can be safely retried. It never reads
+OHLC price values or forward outcomes and cannot authorize the OOS evaluator.
 """
 from __future__ import annotations
 
