@@ -49,6 +49,7 @@ def verify_oos_result(
         "counts_output_sha256": _sha256(counts_path),
         "audit_logs_sha256": provenance["inputs_sha256"]["audit_logs"],
         "ohlc_data_sha256": provenance["inputs_sha256"]["ohlc_data"],
+        "manifest_ohlc_data_sha256": preflight["evidence_bindings"]["ohlc_data"],
     }
     if evidence != expected_evidence:
         raise ValueError("OOS result evidence-chain hashes do not match the frozen input bundle")
