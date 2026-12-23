@@ -9,11 +9,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 from pathlib import Path
 from typing import Any
 
-from open_price_oos_manifest import _validate_preregistration
+from open_price_oos_manifest import _validate_preregistration, _validate_compile_report
 
 EXPECTED_DATA = {
     f"{symbol}:{timeframe}"
