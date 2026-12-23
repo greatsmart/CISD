@@ -68,7 +68,7 @@ def _evidence(tmp_path):
     manifest_path = _write_json(tmp_path / "manifest.json", manifest)
     integrity_path = _write_json(tmp_path / "integrity.json", {
         "manifest": str(manifest_path.resolve()),
-        "integrity_pass": True, "files_checked": 17, "files_verified": 17, "failures": [],
+        "integrity_pass": True, "files_checked": 23, "files_verified": 23, "failures": [],
     })
     audit_hashes = {str(path.resolve()): _sha(path) for path in log_paths}
     m5_hashes = {f"{symbol}:M5": data[f"{symbol}:M5"]["sha256"]
