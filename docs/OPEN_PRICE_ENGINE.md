@@ -360,8 +360,10 @@ same symbol/direction/alignment/horizon cohorts in two samples:
 For each cohort it reports event count, UTC-day cluster count, mean/median
 direction-adjusted return, positive-return percentage, mean MFE/MAE, and a
 95% percentile interval for the mean from a UTC-calendar-day block bootstrap.
-Sampling whole UTC days preserves within-day clustering and simultaneous
-cross-symbol observations better than treating every event as independent.
+For each reported cohort, resampling is limited to that cohort's observed
+UTC days; each sampled day contributes all of that cohort's events on that day.
+This preserves within-day clustering without adding artificial empty days, and
+retains cross-symbol grouping only where symbols share the same cohort.
 The bootstrap seed and repetition count are recorded in the output for
 reproducibility. The default is 2,000 resamples and seed 20261223.
 
