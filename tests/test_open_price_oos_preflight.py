@@ -188,3 +188,15 @@ def test_preflight_blocks_reports_bound_to_different_input_files(tmp_path):
     assert "coverage_input_hash_binding" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
+
+
+def test_preflight_blocks_parity_report_from_different_ohlc_file(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text())
+    parity["input_sha256"]["ohlc_data"]["XAUUSD:D1"] = "wrong-file-hash"
+    paths[3] = _write_json(tmp_path / "parity.json", parity)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "parity_input_hash_binding" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
