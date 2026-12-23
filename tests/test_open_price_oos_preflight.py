@@ -483,6 +483,28 @@ def test_preflight_blocks_incomplete_24_bar_secondary_windows(tmp_path):
     }
 
 
+def test_evaluator_rejects_rebound_ledger_with_coverage_snapshot_drift(tmp_path):
+    paths = _evidence(tmp_path)
+    result = _run(paths)
+    assert result["preflight_pass"] is True
+    ledger_path = paths[4]
+    entry = json.loads(ledger_path.read_text(encoding="utf-8"))
+    entry["coverage_window_counts"]["complete_12_bar_windows"] = 19
+    entry["entry_sha256"] = _entry_hash(entry)
+    ledger_path.write_text(
+        json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+        encoding="utf-8",
+    )
+    binding = result["evidence_bindings"]["collection_ledger"]
+    binding["sha256"] = _sha(ledger_path)
+    binding["last_entry_sha256"] = entry["entry_sha256"]
+    report_path = _write_json(tmp_path / "forged_preflight.json", result)
+    with pytest.raises(ValueError, match="fail-closed preflight report or evidence bindings"):
+        _require_passed_preflight(
+            report_path, now_utc=pd.Timestamp("2027-03-20T03:00:00Z")
+        )
+
+
 def test_successful_preflight_report_is_rehashable_by_event_study_and_evaluator(tmp_path):
     paths = _evidence(tmp_path)
     result = _run(paths)
