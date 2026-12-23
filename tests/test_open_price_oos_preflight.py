@@ -1,9 +1,14 @@
+import hashlib
 import json
 from pathlib import Path
 
 import pandas as pd
 
 from open_price_oos_preflight import evaluate_preflight
+
+
+def _sha(path: Path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _write_json(path: Path, value):
@@ -28,7 +33,7 @@ def _evidence(tmp_path):
                     "2027-03-20T00:00:00Z,1,1,1,1\n",
                     encoding="utf-8",
                 )
-            data[f"{symbol}:{timeframe}"] = {"path": str(path)}
+            data[f"{symbol}:{timeframe}"] = {"path": str(path), "sha256": _sha(path)}
     manifest = {
         "manifest_schema": "cisd-open-price-oos-evidence-v1",
         "protocol": {"evaluation_window_utc": {
@@ -50,17 +55,33 @@ def _evidence(tmp_path):
         }},
         "ohlc_data": data,
     }
+    log_paths = []
+    audit_records = []
+    for index in range(3):
+        log_path = tmp_path / f"audit_part{index + 1}.log"
+        log_path.write_text(f"split audit {index + 1}", encoding="utf-8")
+        log_paths.append(log_path)
+        audit_records.append({"path": str(log_path.resolve()), "sha256": _sha(log_path)})
+    manifest["audit_logs"] = audit_records
     manifest_path = _write_json(tmp_path / "manifest.json", manifest)
     integrity_path = _write_json(tmp_path / "integrity.json", {
         "integrity_pass": True, "files_checked": 17, "files_verified": 17, "failures": [],
     })
+    audit_hashes = {str(path.resolve()): _sha(path) for path in log_paths}
+    m5_hashes = {f"{symbol}:M5": data[f"{symbol}:M5"]["sha256"]
+                 for symbol in ("EURUSD", "XAUUSD", "BTCUSD")}
     coverage_path = _write_json(tmp_path / "coverage.json", {
+        "input_sha256": {"audit_logs": audit_hashes, "m5_data": m5_hashes},
         "coverage_pass": True, "audit_snapshots_seen": 100,
         "complete_audit_snapshots": 100, "unresolved_events": 0,
         "incomplete_12_bar_windows": 0, "pre_fvg_shadow_events_reconciled": 20,
         "events_with_confirmation_bar": 20,
     })
     parity_path = _write_json(tmp_path / "parity.json", {
+        "input_sha256": {
+            "audit_logs": audit_hashes,
+            "ohlc_data": {key: record["sha256"] for key, record in data.items()},
+        },
         "audit_snapshots_seen": 100, "audit_snapshots_complete": 100,
         "comparisons": 1000, "matches": 1000, "mismatches": 0,
         "raw_comparisons": 500, "raw_mismatches": 0,
@@ -146,5 +167,17 @@ def test_preflight_blocks_when_derived_parity_was_not_executed(tmp_path):
     result = _run(paths)
     assert result["preflight_pass"] is False
     assert "raw_and_derived_parity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_reports_bound_to_different_input_files(tmp_path):
+    paths = list(_evidence(tmp_path))
+    coverage = json.loads(paths[2].read_text())
+    coverage["input_sha256"]["m5_data"]["EURUSD:M5"] = "different-file-hash"
+    paths[2] = _write_json(tmp_path / "coverage.json", coverage)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "coverage_input_hash_binding" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
