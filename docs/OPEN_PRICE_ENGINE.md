@@ -227,3 +227,32 @@ implementation must be verified against the Python exponential smoothing
 calculation on the exported history; a clean source compile is not evidence of
 numerical parity. A successful derived parity run is required before the
 Open Price context can be considered for any future strategy integration.
+
+## Phase 3 candidate-level shadow integration
+
+The EA caches the already-audited Open Price context for the current closed M5
+bar. When (and only when) the existing `DetectSignal` routine returns a valid
+CISD candidate, it emits one `CISD_OPEN_PRICE_SIGNAL_SHADOW` record containing
+candidate direction, the context score, direction-adjusted score, coverage,
+state, alignment label, and event masks. The context timestamp is matched to
+the signal candle close. A stale or differently timestamped context is not
+attached.
+
+The Python research pipeline now adds `open_price_signal_directional_score`
+and `open_price_signal_alignment` to each setup row. Labels are descriptive:
+`ALIGNED`, `OPPOSED`, `NON_DIRECTIONAL`, `TRANSITIONING`, or
+`INSUFFICIENT`. The parity harness can parse the EA candidate record and
+compare its fields with the same Python history and context calculation.
+
+**This is not a filter.** The EA still calls the existing risk, exposure,
+signal, sizing and order routines in their existing order. The shadow record
+is emitted only after the existing signal detector returns true; it cannot
+change signal validity, entry, stop, target, probability, risk, or order
+placement. A missing Open Price context also does not block a signal.
+
+The next evidence gate is a tester run with the updated EA and the Python
+research pipeline run on the same broker CSVs. Review candidate counts and
+alignment distributions by symbol and direction, then evaluate outcomes by
+alignment cohort only after enough completed trades exist. Do not turn any
+label into an execution gate or tune weights/thresholds on the same sample
+used to evaluate performance.
