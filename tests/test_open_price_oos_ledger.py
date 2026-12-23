@@ -207,7 +207,7 @@ def test_ledger_rejects_self_consistent_entry_for_wrong_evaluation_window(tmp_pa
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
-        (lambda value: value.update(audit_snapshots_seen=99), "audit_snapshots_seen regressed"),
+        (lambda value: value.update(audit_snapshots_seen=99, complete_audit_snapshots=99), "audit_snapshots_seen regressed"),
         (lambda value: value["pre_fvg_events_by_symbol_direction"]["EURUSD"].update(LONG=1),
          "EURUSD LONG pre-FVG event count regressed"),
         (lambda value: value["m5_timestamp_coverage_by_symbol"]["BTCUSD"].update(rows=999),
