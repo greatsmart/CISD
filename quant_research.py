@@ -814,11 +814,14 @@ def simulate_setups(symbol: str, setups: pd.DataFrame, bars: pd.DataFrame,
             )
             current_equity = max(0.0, current_equity + dollar_risk * R)
 
+        bar_times_utc = bars.index.tz_convert("UTC").tz_localize(None).to_numpy(
+            dtype="datetime64[ns]"
+        )
         delay = int(np.searchsorted(
-            bars.index.values,
+            bar_times_utc,
             np.datetime64(filled_at.tz_convert("UTC").tz_localize(None))
         ) - np.searchsorted(
-            bars.index.values,
+            bar_times_utc,
             np.datetime64(s.time.tz_convert("UTC").tz_localize(None))
         ))
         out.append({**s.to_dict(), "filled": True, "outcome": outcome,
