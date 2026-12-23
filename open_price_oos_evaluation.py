@@ -328,6 +328,23 @@ def _sha256(value) -> bool:
                 for record in manifest.get("audit_logs", [])
             }
             manifest_data = manifest.get("ohlc_data", {})
+            tester_environment = manifest.get("tester_environment", {})
+            revisions = manifest.get("revisions", {})
+            protocol_window = manifest.get("protocol", {}).get("evaluation_window_utc", {})
+            manifest_metadata_valid = (
+                tester_environment.get("tester_period")
+                    == "2026-12-20T00:00:00Z/2027-03-19T23:59:59Z"
+                and str(tester_environment.get("test_model", "")).strip().casefold()
+                    == "every tick based on real ticks"
+                and bool(tester_environment.get("tester_build"))
+                and bool(tester_environment.get("broker"))
+                and bool(tester_environment.get("account_server"))
+                and re.fullmatch(r"[0-9a-fA-F]{40}", str(revisions.get("ea_commit", ""))) is not None
+                and re.fullmatch(r"[0-9a-fA-F]{40}", str(revisions.get("python_commit", ""))) is not None
+                and protocol_window.get("start_inclusive") == "2026-12-20T00:00:00Z"
+                and protocol_window.get("end_exclusive") == "2027-03-20T00:00:00Z"
+                and protocol_window.get("ohlc_required_through") == "2027-03-20T02:00:00Z"
+            )
             manifest_ohlc_hashes = {
                 key: record.get("sha256") for key, record in manifest_data.items()
                 if isinstance(record, dict)
