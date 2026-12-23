@@ -173,7 +173,7 @@ def build_manifest(*, ea_source: Path, ea_binary: Path, compile_report: Path,
     if ea_binary.suffix.casefold() != ".ex5" or ea_binary.stat().st_size <= 0:
         raise ValueError("ea_binary must be a non-empty compiled .ex5 file")
     compile_text = compile_report.read_text(encoding="utf-8-sig", errors="replace")
-    compile_matches = re.findall(r"\\b0\\s+errors?\\s*,\\s*0\\s+warnings?\\b", compile_text, re.IGNORECASE)
+    compile_matches = re.findall(r"\b0\s+errors?\s*,\s*0\s+warnings?\b", compile_text, re.IGNORECASE)
     if len(compile_matches) != 1:
         raise ValueError("compile_report must contain exactly one '0 errors, 0 warnings' result")
     if not re.fullmatch(r"[0-9a-fA-F]{40}", ea_commit):
