@@ -36,7 +36,9 @@ The frozen OOS evidence pipeline is implemented on
   to have contiguous 12-bar primary and 24-bar maximum-horizon windows.
 - The fail-closed preflight revalidates the actual coverage and parity report
   contents, source revisions, tester metadata, evidence hashes, all-symbol
-  parity and the full M5 data tail through 2027-03-20 02:00 UTC.
+  parity and the full M5 data tail through 2027-03-20 02:00 UTC. It also
+  re-hashes both parity CSV outputs and reconciles every mismatch in the full
+  parity CSV against the mismatch-only extract and its field/symbol counts.
 - Event-study generation, evaluation and result verification are blocked
   until the frozen evaluation window has elapsed. The event-study CLI checks
   the gate before loading forward OHLC outcome values.
