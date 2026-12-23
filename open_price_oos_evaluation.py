@@ -334,6 +334,90 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
                     == record["sha256"]
                 for record in gate_reports.values()
             )
+            coverage_report = json.loads(
+                Path(gate_reports["coverage"]["path"]).expanduser().read_text(encoding="utf-8")
+            )
+            parity_report = json.loads(
+                Path(gate_reports["parity"]["path"]).expanduser().read_text(encoding="utf-8")
+            )
+            coverage_inputs = coverage_report.get("input_sha256", {})
+            parity_inputs = parity_report.get("input_sha256", {})
+            expected_m5_hashes = {
+                f"{symbol}:M5": ohlc_data[f"{symbol}:M5"] for symbol in SYMBOLS
+            }
+            coverage_valid = (
+                coverage_report.get("coverage_pass") is True
+                and coverage_report.get("audit_snapshots_seen") == coverage_report.get("complete_audit_snapshots")
+                and isinstance(coverage_report.get("audit_snapshots_seen"), int)
+                and coverage_report.get("audit_snapshots_seen", 0) > 0
+                and isinstance(coverage_report.get("audit_snapshots_in_evaluation_window"), int)
+                and coverage_report.get("audit_snapshots_in_evaluation_window", 0) > 0
+                and coverage_report.get("audit_snapshots_with_m5_confirmation")
+                    == coverage_report.get("audit_snapshots_in_evaluation_window")
+                and coverage_report.get("unresolved_audit_snapshots") == 0
+                and coverage_report.get("audit_snapshot_unresolved") == []
+                and coverage_report.get("unresolved_events") == 0
+                and coverage_report.get("pre_fvg_shadow_events_reconciled", 0) > 0
+                and coverage_report.get("pre_fvg_shadow_events_reconciled")
+                    == coverage_report.get("events_with_confirmation_bar")
+                and coverage_report.get("complete_12_bar_windows")
+                    == coverage_report.get("events_with_confirmation_bar")
+                and coverage_report.get("complete_24_bar_windows")
+                    == coverage_report.get("events_with_confirmation_bar")
+                and coverage_report.get("incomplete_12_bar_windows") == 0
+                and coverage_report.get("incomplete_24_bar_windows") == 0
+                and coverage_inputs.get("audit_logs") == audit_logs
+                and coverage_inputs.get("m5_data") == expected_m5_hashes
+            )
+            per_symbol = parity_report.get("comparisons_by_symbol", {})
+            audit_counts = parity_report.get("audit_snapshot_counts_by_symbol", {})
+            derived_counts = parity_report.get("derived_snapshot_counts_by_symbol", {})
+            per_symbol_valid = (
+                isinstance(per_symbol, dict) and set(per_symbol) == set(SYMBOLS)
+                and isinstance(audit_counts, dict) and set(audit_counts) == set(SYMBOLS)
+                and isinstance(derived_counts, dict) and set(derived_counts) == set(SYMBOLS)
+                and all(
+                    isinstance(per_symbol[symbol], dict)
+                    and isinstance(per_symbol[symbol].get("raw_comparisons"), int)
+                    and per_symbol[symbol]["raw_comparisons"] > 0
+                    and per_symbol[symbol].get("raw_mismatches") == 0
+                    and isinstance(per_symbol[symbol].get("derived_comparisons"), int)
+                    and per_symbol[symbol]["derived_comparisons"] > 0
+                    and per_symbol[symbol].get("derived_mismatches") == 0
+                    and isinstance(audit_counts[symbol], int) and audit_counts[symbol] > 0
+                    and isinstance(derived_counts[symbol], dict)
+                    and derived_counts[symbol].get("derived_snapshots") == audit_counts[symbol]
+                    and derived_counts[symbol].get("event_snapshots") == audit_counts[symbol]
+                    for symbol in SYMBOLS
+                )
+                and sum(audit_counts.values()) == parity_report.get("audit_snapshots_complete")
+                and sum(per_symbol[s]["raw_comparisons"] for s in SYMBOLS)
+                    == parity_report.get("raw_comparisons")
+                and sum(per_symbol[s]["derived_comparisons"] for s in SYMBOLS)
+                    == parity_report.get("derived_comparisons")
+            )
+            parity_valid = (
+                parity_report.get("audit_snapshots_seen") == parity_report.get("audit_snapshots_complete")
+                and isinstance(parity_report.get("audit_snapshots_complete"), int)
+                and parity_report.get("audit_snapshots_complete", 0) > 0
+                and parity_report.get("comparisons") == parity_report.get("matches")
+                and isinstance(parity_report.get("comparisons"), int)
+                and parity_report.get("comparisons", 0) > 0
+                and parity_report.get("mismatches") == 0
+                and parity_report.get("raw_mismatches") == 0
+                and parity_report.get("derived_mismatches") == 0
+                and isinstance(parity_report.get("raw_comparisons"), int)
+                and parity_report.get("raw_comparisons", 0) > 0
+                and isinstance(parity_report.get("derived_comparisons"), int)
+                and parity_report.get("derived_comparisons", 0) > 0
+                and parity_report.get("derived_snapshots_complete")
+                    == parity_report.get("audit_snapshots_complete")
+                and parity_report.get("event_snapshots_complete")
+                    == parity_report.get("audit_snapshots_complete")
+                and per_symbol_valid
+                and parity_inputs.get("audit_logs") == audit_logs
+                and parity_inputs.get("ohlc_data") == ohlc_data
+            )
             integrity_recheck = verify_manifest(manifest_file)
             integrity_payload = json.loads(
                 Path(gate_reports["integrity"]["path"]).expanduser().read_text(encoding="utf-8")
@@ -349,6 +433,7 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
             files_current = (
                 manifest_hash == bindings["manifest_sha256"]
                 and reports_current and integrity_report_current
+                and coverage_valid and parity_valid
                 and integrity_recheck.get("integrity_pass") is True
                 and manifest_logs == audit_logs
                 and manifest_ohlc_hashes == ohlc_data
