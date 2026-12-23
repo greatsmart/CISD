@@ -5,7 +5,7 @@ import pandas as pd
 from open_price_engine import OpenPriceConfig, build_open_price_context
 from open_price_parity import (_same_minute, _price_matches, parse_audit_log, parse_audit_logs,
                               _expected_raw_snapshot, _expected_derived_snapshot,
-                              _prepare_derived_history, _shadow_alignment_summary)
+                              _prepare_derived_history, _shadow_alignment_summary, load_ohlc)
 
 
 def test_split_audit_records_join_by_symbol_and_asof(tmp_path):
@@ -56,15 +56,15 @@ def test_split_audit_records_join_across_multiple_log_parts(tmp_path):
     core = ("CISD_OPEN_PRICE_CORE symbol=EURUSD asof_utc=2026.10.25 08:00 "
             "m5_close=1.1 d1_open=1.09 d1_time_utc=2026.10.25 00:00 "
             "d1_status=AVAILABLE w1_open=1.08 w1_time_utc=2026.10.19 00:00 "
-            "w1_status=AVAILABLE\\n")
+            "w1_status=AVAILABLE\n")
     sessions_a = ("CISD_OPEN_PRICE_SESSIONS_A symbol=EURUSD asof_utc=2026.10.25 08:00 "
                   "ny_midnight=1.095 ny_midnight_time_utc=2026.10.25 04:00 "
                   "ny_midnight_status=AVAILABLE asia=1.096 "
-                  "asia_time_utc=2026.10.24 15:00 asia_status=AVAILABLE\\n")
+                  "asia_time_utc=2026.10.24 15:00 asia_status=AVAILABLE\n")
     sessions_b = ("CISD_OPEN_PRICE_SESSIONS_B symbol=EURUSD asof_utc=2026.10.25 08:00 "
                   "london=1.1 london_time_utc=2026.10.25 08:00 "
                   "london_status=AVAILABLE new_york=0 new_york_time_utc=NA "
-                  "new_york_status=NOT_YET_OPEN\\n")
+                  "new_york_status=NOT_YET_OPEN\n")
     paths = [tmp_path / f"part{i}.log" for i in range(3)]
     for path, content in zip(paths, (core, sessions_a, sessions_b)):
         path.write_text(content, encoding="utf-8")
@@ -254,3 +254,16 @@ def test_parser_marks_derived_record_as_present_for_parity_comparison(tmp_path):
     assert seen == 1
     assert len(records) == 1
     assert "CISD_OPEN_PRICE_DERIVED" in records[0]["_lines"]
+
+
+def test_load_ohlc_rejects_duplicate_timestamps(tmp_path):
+    path = tmp_path / "duplicate.csv"
+    path.write_text(
+        "timestamp,open,high,low,close\n"
+        "2026-12-20T00:00:00Z,1,2,0.5,1.5\n"
+        "2026-12-20T00:00:00Z,1,2,0.5,1.5\n",
+        encoding="utf-8",
+    )
+    import pytest
+    with pytest.raises(ValueError, match="duplicate OHLC timestamps"):
+        load_ohlc(path, None)
