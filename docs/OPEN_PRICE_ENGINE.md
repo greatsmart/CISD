@@ -786,6 +786,8 @@ python .\\open_price_oos_collect.py `
   --ledger .\\open_price_oos_collection_ledger.jsonl
 ```
 
+The collection command accepts one combined tester log or multiple distinct log parts; repeat `--audit-log` for each part. The final evidence manifest remains stricter and requires at least three distinct split audit-log artifacts for the frozen evaluation bundle.
+
 Run it after each new tester-log and M5 export snapshot. Re-running against
 identical raw input hashes is idempotent: the progress report is refreshed,
 but a duplicate ledger entry is not appended. Changed logs or M5 exports
