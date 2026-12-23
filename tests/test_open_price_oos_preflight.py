@@ -184,7 +184,13 @@ def test_preflight_blocks_ledger_coverage_snapshot_mismatch(tmp_path, field, val
     paths = _evidence(tmp_path)
     ledger_path = paths[4]
     entry = json.loads(ledger_path.read_text(encoding="utf-8"))
-    entry["coverage_window_counts"][field] = value
+    if field == "complete_12_bar_windows":
+        entry["coverage_window_counts"]["complete_12_bar_windows"] = value
+        entry["coverage_window_counts"]["incomplete_12_bar_windows"] = 1
+    else:
+        entry["coverage_window_counts"]["events_with_confirmation_bar"] = value
+        entry["coverage_window_counts"]["complete_12_bar_windows"] = value
+        entry["coverage_window_counts"]["complete_24_bar_windows"] = value
     entry["entry_sha256"] = _entry_hash(entry)
     ledger_path.write_text(json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
                            encoding="utf-8")
@@ -491,6 +497,7 @@ def test_evaluator_rejects_rebound_ledger_with_coverage_snapshot_drift(tmp_path)
     ledger_path = paths[4]
     entry = json.loads(ledger_path.read_text(encoding="utf-8"))
     entry["coverage_window_counts"]["complete_12_bar_windows"] = 19
+    entry["coverage_window_counts"]["incomplete_12_bar_windows"] = 1
     entry["entry_sha256"] = _entry_hash(entry)
     ledger_path.write_text(
         json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n",
