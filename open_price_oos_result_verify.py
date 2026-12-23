@@ -74,14 +74,28 @@ def verify_oos_result(
     except AssertionError as exc:
         raise ValueError("published OOS cohort-count CSV differs from recomputation") from exc
 
+    verification_time = pd.Timestamp.now(tz="UTC") if now_utc is None else pd.Timestamp(now_utc)
+    verification_time = (
+        verification_time.tz_localize("UTC")
+        if verification_time.tzinfo is None else verification_time.tz_convert("UTC")
+    )
     return {
         "verification_pass": True,
+        "verified_at_utc": verification_time.isoformat(),
         "classification": recomputed["classification"],
         "bootstrap_samples": BOOTSTRAP_SAMPLES,
         "seed": SEED,
         "evidence_chain_verified": True,
         "result_recomputed": True,
         "counts_csv_recomputed": True,
+        "verified_artifact_sha256": {
+            "result": _sha256(result_path),
+            "preflight": _sha256(preflight_path),
+            "provenance": _sha256(provenance_path),
+            "detail": _sha256(detail_path),
+            "counts": _sha256(counts_path),
+            "manifest": preflight["evidence_bindings"]["manifest_sha256"],
+        },
         "note": (
             "Post-evaluation verification only. This confirms reproducibility "
             "of the preregistered pre-FVG event study, not executed-trade performance."
