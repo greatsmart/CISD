@@ -58,11 +58,11 @@ The frozen OOS evidence pipeline is implemented on
   frozen evaluation and compares both the published result and cohort-count
   CSV. Its verification report records the artifact hashes.
 
-GitHub Actions passed **214 Python tests** on commit
-`984fac9468de31c6d760eb1d408d3c4848d964ae` (run
-[51410473979](https://github.com/greatsmart/CISD/actions/runs/51410473979)).
-This includes timestamp-only coverage CLI execution and broker-server
-UTC-offset normalization regression tests.
+GitHub Actions passed **218 Python tests** on commit
+`ceffd5ae6955a5bb3598d9597340b96e1dc2f5fa` (run
+[51415033234](https://github.com/greatsmart/CISD/actions/runs/51415033234)).
+This includes timestamp-only coverage CLI execution, broker-server UTC-offset
+normalization, and regression coverage for timestamp-only M5 tail detection.
 No MQL5 source or trading rules were changed in this engineering work, so no
 new MetaEditor compile is claimed.
 
@@ -465,6 +465,10 @@ forward-window availability without reading OHLC values or event outcomes.
 It is intentionally separate from the final coverage gate: incomplete
 12/24-bar windows are expected for recent events while collection is ongoing.
 The report always sets `evaluator_authorized=false`.
+
+The progress monitor checks `len(frame.index)`, not `DataFrame.empty`,
+because timestamp-only frames have no columns and Pandas reports them as empty
+even when their DatetimeIndex contains all required rows.
 
 Example:
 
