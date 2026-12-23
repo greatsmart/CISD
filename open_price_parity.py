@@ -143,7 +143,11 @@ def load_ohlc(path: Path, broker_gmt_offset: int):
     out = frame[[lookup[k] for k in ("open", "high", "low", "close")]].copy()
     out.columns = ["open", "high", "low", "close"]
     out.index = pd.DatetimeIndex(ts)
-    return out.sort_index()
+    out = out.sort_index()
+    if out.index.has_duplicates:
+        duplicates = out.index[out.index.duplicated()].unique()
+        raise ValueError(f"{path}: duplicate OHLC timestamps found (first={duplicates[0]})")
+    return out
 
 def _utc_timestamp(value):
     ts = pd.Timestamp(str(value).replace(".", "-", 2).replace("T", " "))
