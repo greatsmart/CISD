@@ -5,7 +5,7 @@ import pandas as pd
 from open_price_engine import OpenPriceConfig, build_open_price_context
 from open_price_parity import (_same_minute, _price_matches, parse_audit_log, parse_audit_logs,
                               _expected_raw_snapshot, _expected_derived_snapshot,
-                              _prepare_derived_history)
+                              _prepare_derived_history), _shadow_alignment_summary
 
 
 def test_split_audit_records_join_by_symbol_and_asof(tmp_path):
@@ -205,3 +205,26 @@ def test_parser_joins_optional_derived_records_with_raw_snapshot(tmp_path):
     assert records[0]["alignment"] == "OPPOSED"
     assert records[0]["_tag_fields"]["CISD_OPEN_PRICE_SIGNAL_SHADOW"]["direction"] == "LONG"
     assert records[0]["_tag_fields"]["CISD_OPEN_PRICE_CISD_SHORT_SHADOW"]["direction"] == "SHORT"
+
+
+
+def test_shadow_alignment_summary_keeps_stages_and_directions_separate():
+    audit = [{
+        "symbol": "EURUSD",
+        "_tag_fields": {
+            "CISD_OPEN_PRICE_CISD_LONG_SHADOW": {
+                "direction": "LONG", "alignment": "ALIGNED"
+            },
+            "CISD_OPEN_PRICE_CISD_SHORT_SHADOW": {
+                "direction": "SHORT", "alignment": "OPPOSED"
+            },
+            "CISD_OPEN_PRICE_SIGNAL_SHADOW": {
+                "direction": "LONG", "alignment": "TRANSITIONING"
+            },
+        },
+    }]
+    rows = _shadow_alignment_summary(audit)
+    by_key = {(r["stage"], r["symbol"], r["direction"], r["alignment"]): r for r in rows}
+    assert by_key[("pre_fvg_cisd", "EURUSD", "LONG", "ALIGNED")]["percent"] == 100.0
+    assert by_key[("pre_fvg_cisd", "EURUSD", "SHORT", "OPPOSED")]["percent"] == 100.0
+    assert by_key[("final_signal", "EURUSD", "LONG", "TRANSITIONING")]["count"] == 1
