@@ -70,7 +70,7 @@ def test_verify_detects_binary_tampering(tmp_path):
     manifest = create_manifest(source, binary, log, "d" * 40, output)
     output.write_text(json.dumps(manifest), encoding="utf-8")
     binary.write_bytes(b"replaced binary")
-    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+    with pytest.raises(ValueError, match="file size changed|SHA-256 mismatch"):
         verify_manifest(output)
 
 
