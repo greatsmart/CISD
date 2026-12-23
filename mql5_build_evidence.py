@@ -130,15 +130,17 @@ def verify_manifest(path: Path) -> dict[str, Any]:
         if not isinstance(record, dict) or set(record) != {"path", "size_bytes", "sha256"}:
             raise ValueError(f"{label}: invalid artifact record")
         artifact_path = Path(record["path"]).expanduser().resolve(strict=True)
-        expected_suffix = ".mq5" if label == "source" else ".ex5" if label == "compiled_binary" else None
-        if expected_suffix and artifact_path.suffix.lower() != expected_suffix:
-            raise ValueError(f"{label}: artifact must have a {expected_suffix} extension")
         if not artifact_path.is_file():
             raise ValueError(f"{label}: artifact is not a regular file")
         canonical = str(artifact_path)
         if canonical in seen:
             raise ValueError("manifest contains aliased artifact paths")
         seen.add(canonical)
+        expected_suffix = ".mq5" if label == "source" else ".ex5" if label == "compiled_binary" else None
+        if expected_suffix and artifact_path.suffix.lower() != expected_suffix:
+            raise ValueError(f"{label}: artifact must have a {expected_suffix} extension")
+        if artifact_path.stat().st_size <= 0:
+            raise ValueError(f"{label}: evidence artifact is empty")
         if not isinstance(record["size_bytes"], int) or record["size_bytes"] < 0:
             raise ValueError(f"{label}: invalid file size")
         if artifact_path.stat().st_size != record["size_bytes"]:
