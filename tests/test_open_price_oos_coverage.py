@@ -153,3 +153,43 @@ def test_timestamp_loader_rejects_duplicate_bars(tmp_path):
     import pytest
     with pytest.raises(ValueError, match="duplicate M5 timestamps"):
         load_m5_timestamps(path)
+
+
+def test_coverage_cli_loads_timestamp_only_csvs(tmp_path, monkeypatch):
+    import json
+    import sys
+
+    import open_price_oos_coverage as coverage
+
+    audit_args = []
+    for index in range(3):
+        log = tmp_path / f"audit_{index}.log"
+        log.write_text(f"split-{index}\\n", encoding="utf-8")
+        audit_args.extend(["--audit-log", str(log)])
+    data_args = []
+    for symbol in ("EURUSD", "XAUUSD", "BTCUSD"):
+        path = tmp_path / f"{symbol}_M5.csv"
+        path.write_text(
+            "timestamp\\n"
+            "2026-12-20T00:00:00Z\\n"
+            "2026-12-20T00:05:00Z\\n",
+            encoding="utf-8",
+        )
+        data_args.extend(["--data", f"{symbol}:M5={path}"])
+    output = tmp_path / "coverage.json"
+    monkeypatch.setattr(coverage, "parse_audit_logs", lambda paths: ([], 0))
+    monkeypatch.setattr(
+        sys, "argv",
+        ["open_price_oos_coverage.py"] + audit_args + data_args
+        + ["--json-output", str(output)],
+    )
+
+    coverage.main()
+
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["complete_audit_snapshots"] == 0
+    assert report["audit_snapshots_seen"] == 0
+    assert report["coverage_pass"] is True
+    assert set(report["input_sha256"]["m5_data"]) == {
+        "EURUSD:M5", "XAUUSD:M5", "BTCUSD:M5",
+    }
