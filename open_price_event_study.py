@@ -134,7 +134,7 @@ def _validate_oos_horizons(audit, horizons) -> None:
         )
 
 
-def _require_preflight_for_oos_events(audit, preflight_path: Path | None) -> None:
+def _require_preflight_for_oos_events(audit, preflight_path: Path | None, now_utc=None) -> None:
     has_oos_events = any(
         tag in item.get("_tag_fields", {})
         and OOS_START <= _utc_timestamp(item["asof_utc"]) < OOS_END_EXCLUSIVE
