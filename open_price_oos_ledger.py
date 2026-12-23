@@ -167,7 +167,7 @@ def append_progress(progress_path, ledger_path):
     if ledger_path.exists() and ledger_path.stat().st_size:
         with ledger_path.open("rb") as existing:
             existing.seek(-1, 2)
-            needs_separator = existing.read(1) != b"\\n"
+            needs_separator = existing.read(1) != b"\n"
     with ledger_path.open("a",encoding="utf-8",newline="\n") as stream:
         if needs_separator:
             stream.write("\n")
