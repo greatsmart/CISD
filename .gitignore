@@ -10,3 +10,5 @@ __pycache__/
 *.log
 
 open_price_parity.csv
+
+open_price_derived_parity.csv
