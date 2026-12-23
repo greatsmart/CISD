@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from open_price_oos_manifest import build_manifest
 from open_price_oos_verify import verify_manifest
 
