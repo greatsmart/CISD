@@ -272,7 +272,7 @@ def test_reverse_reconciliation_ignores_csv_bars_after_tester_audit_end():
     # Tester log ends at the fourth M5 close; CSV includes four later bars.
     audit = [
         item for item in audit
-        if pd.Timestamp(item["asof_utc"].replace(".", "-", 2).replace("T", " "))
+        if pd.to_datetime(item["asof_utc"].replace(".", "-", 2).replace("T", " "), utc=True)
         <= pd.Timestamp("2026-12-20T00:20:00Z")
     ]
     report = reconcile_coverage(audit, len(audit), data)
