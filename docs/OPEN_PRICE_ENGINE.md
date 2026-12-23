@@ -236,7 +236,15 @@ python open_price_parity.py --audit-log .\tester_open_price.log `
 
 Omit `--broker-gmt-offset` when CSV timestamps are already UTC. The report
 contains one row per field and snapshot, with MQL5 value, Python value, match
-flag and price delta. The command also writes a UTF-8 JSON summary (including separate raw/derived counts and input SHA-256 hashes) through `--summary-json-output`. Exit code 1 indicates at least one mismatch. Incomplete
+flag and price delta. The command also writes a UTF-8 JSON summary (including
+separate raw/derived counts and input SHA-256 hashes) through
+`--summary-json-output`, plus a mismatch-only CSV through
+`--mismatch-output` (default `open_price_mismatches.csv`). The summary
+includes mismatch counts by field and symbol and hashes for both output CSVs.
+A passing run produces a header-only mismatch CSV. Exit code 1 indicates at
+least one mismatch. The parity CSV, JSON summary and mismatch CSV must be
+retained from the same invocation; never pair a summary with a CSV from a
+different run. Incomplete
 three-record snapshots are counted but excluded from comparisons; duplicate
 record types for the same symbol/time are treated as malformed input.
 
