@@ -270,15 +270,6 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     )
     check("raw_and_derived_parity",
           parity_complete,
-          f"snapshots={parity.get('audit_snapshots_complete')}/{parity.get('audit_snapshots_seen')}, "
-          f"raw={parity.get('raw_comparisons')} comparisons/{parity.get('raw_mismatches')} mismatches, "
-          f"derived={parity.get('derived_comparisons')} comparisons/{parity.get('derived_mismatches')} mismatches, "
-          f"per_symbol={json.dumps(per_symbol, sort_keys=True)}, "
-          f"derived_snapshots={parity.get('derived_snapshots_complete')}/"
-          f"{parity.get('audit_snapshots_complete')}, "
-          f"event_snapshots={parity.get('event_snapshots_complete')}/"
-          f"{parity.get('audit_snapshots_complete')}")
-
     # Re-open both parity artifacts from the exact run. A self-consistent JSON
     # summary is not enough: the CSV bytes and their row-level counts must agree.
     parity_artifacts_ok = False
