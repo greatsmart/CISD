@@ -789,10 +789,16 @@ python .\\open_price_oos_collect.py `
 The collection command accepts one combined tester log or multiple distinct log parts; repeat `--audit-log` for each part. The final evidence manifest remains stricter and requires at least three distinct split audit-log artifacts for the frozen evaluation bundle.
 
 Run it after each new tester-log and M5 export snapshot. Re-running against
-identical raw input hashes is idempotent: the progress report is refreshed,
-but a duplicate ledger entry is not appended. Changed logs or M5 exports
+identical raw input hashes is a true no-op: the existing progress report is
+preserved byte-for-byte and no duplicate ledger entry is appended, even if the
+requested collection timestamp is unchanged. Changed logs or M5 exports
 produce a new ledger entry, subject to monotonic timestamp and M5-tail checks.
-The runner never parses OHLC prices or forward outcomes and always reports
+
+The runner hashes inputs before and after parsing and rejects a cycle if any
+source file changes mid-run. It stages the new progress report, appends and
+verifies the ledger first, then atomically replaces the progress report. If
+ledger append fails, the last known-good progress report is preserved. The
+runner never parses OHLC prices or forward outcomes and always reports
 `evaluator_authorized: false`. A collection status of
 `READY_FOR_FINAL_GATES` is not a substitute for final manifest, parity,
 coverage, integrity and preflight verification.
