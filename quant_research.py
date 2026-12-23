@@ -458,7 +458,7 @@ def _htf_context(exec_idx: pd.Timestamp, h1: pd.DataFrame, h4: pd.DataFrame, d1:
     h1x = _closed_bars_asof(h1, exec_idx, 60, exec_minutes).tail(cfg.h1_lookback_bars)
     d1x = _closed_bars_asof(d1, exec_idx, 1440, exec_minutes)
     if (len(h4x) < cfg.h4_target_lookback_bars
-            or len(h1x) < 5 or len(d1x) < 2):
+            or len(h1x) < cfg.h1_lookback_bars or len(d1x) < 2):
         return False, np.nan, np.nan, np.nan, False
     pdh, pdl = float(d1x.iloc[-1]["high"]), float(d1x.iloc[-1]["low"])
     h4_valid, target = _h4_liquidity_context(h4x, pdh, pdl, direction, cfg)
