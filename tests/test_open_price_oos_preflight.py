@@ -80,7 +80,9 @@ def _evidence(tmp_path):
         "primary_horizon_m5_bars": 12,
         "coverage_pass": True, "audit_snapshots_seen": 100,
         "complete_audit_snapshots": 100, "unresolved_events": 0,
-        "incomplete_12_bar_windows": 0, "pre_fvg_shadow_events_reconciled": 20,
+        "incomplete_12_bar_windows": 0,
+        "complete_24_bar_windows": 20, "incomplete_24_bar_windows": 0,
+        "pre_fvg_shadow_events_reconciled": 20,
         "events_with_confirmation_bar": 20,
         "audit_snapshots_in_evaluation_window": 100,
         "audit_snapshots_with_m5_confirmation": 100,
@@ -330,6 +332,19 @@ def test_preflight_rejects_boolean_coverage_counters(tmp_path):
     paths = list(_evidence(tmp_path))
     coverage = json.loads(paths[2].read_text())
     coverage["unresolved_audit_snapshots"] = False
+    paths[2] = _write_json(tmp_path / "coverage.json", coverage)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_event_coverage" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_incomplete_24_bar_secondary_windows(tmp_path):
+    paths = list(_evidence(tmp_path))
+    coverage = json.loads(paths[2].read_text())
+    coverage["incomplete_24_bar_windows"] = 1
+    coverage["complete_24_bar_windows"] -= 1
     paths[2] = _write_json(tmp_path / "coverage.json", coverage)
     result = _run(paths)
     assert result["preflight_pass"] is False
