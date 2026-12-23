@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Reconcile raw pre-FVG CISD shadow-event coverage without reading outcomes.
 
-Counts every direction-specific shadow event in complete audit snapshots and
-checks whether every OOS audit snapshot maps to its confirmation candle and
-whether shadow events have contiguous 12-bar primary and 24-bar maximum-horizon
-forward windows. It does not read OHLC prices or calculate returns.
+Counts direction-specific shadow events and reconciles M5 bars only inside the
+observed Strategy Tester audit span. Forward horizons count subsequent
+available broker M5 bars, so legitimate session/rollover pauses do not create
+false incomplete windows. No OHLC prices or outcomes are read.
 """
 from __future__ import annotations
 
@@ -101,13 +101,19 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
                 unresolved.append({"symbol": symbol, "event_time_utc": event_time.isoformat(),
                                    "direction": direction, "reason": "CONFIRMATION_BAR_NOT_FOUND"})
                 continue
-            available = 0
-            expected = event_time
-            for bar_time in frame.index[pos + 1:pos + MAX_HORIZON + 1]:
-                if bar_time != expected:
-                    break
-                available += 1
-                expected += pd.Timedelta(minutes=5)
+            forward_index = frame.index[pos + 1:pos + MAX_HORIZON + 1]
+            available = len(forward_index)
+            gaps = []
+            previous_close = event_time
+            for bar_time in forward_index:
+                gap_minutes = (bar_time - previous_close).total_seconds() / 60.0
+                if gap_minutes > 5.0:
+                    gaps.append({
+                        "after_utc": previous_close.isoformat(),
+                        "next_bar_open_utc": bar_time.isoformat(),
+                        "gap_minutes": gap_minutes,
+                    })
+                previous_close = bar_time + pd.Timedelta(minutes=5)
             next_position = pos + 1 + available
             next_available = (
                 frame.index[next_position].isoformat()
@@ -118,30 +124,36 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
                 "event_time_utc": event_time.isoformat(),
                 "direction": direction,
                 "forward_bars_available": available,
-                "next_expected_bar_open_utc": expected.isoformat(),
+                "session_gaps_within_24_bars": gaps,
                 "next_available_bar_open_utc": next_available,
                 "window_gap_reason": (
                     None if available >= MAX_HORIZON
-                    else "M5_EXPORT_TAIL_EXHAUSTED" if next_available is None
-                    else "MISSING_M5_TIMESTAMP_BEFORE_NEXT_AVAILABLE_BAR"
+                    else "M5_EXPORT_TAIL_EXHAUSTED"
                 ),
                 "primary_window_complete": available >= HORIZON,
                 "secondary_24_bar_window_complete": available >= MAX_HORIZON,
             })
 
-    # Reverse reconciliation: every exported M5 candle closing inside the
-    # frozen evaluation window must have exactly one complete audit snapshot.
-    # Audit timestamps are M5 candle close times; CSV index values are opens.
+    # Reverse reconciliation is bounded by each symbol's observed tester
+    # audit span. CSV exports can legitimately extend beyond the tester end
+    # (for example, a partial current day); those bars are reported separately
+    # and are not falsely counted as missing audit snapshots.
     m5_snapshot_coverage = {}
     missing_audit_snapshot_samples = []
     for symbol in SYMBOLS:
         frame = m5_data.get(symbol)
+        symbol_audit_times = [
+            stamp for audit_symbol, stamp in audit_snapshot_keys
+            if audit_symbol == symbol
+        ]
+        first_audit = min(symbol_audit_times) if symbol_audit_times else None
+        last_audit = max(symbol_audit_times) if symbol_audit_times else None
         expected_closes = []
-        if frame is not None:
+        if frame is not None and first_audit is not None:
             expected_closes = [
                 stamp + pd.Timedelta(minutes=5)
                 for stamp in frame.index
-                if EVAL_START <= stamp + pd.Timedelta(minutes=5) < EVAL_END_EXCLUSIVE
+                if first_audit <= stamp + pd.Timedelta(minutes=5) <= last_audit
             ]
         matched = [
             stamp for stamp in expected_closes
@@ -151,10 +163,24 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
             stamp for stamp in expected_closes
             if (symbol, stamp) not in audit_snapshot_keys
         ]
+        after_audit = [
+            stamp + pd.Timedelta(minutes=5) for stamp in (frame.index if frame is not None else [])
+            if last_audit is not None and stamp + pd.Timedelta(minutes=5) > last_audit
+            and stamp + pd.Timedelta(minutes=5) < EVAL_END_EXCLUSIVE
+        ]
+        before_audit = [
+            stamp + pd.Timedelta(minutes=5) for stamp in (frame.index if frame is not None else [])
+            if first_audit is not None and stamp + pd.Timedelta(minutes=5) < first_audit
+            and stamp + pd.Timedelta(minutes=5) >= EVAL_START
+        ]
         m5_snapshot_coverage[symbol] = {
-            "m5_bars_closing_in_evaluation_window": len(expected_closes),
+            "audit_span_start_asof_utc": first_audit.isoformat() if first_audit is not None else None,
+            "audit_span_end_asof_utc": last_audit.isoformat() if last_audit is not None else None,
+            "m5_bars_closing_within_audit_span": len(expected_closes),
             "matching_audit_snapshots": len(matched),
             "missing_audit_snapshots": len(missing),
+            "m5_bars_after_latest_audit_snapshot": len(after_audit),
+            "m5_bars_before_first_audit_snapshot": len(before_audit),
             "first_missing_asof_utc": missing[0].isoformat() if missing else None,
             "last_missing_asof_utc": missing[-1].isoformat() if missing else None,
         }
@@ -162,11 +188,19 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
             missing_audit_snapshot_samples.append({
                 "symbol": symbol,
                 "asof_utc": stamp.isoformat(),
-                "reason": "M5_BAR_HAS_NO_AUDIT_SNAPSHOT",
+                "reason": "M5_BAR_WITHIN_AUDIT_SPAN_HAS_NO_AUDIT_SNAPSHOT",
             })
 
     missing_audit_snapshots = sum(
         values["missing_audit_snapshots"]
+        for values in m5_snapshot_coverage.values()
+    )
+    m5_bars_after_audit_span = sum(
+        values["m5_bars_after_latest_audit_snapshot"]
+        for values in m5_snapshot_coverage.values()
+    )
+    m5_bars_before_audit_span = sum(
+        values["m5_bars_before_first_audit_snapshot"]
         for values in m5_snapshot_coverage.values()
     )
     complete_events = [e for e in events if e["primary_window_complete"]]
@@ -198,9 +232,11 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
         "audit_snapshot_unresolved": audit_snapshot_unresolved,
         "m5_snapshot_coverage_by_symbol": m5_snapshot_coverage,
         "expected_m5_audit_snapshots": sum(
-            values["m5_bars_closing_in_evaluation_window"]
+            values["m5_bars_closing_within_audit_span"]
             for values in m5_snapshot_coverage.values()
         ),
+        "m5_bars_after_audit_span": m5_bars_after_audit_span,
+        "m5_bars_before_audit_span": m5_bars_before_audit_span,
         "matched_m5_audit_snapshots": sum(
             values["matching_audit_snapshots"]
             for values in m5_snapshot_coverage.values()
