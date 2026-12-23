@@ -614,7 +614,7 @@ verification report, the raw-event coverage report, and the raw/derived parity
 summary. It verifies the frozen window and source labels, pinned EA/Python
 revisions, tester metadata, integrity status, exact nine-file OHLC matrix,
 parity counts with zero mismatches, complete audit snapshots, zero unresolved
-events, and zero incomplete 12-bar windows. Every OOS audit snapshot—not only snapshots containing a CISD shadow event—must also map to its exact M5 confirmation candle.
+events, and zero incomplete 12-bar primary and 24-bar maximum-horizon windows. Every OOS audit snapshot—not only snapshots containing a CISD shadow event—must also map to its exact M5 confirmation candle.
 
 The parity summary separates raw-reference and derived-context comparisons,
 reports both categories for each of the three symbols, and includes SHA-256
