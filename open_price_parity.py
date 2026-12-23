@@ -639,6 +639,41 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
         "shadow_alignment_summary": _shadow_alignment_summary(audit),
     }, len(audit), snapshot_count
 
+def _build_mismatch_report(parity_path: Path, mismatch_path: Path) -> dict:
+    """Write only failed comparisons and summarize their field/symbol distribution."""
+    field_counts: dict[str, int] = {}
+    symbol_counts: dict[str, int] = {}
+    mismatch_count = 0
+    wrote_header = False
+    mismatch_path.parent.mkdir(parents=True, exist_ok=True)
+    if mismatch_path.exists():
+        mismatch_path.unlink()
+    for chunk in pd.read_csv(parity_path, chunksize=100_000):
+        failed = chunk.loc[~chunk["match"].astype(str).str.casefold().isin(
+            {"true", "1"}
+        )].copy()
+        if failed.empty:
+            continue
+        mismatch_count += len(failed)
+        for key, count in failed["field"].value_counts().items():
+            field_counts[str(key)] = field_counts.get(str(key), 0) + int(count)
+        for key, count in failed["symbol"].value_counts().items():
+            symbol_counts[str(key)] = symbol_counts.get(str(key), 0) + int(count)
+        failed.to_csv(
+            mismatch_path, mode="a", header=not wrote_header, index=False
+        )
+        wrote_header = True
+    if not wrote_header:
+        pd.DataFrame(columns=[
+            "symbol", "asof_utc", "field", "mql5", "python", "match", "delta"
+        ]).to_csv(mismatch_path, index=False)
+    return {
+        "mismatch_rows": mismatch_count,
+        "mismatches_by_field": dict(sorted(field_counts.items())),
+        "mismatches_by_symbol": dict(sorted(symbol_counts.items())),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--audit-log", required=True, action="append", type=Path,
@@ -654,7 +689,17 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("open_price_parity.csv"))
     parser.add_argument("--summary-json-output", type=Path,
                         default=Path("open_price_parity_summary.json"))
+    parser.add_argument("--mismatch-output", type=Path,
+                        default=Path("open_price_mismatches.csv"),
+                        help="CSV containing only failed parity rows")
     args = parser.parse_args()
+    output_paths = {
+        args.output.expanduser().resolve(),
+        args.summary_json_output.expanduser().resolve(),
+        args.mismatch_output.expanduser().resolve(),
+    }
+    if len(output_paths) != 3:
+        parser.error("parity, summary JSON and mismatch CSV outputs must be distinct")
     datasets = {}
     for spec in args.data:
         key, sep, filename = spec.partition("=")
@@ -676,8 +721,17 @@ def main():
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
         return digest.hexdigest()
+    mismatch_report = _build_mismatch_report(
+        args.output, args.mismatch_output
+    )
     summary = {"audit_snapshots_complete": complete, "audit_snapshots_seen": seen,
-               **totals, "output": str(args.output)}
+               **totals, **mismatch_report,
+               "output": str(args.output),
+               "mismatch_output": str(args.mismatch_output)}
+    summary["output_sha256"] = {
+        "parity_csv": sha256_file(args.output),
+        "mismatch_csv": sha256_file(args.mismatch_output),
+    }
     summary["input_sha256"] = {
         "audit_logs": {
             str(path.expanduser().resolve()): sha256_file(path.expanduser().resolve())
