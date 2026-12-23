@@ -30,6 +30,9 @@ def verify_oos_result(
     *, result_path: Path, preflight_path: Path, provenance_path: Path,
     detail_path: Path, counts_path: Path, now_utc=None,
 ) -> dict:
+    preflight, provenance = _require_valid_provenance(
+        preflight_path, provenance_path, detail_path, now_utc=now_utc
+    )
     try:
         result = json.loads(result_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -37,9 +40,6 @@ def verify_oos_result(
     if not isinstance(result, dict):
         raise ValueError("OOS result must be a JSON object")
 
-    preflight, provenance = _require_valid_provenance(
-        preflight_path, provenance_path, detail_path, now_utc=now_utc
-    )
     evidence = result.get("evidence_chain", {})
     expected_evidence = {
         "manifest_sha256": preflight["evidence_bindings"]["manifest_sha256"],
