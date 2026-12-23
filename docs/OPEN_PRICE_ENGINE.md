@@ -40,7 +40,7 @@ The frozen OOS evidence pipeline is implemented on
 - The parity summary reports raw and derived comparison totals per symbol and
   requires complete DERIVED and EVENTS records for every complete raw audit
   snapshot. Duplicate OHLC timestamps are rejected.
-- Coverage reads only M5 timestamp columns. It reconciles every OOS audit
+- The coverage CLI loads only M5 timestamp columns (no OHLC price values); a regression test runs it with timestamp-only CSVs to prevent accidental price-column dependencies. It reconciles every OOS audit
   snapshot to its confirmation candle and requires each pre-FVG shadow event
   to have contiguous 12-bar primary and 24-bar maximum-horizon windows.
 - The fail-closed preflight revalidates the actual coverage and parity report
