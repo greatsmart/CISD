@@ -888,6 +888,35 @@ These are evidence-integrity controls only. They do not inspect outcomes during
 collection, run the evaluator, alter strategy/risk rules, or authorize live
 deployment.
 
+### Evaluator regression repair and next three hardening batches (2026-12-23)
+
+The evaluator now includes the frozen tester metadata predicate in its final
+evidence decision. Previously, the metadata was parsed and evaluated but its
+boolean result was not included in the final conjunction. The evaluator now
+fails closed if tester period/model/build, broker/server, pinned commit IDs or
+the frozen protocol timestamps do not match.
+
+The evaluator regression fixture was reconciled with the independent coverage
+fixture: its ledger snapshot now carries the same audit snapshot totals and
+complete/incomplete 12-/24-bar window counts. This repairs the test contract;
+it does not relax the production cross-check.
+
+Three additional engineering batches were completed:
+
+1. **Evaluator path isolation:** preflight, provenance and detail paths are
+   canonicalized and required to be distinct before any of those inputs are
+   opened.
+2. **Provenance custody validation:** the evaluator requires at least three
+   distinct audit-log content hashes, valid SHA-256 values for every supplied
+   audit/OHLC input, all three frozen M5 hashes, and positive equal seen and
+   complete audit-snapshot counts.
+3. **Regression coverage:** tests now cover path aliasing, duplicate audit-log
+   content hashes and malformed OHLC hashes in event-study provenance.
+
+These changes remain evidence-boundary controls. They do not read OOS outcome
+values during collection, invoke the evaluator, change trading/risk logic, or
+authorize deployment.
+
 ### Final ledger snapshot binding hardening (2026-12-23)
 
 The final preflight now requires the collection ledger to agree with the
