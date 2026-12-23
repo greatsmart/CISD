@@ -527,7 +527,7 @@ python .\\open_price_oos_verify.py --manifest .\\open_price_oos_evidence_manifes
 ```
 
 The verifier re-hashes every recorded file as raw bytes and checks file size,
-SHA-256, the exact nine-file OHLC matrix, the four required Python source
+SHA-256, the exact nine-file OHLC matrix, the eight required Python source
 records and the presence of at least three split audit logs. It exits non-zero
 if any file is missing, unreadable, changed, or if the manifest structure is
 incomplete. Run it from the same machine and evidence paths used to create the
@@ -585,14 +585,15 @@ revisions, tester metadata, integrity status, exact nine-file OHLC matrix,
 parity counts with zero mismatches, complete audit snapshots, zero unresolved
 events, and zero incomplete 12-bar windows.
 
-The parity summary now separates raw-reference and derived-context comparisons,
-and includes SHA-256 hashes for all split audit logs and all nine OHLC CSVs.
-The parity summary includes SHA-256 hashes for all audit logs and nine OHLC files. The coverage report includes hashes for all audit logs and three M5 files. The preflight reads only manifest/report metadata and the timestamp column of the three M5 CSVs. It checks that the evaluation window has elapsed and each
-M5 export reaches at least 2027-03-20 02:00 UTC. It does not read OHLC prices,
-event-study outcomes, or invoke the evaluator. The successful report also
-carries the manifest SHA-256 and exact input-hash bindings consumed by the
-later event-study provenance and evaluator checks. It exits non-zero unless every
-gate passes.
+The parity summary separates raw-reference and derived-context comparisons
+and includes SHA-256 hashes for all audit logs and nine OHLC files. The coverage
+report includes hashes for all audit logs and three M5 files. The preflight
+reads only manifest/report metadata and the timestamp column of the three M5
+CSVs. It checks that the evaluation window has elapsed and each M5 export
+reaches at least 2027-03-20 02:00 UTC. It does not read OHLC prices, event-study
+outcomes, or invoke the evaluator. The successful report carries the manifest
+SHA-256 and exact input-hash bindings consumed by the later event-study
+provenance and evaluator checks. It exits non-zero unless every gate passes.
 
 Example (the parity summary can be captured from the parity command's JSON
 stdout):
