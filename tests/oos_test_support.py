@@ -136,7 +136,13 @@ def evidence_files(tmp_path: Path):
     }))
     parity_csv = tmp_path / "parity.csv"
     mismatch_csv = tmp_path / "mismatches.csv"
-    write(parity_csv, "symbol,asof_utc,field,mql5,python,match,delta\nEURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\n")
+    parity_rows = ["symbol,asof_utc,field,mql5,python,match,delta"]
+    for index in range(1000):
+        symbol = ("EURUSD", "XAUUSD", "BTCUSD")[index % 3]
+        parity_rows.append(
+            f"{symbol},2026-12-20T00:00,m5_close,1.1,1.1,True,0"
+        )
+    write(parity_csv, "\\n".join(parity_rows) + "\\n")
     write(mismatch_csv, "symbol,asof_utc,field,mql5,python,match,delta\n")
     parity_payload = json.loads(parity_path.read_text(encoding="utf-8"))
     parity_payload.update({
