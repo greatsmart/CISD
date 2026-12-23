@@ -503,3 +503,26 @@ This is an integrity/custody record, not proof that the tester run is valid
 or that parity has passed. Complete the frozen period, confirm data coverage
 through 2027-03-20 02:00 UTC, verify complete audit records and raw/derived
 parity, and only then consider running the preregistered evaluator.
+
+
+### Phase 6 evidence-manifest verification
+
+After creating the evidence manifest, verify it before the OOS gate:
+
+```powershell
+python .\\open_price_oos_verify.py --manifest .\\open_price_oos_evidence_manifest.json
+```
+
+The verifier re-hashes every recorded file as raw bytes and checks file size,
+SHA-256, the exact nine-file OHLC matrix, the four required Python source
+records and the presence of at least three split audit logs. It exits non-zero
+if any file is missing, unreadable, changed, or if the manifest structure is
+incomplete. Run it from the same machine and evidence paths used to create the
+manifest; the manifest intentionally records resolved absolute paths.
+
+A successful integrity check proves only that the files currently present
+match the manifest. It does not prove the tester run's correctness, data
+coverage, event completeness, raw/derived parity, or predictive value. Those
+remain separate gates. If a file changes, do not silently regenerate the
+manifest; investigate and reconcile the evidence set under the frozen
+protocol.
