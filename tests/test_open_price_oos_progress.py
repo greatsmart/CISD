@@ -96,3 +96,23 @@ def test_progress_report_requires_full_24_bar_windows_for_final_collection_statu
     )
     assert report["collection_status"] == "EVIDENCE_INCOMPLETE"
     assert report["coverage_window_counts"]["incomplete_24_bar_windows"] == 1
+
+
+
+def test_progress_report_distinguishes_m5_export_tail_after_tester_end():
+    data = {symbol: _frame("2026-12-20T00:00:00Z", 8) for symbol in SYMBOLS}
+    audit = []
+    for symbol, frame in data.items():
+        for stamp in frame.index[:4]:
+            audit.append({
+                "symbol": symbol,
+                "asof_utc": (stamp + pd.Timedelta(minutes=5)).strftime("%Y.%m.%dT%H:%M"),
+                "_tag_fields": {},
+            })
+    report = build_progress_report(
+        audit, len(audit), data, now_utc=pd.Timestamp("2026-12-21T00:00:00Z")
+    )
+    assert "M5_BARS_AFTER_LAST_AUDIT_SNAPSHOT" in report["readiness_blockers"]
+    assert report["coverage_window_counts"]["m5_bars_after_audit_span"] == 12
+    assert report["coverage_window_counts"]["missing_audit_snapshots"] == 0
+    assert report["evaluator_authorized"] is False
