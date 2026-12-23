@@ -47,10 +47,10 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
             available = 0
             expected = event_time
             for bar_time in frame.index[pos + 1:pos + HORIZON + 1]:
-                expected += pd.Timedelta(minutes=5)
                 if bar_time != expected:
                     break
                 available += 1
+                expected += pd.Timedelta(minutes=5)
             events.append({
                 "symbol": symbol,
                 "event_time_utc": event_time.isoformat(),
