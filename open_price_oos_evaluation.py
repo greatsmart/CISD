@@ -262,7 +262,7 @@ def _parity_outputs_valid(report: dict) -> bool:
         if not isinstance(raw_path, str) or not raw_path.strip():
             return False
         path = Path(raw_path).expanduser()
-        if not path.is_file() or not _sha256(outputs.get(key)):
+        if not path.is_file() or not isinstance(outputs.get(key), str) or re.fullmatch(r"[0-9a-f]{64}", outputs[key]) is None:
             return False
         try:
             actual = hashlib.sha256(path.read_bytes()).hexdigest()
