@@ -64,20 +64,6 @@ def evidence_files(tmp_path: Path):
     integrity_path = tmp_path / "integrity.json"
     integrity_path.write_text(json.dumps(integrity), encoding="utf-8")
 
-    gate_reports = {
-        "integrity": {
-            "path": str(integrity_path.resolve()),
-            "sha256": hashlib.sha256(integrity_path.read_bytes()).hexdigest(),
-        }
-    }
-    for label in ("coverage", "parity"):
-        path = tmp_path / f"{label}.json"
-        write(path, f"{label} report evidence")
-        gate_reports[label] = {
-            "path": str(path.resolve()),
-            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-        }
-
     audit_logs = {
         str(Path(record["path"]).resolve()): record["sha256"]
         for record in manifest["audit_logs"]
@@ -88,6 +74,63 @@ def evidence_files(tmp_path: Path):
     ohlc_paths = {
         key: str(Path(record["path"]).resolve())
         for key, record in manifest["ohlc_data"].items()
+    }
+    m5_hashes = {
+        f"{symbol}:M5": ohlc_data[f"{symbol}:M5"]
+        for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+    }
+    coverage_path = tmp_path / "coverage.json"
+    write(coverage_path, json.dumps({
+        "input_sha256": {"audit_logs": audit_logs, "m5_data": m5_hashes},
+        "coverage_pass": True,
+        "audit_snapshots_seen": 100, "complete_audit_snapshots": 100,
+        "audit_snapshots_in_evaluation_window": 100,
+        "audit_snapshots_with_m5_confirmation": 100,
+        "unresolved_audit_snapshots": 0, "audit_snapshot_unresolved": [],
+        "unresolved_events": 0,
+        "pre_fvg_shadow_events_reconciled": 20,
+        "events_with_confirmation_bar": 20,
+        "complete_12_bar_windows": 20, "incomplete_12_bar_windows": 0,
+        "complete_24_bar_windows": 20, "incomplete_24_bar_windows": 0,
+    }))
+    parity_path = tmp_path / "parity.json"
+    symbol_counts = {"EURUSD": 33, "XAUUSD": 33, "BTCUSD": 34}
+    comparison_counts = {"EURUSD": 167, "XAUUSD": 167, "BTCUSD": 166}
+    write(parity_path, json.dumps({
+        "input_sha256": {"audit_logs": audit_logs, "ohlc_data": ohlc_data},
+        "audit_snapshots_seen": 100, "audit_snapshots_complete": 100,
+        "comparisons": 1000, "matches": 1000, "mismatches": 0,
+        "raw_comparisons": 500, "raw_mismatches": 0,
+        "derived_comparisons": 500, "derived_mismatches": 0,
+        "comparisons_by_symbol": {
+            symbol: {
+                "raw_comparisons": comparison_counts[symbol],
+                "raw_mismatches": 0,
+                "derived_comparisons": comparison_counts[symbol],
+                "derived_mismatches": 0,
+            }
+            for symbol in symbol_counts
+        },
+        "audit_snapshot_counts_by_symbol": symbol_counts,
+        "derived_snapshot_counts_by_symbol": {
+            symbol: {"derived_snapshots": count, "event_snapshots": count}
+            for symbol, count in symbol_counts.items()
+        },
+        "derived_snapshots_complete": 100, "event_snapshots_complete": 100,
+    }))
+    gate_reports = {
+        "integrity": {
+            "path": str(integrity_path.resolve()),
+            "sha256": hashlib.sha256(integrity_path.read_bytes()).hexdigest(),
+        },
+        "coverage": {
+            "path": str(coverage_path.resolve()),
+            "sha256": hashlib.sha256(coverage_path.read_bytes()).hexdigest(),
+        },
+        "parity": {
+            "path": str(parity_path.resolve()),
+            "sha256": hashlib.sha256(parity_path.read_bytes()).hexdigest(),
+        },
     }
     return (
         manifest_path,
