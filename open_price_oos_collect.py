@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Run one outcome-blind OOS collection cycle and append its custody ledger.
+
+The command parses MQL5 audit metadata, reads only M5 CSV timestamps, hashes
+input files, writes the progress report atomically, and appends one verified
+hash-chain entry. It never reads OHLC price values or forward outcomes and
+cannot authorize the OOS evaluator.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import tempfile
+from pathlib import Path
+
+import pandas as pd
+
+from open_price_oos_coverage import SYMBOLS, load_m5_timestamps
+from open_price_oos_ledger import append_progress, verify_ledger
+from open_price_oos_progress import build_progress_report
+from open_price_parity import parse_audit_logs
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.expanduser().resolve(strict=True).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _parse_data_spec(spec: str) -> tuple[str, Path]:
+    identity, separator, filename = spec.partition("=")
+    symbol, colon, timeframe = identity.partition(":")
+    symbol = symbol.strip().upper()
+    if not separator or not colon or timeframe.strip().upper() != "M5":
+        raise ValueError(f"invalid --data {spec!r}; expected SYMBOL:M5=CSV")
+    if symbol not in SYMBOLS or not filename.strip():
+        raise ValueError(f"invalid M5 symbol or path in --data {spec!r}")
+    return symbol, Path(filename.strip())
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    target = path.expanduser().resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temp_name = stream.name
+            json.dump(payload, stream, indent=2, sort_keys=True, allow_nan=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        Path(temp_name).replace(target)
+    except Exception:
+        if temp_name is not None:
+            Path(temp_name).unlink(missing_ok=True)
+        raise
+
+
+def run_collection_cycle(
+    *,
+    audit_logs: list[Path],
+    data_files: dict[str, Path],
+    progress_path: Path,
+    ledger_path: Path,
+    broker_gmt_offset: int | None = None,
+    now_utc: pd.Timestamp | None = None,
+) -> dict:
+    if not audit_logs:
+        raise ValueError("at least one split audit log is required")
+    if set(data_files) != set(SYMBOLS):
+        raise ValueError(f"exactly one M5 CSV is required for each of {SYMBOLS}")
+    resolved_audits = [path.expanduser().resolve(strict=True) for path in audit_logs]
+    if len(set(resolved_audits)) != len(resolved_audits):
+        raise ValueError("duplicate audit-log paths are not allowed")
+    resolved_data = {
+        symbol: path.expanduser().resolve(strict=True)
+        for symbol, path in data_files.items()
+    }
+    resolved_progress = progress_path.expanduser().resolve()
+    resolved_ledger = ledger_path.expanduser().resolve()
+    protected_inputs = set(resolved_audits) | set(resolved_data.values())
+    if resolved_progress in protected_inputs or resolved_ledger in protected_inputs:
+        raise ValueError("progress and ledger outputs must not overwrite input evidence")
+    if resolved_progress == resolved_ledger:
+        raise ValueError("progress report and ledger must use different paths")
+
+    # Load only timestamp columns from the M5 CSVs. No OHLC price is parsed.
+    m5_data = {
+        symbol: load_m5_timestamps(path, broker_gmt_offset)
+        for symbol, path in resolved_data.items()
+    }
+    audit, snapshots_seen = parse_audit_logs(resolved_audits)
+    report = build_progress_report(
+        audit, snapshots_seen, m5_data, now_utc=now_utc
+    )
+    report["input_sha256"] = {
+        "audit_logs": {str(path): _sha256(path) for path in resolved_audits},
+        "m5_data": {
+            f"{symbol}:M5": _sha256(resolved_data[symbol])
+            for symbol in SYMBOLS
+        },
+    }
+    report["collection_cycle"] = {
+        "audit_log_parts": len(resolved_audits),
+        "m5_symbols": list(SYMBOLS),
+        "timestamp_only_m5_read": True,
+        "outcome_values_read": False,
+        "evaluator_authorized": False,
+    }
+
+    # Verify the existing chain before replacing the progress snapshot.
+    ledger_before = verify_ledger(resolved_ledger)
+    _write_json_atomic(resolved_progress, report)
+    ledger_result = append_progress(resolved_progress, resolved_ledger)
+    ledger_after = ledger_result.get("ledger_verification", ledger_result)
+    if ledger_after.get("integrity_pass") is not True:
+        raise RuntimeError("collection ledger failed post-append verification")
+    return {
+        "progress_report": str(resolved_progress),
+        "collection_status": report["collection_status"],
+        "readiness_blockers": report["readiness_blockers"],
+        "audit_snapshots_seen": report["audit_snapshots_seen"],
+        "complete_audit_snapshots": report["complete_audit_snapshots"],
+        "pre_fvg_events_by_symbol_direction": report["pre_fvg_events_by_symbol_direction"],
+        "coverage_window_counts": report["coverage_window_counts"],
+        "ledger": ledger_result,
+        "ledger_entries_before": ledger_before["entries"],
+        "ledger_entries_after": ledger_after["entries"],
+        "evaluator_authorized": False,
+        "outcome_values_read": False,
+        "interpretation": (
+            "Outcome-blind collection only. A READY_FOR_FINAL_GATES status is "
+            "not evaluator authorization; final manifest, integrity, parity, "
+            "coverage, ledger and preflight gates remain mandatory."
+        ),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--audit-log", required=True, action="append", type=Path)
+    parser.add_argument(
+        "--data",
+        required=True,
+        action="append",
+        metavar="SYMBOL:M5=CSV",
+        help="M5 CSV for EURUSD, XAUUSD and BTCUSD; timestamps only are parsed",
+    )
+    parser.add_argument(
+        "--progress-report",
+        type=Path,
+        default=Path("open_price_oos_progress.json"),
+    )
+    parser.add_argument(
+        "--ledger",
+        type=Path,
+        default=Path("open_price_oos_collection_ledger.jsonl"),
+    )
+    parser.add_argument("--broker-gmt-offset", type=int, default=None)
+    args = parser.parse_args()
+    try:
+        data_files = {}
+        for spec in args.data:
+            symbol, path = _parse_data_spec(spec)
+            if symbol in data_files:
+                raise ValueError(f"duplicate M5 CSV for {symbol}")
+            data_files[symbol] = path
+        result = run_collection_cycle(
+            audit_logs=args.audit_log,
+            data_files=data_files,
+            progress_path=args.progress_report,
+            ledger_path=args.ledger,
+            broker_gmt_offset=args.broker_gmt_offset,
+        )
+    except (OSError, ValueError, KeyError, TypeError, pd.errors.ParserError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
