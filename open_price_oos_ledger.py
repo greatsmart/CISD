@@ -87,6 +87,14 @@ def append_progress(progress_path, ledger_path):
     previous=None
     if verified["entries"]:
         previous=json.loads(ledger_path.read_text(encoding="utf-8").splitlines()[-1])
+    if previous is not None and previous.get("input_sha256") == report.get("input_sha256"):
+        return {
+            "appended": False,
+            "sequence": previous["sequence"],
+            "entry_sha256": previous["entry_sha256"],
+            "ledger_verification": verified,
+            "interpretation": "Identical input hashes already recorded; duplicate collection snapshot not appended.",
+        }
     entry=build_entry(report,previous)
     ledger_path.parent.mkdir(parents=True,exist_ok=True)
     with ledger_path.open("a",encoding="utf-8",newline="\n") as stream:
