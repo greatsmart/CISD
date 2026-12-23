@@ -98,6 +98,7 @@ def build_progress_report(
         coverage["audit_snapshots_in_evaluation_window"]
         == coverage["audit_snapshots_with_m5_confirmation"]
         and coverage["unresolved_audit_snapshots"] == 0
+        and coverage["missing_audit_snapshots"] == 0
     )
     all_event_windows_complete = (
         coverage["unresolved_events"] == 0
@@ -114,6 +115,8 @@ def build_progress_report(
         readiness_blockers.append("INCOMPLETE_AUDIT_SNAPSHOTS")
     if coverage["unresolved_audit_snapshots"]:
         readiness_blockers.append("UNRESOLVED_AUDIT_SNAPSHOTS")
+    if coverage["missing_audit_snapshots"]:
+        readiness_blockers.append("M5_BARS_MISSING_AUDIT_SNAPSHOTS")
     if coverage["audit_snapshots_in_evaluation_window"] != coverage["audit_snapshots_with_m5_confirmation"]:
         readiness_blockers.append("AUDIT_SNAPSHOT_CONFIRMATION_BAR_GAP")
     if coverage["unresolved_events"]:
@@ -161,6 +164,9 @@ def build_progress_report(
                 "audit_snapshots_in_evaluation_window",
                 "audit_snapshots_with_m5_confirmation",
                 "unresolved_audit_snapshots",
+                "expected_m5_audit_snapshots",
+                "matched_m5_audit_snapshots",
+                "missing_audit_snapshots",
                 "pre_fvg_shadow_events_reconciled",
                 "events_with_confirmation_bar",
                 "complete_12_bar_windows",
@@ -173,7 +179,12 @@ def build_progress_report(
         "checks": {
             "all_m5_tails_reach_required_timestamp": bool(tails_complete),
             "all_audit_snapshots_complete": incomplete_snapshots == 0,
-            "all_in_window_audit_snapshots_reconciled": bool(snapshots_reconciled),
+            "all_in_window_audit_snapshots_reconciled": (
+                coverage["audit_snapshots_in_evaluation_window"]
+                == coverage["audit_snapshots_with_m5_confirmation"]
+                and coverage["unresolved_audit_snapshots"] == 0
+            ),
+            "all_m5_bars_have_audit_snapshots": coverage["missing_audit_snapshots"] == 0,
             "all_pre_fvg_events_have_12_and_24_bar_windows": bool(all_event_windows_complete),
             "no_unresolved_audit_snapshots": coverage["unresolved_audit_snapshots"] == 0,
             "all_audit_snapshots_have_confirmation_bars": (
@@ -184,6 +195,13 @@ def build_progress_report(
             "no_incomplete_12_bar_windows": coverage["incomplete_12_bar_windows"] == 0,
             "no_incomplete_24_bar_windows": coverage["incomplete_24_bar_windows"] == 0,
         },
+        "m5_audit_snapshot_coverage_by_symbol": coverage["m5_snapshot_coverage_by_symbol"],
+        "missing_audit_snapshot_samples": coverage["missing_audit_snapshot_samples"],
+        "incomplete_event_windows": [
+            event for event in coverage["event_coverage"]
+            if not event["primary_window_complete"]
+            or not event["secondary_24_bar_window_complete"]
+        ],
         "readiness_diagnostics": {
             "snapshots_reconciled": bool(snapshots_reconciled),
             "all_event_windows_complete": bool(all_event_windows_complete),
