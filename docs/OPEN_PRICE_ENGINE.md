@@ -596,6 +596,7 @@ python .\open_price_oos_manifest.py `
   --source "open_price_oos_verify.py=.\open_price_oos_verify.py" `
   --source "open_price_oos_preflight.py=.\open_price_oos_preflight.py" `
   --source "open_price_oos_result_verify.py=.\open_price_oos_result_verify.py" `
+  --source "open_price_oos_ledger.py=.\open_price_oos_ledger.py" `
   --audit-log ".\new_audit_part1.log" `
   --audit-log ".\new_audit_part2.log" `
   --audit-log ".\new_audit_part3.log" `
@@ -696,9 +697,7 @@ accounts for all raw pre-FVG shadow events.
 ### Phase 6 fail-closed evaluation preflight
 
 Run `open_price_oos_preflight.py` only after the evidence bundle exists. It
-requires four JSON inputs: the evidence manifest, its successful integrity
-verification report, the raw-event coverage report, and the raw/derived parity
-summary. It verifies the frozen window and source labels, pinned EA/Python
+requires the evidence manifest, its successful integrity verification report, the raw-event coverage report, the raw/derived parity summary, and the append-only collection ledger JSONL. It verifies the frozen window and source labels, pinned EA/Python
 revisions, tester metadata, integrity status, exact nine-file OHLC matrix,
 parity counts with zero mismatches, complete audit snapshots, zero unresolved
 events, and zero incomplete 12-bar primary and 24-bar maximum-horizon windows. Every OOS audit snapshot—not only snapshots containing a CISD shadow event—must map to its exact M5 confirmation candle. Reverse reconciliation distinguishes internal missing snapshots from M5 bars before the first or after the last tester snapshot. Out-of-span bars are reported separately (not as internal missing rows), but the final coverage gate still fails until the audit span covers the full exported M5 evaluation range.
