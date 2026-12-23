@@ -300,15 +300,26 @@ def main():
     parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args()
     try:
-        _require_valid_provenance(args.preflight, args.provenance, args.detail)
+        preflight_report, provenance_report = _require_valid_provenance(
+            args.preflight, args.provenance, args.detail
+        )
     except ValueError as exc:
         parser.error(str(exc))
     detail = pd.read_csv(args.detail)
     report, counts = build_oos_evaluation(detail, args.bootstrap_samples, args.seed)
     args.json_output.parent.mkdir(parents=True, exist_ok=True)
     args.counts_output.parent.mkdir(parents=True, exist_ok=True)
-    args.json_output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     counts.to_csv(args.counts_output, index=False)
+    report["evidence_chain"] = {
+        "manifest_sha256": preflight_report["evidence_bindings"]["manifest_sha256"],
+        "preflight_report_sha256": hashlib.sha256(args.preflight.read_bytes()).hexdigest(),
+        "event_study_provenance_sha256": hashlib.sha256(args.provenance.read_bytes()).hexdigest(),
+        "event_study_detail_sha256": hashlib.sha256(args.detail.read_bytes()).hexdigest(),
+        "counts_output_sha256": hashlib.sha256(args.counts_output.read_bytes()).hexdigest(),
+        "audit_logs_sha256": provenance_report["inputs_sha256"]["audit_logs"],
+        "ohlc_data_sha256": provenance_report["inputs_sha256"]["ohlc_data"],
+    }
+    args.json_output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(json.dumps({
         "classification": report["classification"],
         "minimum_evidence_met": report["minimum_evidence_met"],
