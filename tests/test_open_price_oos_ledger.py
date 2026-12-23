@@ -238,3 +238,31 @@ def test_ledger_rejects_self_consistent_regression_in_collection_progress(
     )
     with pytest.raises(ValueError, match=message):
         verify_ledger(ledger)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("incomplete_12_bar_windows", 1, "12-bar windows do not reconcile"),
+        ("incomplete_24_bar_windows", 1, "24-bar windows do not reconcile"),
+        ("missing_audit_snapshots", 1, "matched_m5_audit_snapshots"),
+    ],
+)
+def test_ledger_rejects_inconsistent_coverage_counter_totals(tmp_path, key, value, message):
+    value_report = report()
+    value_report["coverage_window_counts"] = {
+        "complete_12_bar_windows": 10,
+        "incomplete_12_bar_windows": 0,
+        "complete_24_bar_windows": 10,
+        "incomplete_24_bar_windows": 0,
+        "events_with_confirmation_bar": 10,
+        "matched_m5_audit_snapshots": 10,
+        "missing_audit_snapshots": 0,
+        "expected_m5_audit_snapshots": 10,
+        "audit_snapshots_with_m5_confirmation": 10,
+        "unresolved_audit_snapshots": 0,
+        "audit_snapshots_in_evaluation_window": 10,
+    }
+    value_report["coverage_window_counts"][key] = value
+    with pytest.raises(ValueError, match=message):
+        build_entry(value_report)
