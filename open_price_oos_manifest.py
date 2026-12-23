@@ -10,6 +10,10 @@ import argparse
 import hashlib
 import json
 import re
+import platform
+import sys
+from importlib.metadata import PackageNotFoundError, version
+from zoneinfo import TZPATH
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -135,6 +139,23 @@ def _validate_preregistration(path: Path) -> None:
         if protocol.get(key) != value:
             raise ValueError(f"preregistration does not match the frozen Phase 6 protocol at field: {key}")
 
+
+def _runtime_environment() -> dict:
+    packages = {}
+    for package in ("numpy", "pandas", "tzdata"):
+        try:
+            packages[package] = version(package)
+        except PackageNotFoundError:
+            packages[package] = None
+    return {
+        "python_version": sys.version,
+        "python_implementation": platform.python_implementation(),
+        "platform": platform.platform(),
+        "packages": packages,
+        "zoneinfo_tzpath": list(TZPATH),
+    }
+
+
 def build_manifest(*, ea_source: Path, sources: dict[str, Path],
                    audit_logs: list[Path], data_files: dict[tuple[str, str], Path],
                    symbol_specs: Path, protocol: Path, ea_commit: str,
@@ -195,6 +216,7 @@ def build_manifest(*, ea_source: Path, sources: dict[str, Path],
             "ea_commit": ea_commit,
             "python_commit": python_commit,
         },
+        "runtime_environment": _runtime_environment(),
         "tester_environment": {
             "tester_build": tester_build,
             "broker": broker,
