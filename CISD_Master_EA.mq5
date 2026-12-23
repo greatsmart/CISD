@@ -1212,7 +1212,7 @@ void AuditOpenPriceLevelEvents(const MqlRates &bars[],int count,double level,
   }
 
 void AuditOpenPriceDerived(const string symbol,datetime asof_utc,double current_price,
-                           const double &prices[],const string &statuses[])
+                           const double &prices[])
   {
    double atr=ATRValue(symbol,PERIOD_M5,14);
    int positions[6];
@@ -1337,7 +1337,7 @@ void AuditOpenPriceReferences(const string symbol)
       prices[3],(times[3]>0 ? AuditTimeUtc(times[3]) : "NA"),states[3]);
    double level_prices[6]={w1_price,d1_price,prices[0],prices[1],prices[2],prices[3]};
    string level_statuses[6]={w1_status,d1_status,states[0],states[1],states[2],states[3]};
-   AuditOpenPriceDerived(symbol,asof_utc,current_price,level_prices,level_statuses);
+   AuditOpenPriceDerived(symbol,asof_utc,current_price,level_prices);
   }
 
 void ProcessSymbol(const string symbol)
