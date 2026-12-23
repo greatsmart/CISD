@@ -85,7 +85,30 @@ def test_event_study_allows_development_events_without_oos_preflight():
 
 
 def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_path):
+    import hashlib
     import json
+
+    def write(path, content):
+        path.write_text(content, encoding="utf-8")
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    manifest_path = tmp_path / "manifest.json"
+    manifest_hash = write(manifest_path, "manifest")
+    gate_reports = {}
+    for label in ("integrity", "coverage", "parity"):
+        path = tmp_path / f"{label}.json"
+        gate_reports[label] = {"path": str(path.resolve()), "sha256": write(path, label)}
+    audit_logs = {}
+    for i in range(1, 4):
+        path = tmp_path / f"audit{i}.log"
+        audit_logs[str(path.resolve())] = write(path, f"audit{i}")
+    ohlc_data, ohlc_paths = {}, {}
+    for symbol in ("EURUSD", "XAUUSD", "BTCUSD"):
+        for timeframe in ("M5", "D1", "W1"):
+            key = f"{symbol}:{timeframe}"
+            path = tmp_path / f"{symbol}_{timeframe}.csv"
+            ohlc_data[key] = write(path, key)
+            ohlc_paths[key] = str(path.resolve())
 
     audit = [{
         "symbol": "EURUSD", "asof_utc": "2026.12.20T00:05",
@@ -101,18 +124,12 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
             "ohlc_required_through": "2027-03-20T02:00:00+00:00",
         },
         "evidence_bindings": {
-            "manifest_sha256": "a" * 64,
-            "gate_reports": {
-                "integrity": {"path": "/reports/integrity.json", "sha256": "e" * 64},
-                "coverage": {"path": "/reports/coverage.json", "sha256": "f" * 64},
-                "parity": {"path": "/reports/parity.json", "sha256": "0" * 64},
-            },
-            "audit_logs": {"/audit/1": "a" * 64, "/audit/2": "b" * 64, "/audit/3": "c" * 64},
-            "ohlc_data": {
-                f"{symbol}:{timeframe}": "d" * 64
-                for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
-                for timeframe in ("M5", "D1", "W1")
-            },
+            "manifest_path": str(manifest_path.resolve()),
+            "manifest_sha256": manifest_hash,
+            "gate_reports": gate_reports,
+            "audit_logs": audit_logs,
+            "ohlc_data": ohlc_data,
+            "ohlc_paths": ohlc_paths,
         },
     }
     path = tmp_path / "preflight.json"
