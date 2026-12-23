@@ -103,12 +103,27 @@ def build_progress_report(
         and coverage["incomplete_24_bar_windows"] == 0
     )
 
+    readiness_blockers = []
+    if not window_elapsed:
+        readiness_blockers.append("EVALUATION_WINDOW_NOT_ELAPSED")
+    if not tails_complete:
+        readiness_blockers.append("ONE_OR_MORE_M5_TAILS_BEFORE_REQUIRED_TIMESTAMP")
+    if incomplete_snapshots:
+        readiness_blockers.append("INCOMPLETE_AUDIT_SNAPSHOTS")
+    if coverage["unresolved_audit_snapshots"]:
+        readiness_blockers.append("UNRESOLVED_AUDIT_SNAPSHOTS")
+    if coverage["audit_snapshots_in_evaluation_window"] != coverage["audit_snapshots_with_m5_confirmation"]:
+        readiness_blockers.append("AUDIT_SNAPSHOT_CONFIRMATION_BAR_GAP")
+    if coverage["unresolved_events"]:
+        readiness_blockers.append("UNRESOLVED_PRE_FVG_EVENTS")
+    if coverage["incomplete_12_bar_windows"]:
+        readiness_blockers.append("INCOMPLETE_12_BAR_WINDOWS")
+    if coverage["incomplete_24_bar_windows"]:
+        readiness_blockers.append("INCOMPLETE_24_BAR_WINDOWS")
+
     if not window_elapsed:
         status = "COLLECTING"
-    elif (
-        tails_complete and incomplete_snapshots == 0
-        and snapshots_reconciled and all_event_windows_complete
-    ):
+    elif not readiness_blockers:
         status = "READY_FOR_FINAL_GATES"
     else:
         status = "EVIDENCE_INCOMPLETE"
@@ -125,6 +140,7 @@ def build_progress_report(
         "calendar_window_progress_pct": round(progress_pct, 4),
         "evaluation_window_elapsed": bool(window_elapsed),
         "collection_status": status,
+        "readiness_blockers": readiness_blockers,
         "audit_snapshots_seen": int(snapshots_seen),
         "complete_audit_snapshots": complete_snapshots,
         "incomplete_audit_snapshots": incomplete_snapshots,
