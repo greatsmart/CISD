@@ -186,10 +186,16 @@ def test_parser_joins_optional_derived_records_with_raw_snapshot(tmp_path):
         "weekly_dist=1 daily_dist=1 ny_midnight_dist=1 asia_dist=1 "
         "london_dist=1 new_york_dist=0\n"
         "CISD_OPEN_PRICE_EVENTS symbol=EURUSD asof_utc=2026.10.25 08:00 "
-        "crossed_mask=0 bullish_reclaim_mask=0 bearish_reclaim_mask=0\n",
+        "crossed_mask=0 bullish_reclaim_mask=0 bearish_reclaim_mask=0\n"
+        "CISD_OPEN_PRICE_SIGNAL_SHADOW symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "direction=LONG score=0.5 directional_score=0.5 coverage=1 "
+        "state=BULLISH_ALIGNED alignment=ALIGNED crossed_mask=0 "
+        "bullish_reclaim_mask=0 bearish_reclaim_mask=0\n",
         encoding="utf-8",
     )
     records, seen = parse_audit_log(log)
     assert seen == 1 and len(records) == 1
     assert records[0]["atr"] == "0.001"
     assert records[0]["crossed_mask"] == "0"
+    assert records[0]["direction"] == "LONG"
+    assert records[0]["alignment"] == "ALIGNED"
