@@ -87,6 +87,15 @@ def _global_day_bootstrap(frame: pd.DataFrame, samples: int, seed: int):
     return estimates, 100.0 * len(estimates) / samples
 
 
+
+def _validate_frozen_bootstrap(samples: int, seed: int) -> None:
+    if samples != BOOTSTRAP_SAMPLES or seed != SEED:
+        raise ValueError(
+            f"frozen Phase 6 protocol requires {BOOTSTRAP_SAMPLES} bootstrap samples "
+            f"and seed {SEED}"
+        )
+
+
 def build_oos_evaluation(detail: pd.DataFrame, bootstrap_samples=BOOTSTRAP_SAMPLES,
                          seed=SEED) -> tuple[dict, pd.DataFrame]:
     missing = REQUIRED.difference(detail.columns)
@@ -322,11 +331,10 @@ def main():
     parser.add_argument("--bootstrap-samples", type=int, default=BOOTSTRAP_SAMPLES)
     parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args()
-    if args.bootstrap_samples != BOOTSTRAP_SAMPLES or args.seed != SEED:
-        parser.error(
-            f"frozen Phase 6 protocol requires --bootstrap-samples {BOOTSTRAP_SAMPLES} "
-            f"and --seed {SEED}"
-        )
+    try:
+        _validate_frozen_bootstrap(args.bootstrap_samples, args.seed)
+    except ValueError as exc:
+        parser.error(str(exc))
     try:
         preflight_report, provenance_report = _require_valid_provenance(
             args.preflight, args.provenance, args.detail
