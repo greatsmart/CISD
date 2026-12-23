@@ -279,3 +279,14 @@ counts and alignment distributions by symbol and direction separately from
 final-signal counts. Evaluate trade outcomes by alignment cohort only after
 enough completed trades exist. Do not turn any label into an execution gate
 or tune weights/thresholds on the same sample used to evaluate performance.
+
+
+## Shadow alignment cohort reporting
+
+The parity CLI includes a `shadow_alignment_summary` array in its JSON
+output. Rows are grouped by stage (`pre_fvg_cisd` versus `final_signal`),
+symbol, direction and alignment label, with a count and percentage within that
+stage/symbol/direction cohort. These percentages describe only the observed
+CISD/shadow population. They do not measure fill probability, trade expectancy,
+or predictive value; pre-FVG observations have not passed the downstream
+strategy checks and must not be treated as trades.
