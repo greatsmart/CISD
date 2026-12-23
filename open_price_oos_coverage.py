@@ -2,8 +2,9 @@
 """Reconcile raw pre-FVG CISD shadow-event coverage without reading outcomes.
 
 Counts every direction-specific shadow event in complete audit snapshots and
-checks whether the M5 history contains its confirmation candle and full
-12-bar forward window. It does not read OHLC prices or calculate returns.
+checks whether every OOS audit snapshot maps to its confirmation candle and
+whether shadow events have contiguous 12-bar primary and 24-bar maximum-horizon
+forward windows. It does not read OHLC prices or calculate returns.
 """
 from __future__ import annotations
 
