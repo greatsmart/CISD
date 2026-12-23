@@ -64,3 +64,18 @@ Synthetic tests are added in `tests/test_h4_ea_parity.py` for defaults, the one-
 - Do not interpret the current research simulator as EA-equivalent.
 - Do not relax the FVG geometry or adjacency threshold based on the latest log.
 - PR #5 must remain draft and unmerged. No demo/live-trading approval is implied.
+
+
+## H1 parity implementation — 2026-12-24
+
+The Python research simulator's H1 qualification has now been aligned to the existing EA implementation without changing the EA's production strategy logic:
+
+- Python now applies the EA's additional three-closed-H1-bar delay after right-side swing confirmation (`FindLatestSwing(..., start_shift=3)`).
+- A qualifying H1 sweep and reclaim must occur on the same candle within the configured latest-six-closed-bar window.
+- The Python-only unmitigated opposite-candle POI fallback has been removed from the parity path because the EA does not implement that fallback.
+- On a valid sweep, the research POI is the reclaimed swing level, matching the EA's `poi_level`.
+- Synthetic tests cover long and short sweeps, split-candle rejection, swing recency, POI fallback rejection, recent-bar boundaries, invalid inputs and closed-bar alignment.
+
+This is a research-parity correction to match the current EA source. It is not evidence that either implementation is strategically profitable, and it does not authorize changing the EA rule. The EA source remains unchanged. The new test file is `tests/test_h1_ea_parity.py`.
+
+The exact H1 rule should still be reviewed as a strategy-contract decision before any future EA modification. A MetaEditor compile and Strategy Tester run are still required for any later production MQL5 change.
