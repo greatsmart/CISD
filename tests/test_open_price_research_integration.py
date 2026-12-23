@@ -98,7 +98,6 @@ def test_candidate_shadow_marks_transitioning_without_directional_gate():
     result = _attach_open_price_diagnostics(
         "EURUSD", setups, timeframes, Config()
     )
-    assert result.loc[0, "open_price_signal_alignment"] in {
-        "TRANSITIONING", "ALIGNED", "OPPOSED", "NON_DIRECTIONAL", "INSUFFICIENT",
-    }
+    assert result.loc[0, "open_price_state"] == "TRANSITIONING"
+    assert result.loc[0, "open_price_signal_alignment"] == "TRANSITIONING"
     assert result.loc[0, "entry"] == setups.loc[0, "entry"]
