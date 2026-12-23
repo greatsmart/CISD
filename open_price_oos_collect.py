@@ -42,7 +42,7 @@ def _parse_data_spec(spec: str) -> tuple[str, Path]:
     return symbol, Path(filename.strip())
 
 
-def _write_json_atomic(path: Path, payload: dict) -> None:
+def _write_json_staged(path: Path, payload: dict) -> Path:
     target = path.expanduser().resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     temp_name = None
@@ -61,10 +61,19 @@ def _write_json_atomic(path: Path, payload: dict) -> None:
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        Path(temp_name).replace(target)
+        return Path(temp_name)
     except Exception:
         if temp_name is not None:
             Path(temp_name).unlink(missing_ok=True)
+        raise
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    staged = _write_json_staged(path, payload)
+    try:
+        staged.replace(path.expanduser().resolve())
+    except Exception:
+        staged.unlink(missing_ok=True)
         raise
 
 
@@ -85,6 +94,13 @@ def run_collection_cycle(
     if len(set(resolved_audits)) != len(resolved_audits):
         raise ValueError("duplicate audit-log paths are not allowed")
     audit_hashes = {str(path): _sha256(path) for path in resolved_audits}
+    m5_hashes_before = {
+        f"{symbol}:M5": _sha256(path)
+        for symbol, path in {
+            symbol: data_files[symbol].expanduser().resolve(strict=True)
+            for symbol in SYMBOLS
+        }.items()
+    }
     if len(set(audit_hashes.values())) != len(audit_hashes):
         raise ValueError("split audit-log files must have distinct contents")
     resolved_data = {
@@ -126,7 +142,16 @@ def run_collection_cycle(
     }
     _validate_progress(report)
 
-    # Verify append ordering before replacing the last known-good progress file.
+    # Evidence must not change while it is being parsed or timestamp-scanned.
+    audit_hashes_after = {str(path): _sha256(path) for path in resolved_audits}
+    m5_hashes_after = {
+        f"{symbol}:M5": _sha256(resolved_data[symbol])
+        for symbol in SYMBOLS
+    }
+    if audit_hashes_after != audit_hashes or m5_hashes_after != m5_hashes_before:
+        raise RuntimeError("input evidence changed during collection; snapshot was discarded")
+
+    # Verify append ordering before staging the report or mutating either output.
     ledger_before = verify_ledger(resolved_ledger)
     if ledger_before["entries"]:
         existing_entries = [
@@ -139,24 +164,37 @@ def run_collection_cycle(
         previous_time = pd.Timestamp(previous["generated_at_utc"])
         current_time = current_time.tz_localize("UTC") if current_time.tzinfo is None else current_time.tz_convert("UTC")
         previous_time = previous_time.tz_localize("UTC") if previous_time.tzinfo is None else previous_time.tz_convert("UTC")
-        if current_time <= previous_time:
-            raise ValueError("collection timestamp must advance beyond the existing ledger")
-        for symbol in SYMBOLS:
-            current_tail = pd.Timestamp(
-                report["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+        same_inputs = previous.get("input_sha256") == report.get("input_sha256")
+        if not same_inputs:
+            if current_time <= previous_time:
+                raise ValueError("collection timestamp must advance beyond the existing ledger")
+            for symbol in SYMBOLS:
+                current_tail = pd.Timestamp(
+                    report["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+                )
+                previous_tail = pd.Timestamp(
+                    previous["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+                )
+                current_tail = current_tail.tz_localize("UTC") if current_tail.tzinfo is None else current_tail.tz_convert("UTC")
+                previous_tail = previous_tail.tz_localize("UTC") if previous_tail.tzinfo is None else previous_tail.tz_convert("UTC")
+                if current_tail < previous_tail:
+                    raise ValueError(f"{symbol} M5 tail regressed; progress snapshot not replaced")
+
+    staged_report = _write_json_staged(resolved_progress, report)
+    try:
+        ledger_result = append_progress(staged_report, resolved_ledger)
+        ledger_after = ledger_result.get("ledger_verification", ledger_result)
+        if ledger_after.get("integrity_pass") is not True:
+            raise RuntimeError("collection ledger failed post-append verification")
+        if ledger_result.get("appended") is True:
+            staged_report.replace(resolved_progress)
+        elif not resolved_progress.exists():
+            raise RuntimeError(
+                "identical evidence is already ledgered but the progress report is missing; "
+                "restore the prior progress report before retrying"
             )
-            previous_tail = pd.Timestamp(
-                previous["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
-            )
-            current_tail = current_tail.tz_localize("UTC") if current_tail.tzinfo is None else current_tail.tz_convert("UTC")
-            previous_tail = previous_tail.tz_localize("UTC") if previous_tail.tzinfo is None else previous_tail.tz_convert("UTC")
-            if current_tail < previous_tail:
-                raise ValueError(f"{symbol} M5 tail regressed; progress snapshot not replaced")
-    _write_json_atomic(resolved_progress, report)
-    ledger_result = append_progress(resolved_progress, resolved_ledger)
-    ledger_after = ledger_result.get("ledger_verification", ledger_result)
-    if ledger_after.get("integrity_pass") is not True:
-        raise RuntimeError("collection ledger failed post-append verification")
+    finally:
+        staged_report.unlink(missing_ok=True)
     return {
         "progress_report": str(resolved_progress),
         "collection_status": report["collection_status"],
