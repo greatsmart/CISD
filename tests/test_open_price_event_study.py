@@ -82,3 +82,33 @@ def test_event_study_allows_development_events_without_oos_preflight():
         "_tag_fields": {"CISD_OPEN_PRICE_CISD_LONG_SHADOW": {}},
     }]
     _require_preflight_for_oos_events(audit, None)
+
+
+def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_path):
+    import json
+
+    audit = [{
+        "symbol": "EURUSD", "asof_utc": "2026.12.20T00:05",
+        "_tag_fields": {"CISD_OPEN_PRICE_CISD_LONG_SHADOW": {}},
+    }]
+    report = {
+        "preflight_pass": True, "evaluator_may_run": True,
+        "checks_passed": 10, "checks_total": 10,
+        "evaluation_window_utc": {
+            "start_inclusive": "2026-12-20T00:00:00+00:00",
+            "end_exclusive": "2027-03-20T00:00:00+00:00",
+            "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+        },
+        "evidence_bindings": {
+            "manifest_sha256": "a" * 64,
+            "audit_logs": {"/audit/1": "a", "/audit/2": "b", "/audit/3": "c"},
+            "ohlc_data": {
+                f"{symbol}:{timeframe}": "hash"
+                for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+                for timeframe in ("M5", "D1", "W1")
+            },
+        },
+    }
+    path = tmp_path / "preflight.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    assert _require_preflight_for_oos_events(audit, path) == report
