@@ -124,3 +124,45 @@ def test_verify_manifest_rejects_runtime_drift(tmp_path):
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError, match="environment differs"):
         verify_manifest(manifest_path)
+
+
+def test_verifier_rejects_extra_unpinned_python_source(tmp_path):
+    manifest_path, _, manifest = _fixture(tmp_path)
+    manifest["sources"]["python"]["unreviewed_helper.py"] = dict(
+        manifest["sources"]["python"]["open_price_engine.py"]
+    )
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="exact frozen Python source set"):
+        verify_manifest(manifest_path)
+
+
+def test_verifier_rejects_duplicate_evidence_path_alias(tmp_path):
+    manifest_path, _, manifest = _fixture(tmp_path)
+    manifest["ohlc_data"]["EURUSD:D1"]["path"] = manifest["ohlc_data"]["EURUSD:M5"]["path"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate or aliased evidence paths"):
+        verify_manifest(manifest_path)
+
+
+def test_verifier_rejects_duplicate_audit_content_hash_even_when_recorded(tmp_path):
+    manifest_path, _, manifest = _fixture(tmp_path)
+    manifest["audit_logs"][1]["sha256"] = manifest["audit_logs"][0]["sha256"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate audit-log content hashes"):
+        verify_manifest(manifest_path)
+
+
+def test_verifier_rejects_relative_evidence_path(tmp_path):
+    manifest_path, _, manifest = _fixture(tmp_path)
+    manifest["sources"]["python"]["open_price_engine.py"]["path"] = "open_price_engine.py"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="path must be absolute"):
+        verify_manifest(manifest_path)
+
+
+def test_verifier_rejects_tampered_tester_model_metadata(tmp_path):
+    manifest_path, _, manifest = _fixture(tmp_path)
+    manifest["tester_environment"]["test_model"] = "1 minute OHLC"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="tester model"):
+        verify_manifest(manifest_path)
