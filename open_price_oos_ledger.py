@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Append and verify an outcome-blind, hash-chained OOS collection ledger."""
+from __future__ import annotations
+import argparse, hashlib, json
+from pathlib import Path
+
+SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
+SCHEMA = "cisd-open-price-oos-collection-ledger-v1"
+
+def _canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+def _entry_hash(entry):
+    return hashlib.sha256(_canonical({k:v for k,v in entry.items() if k != "entry_sha256"})).hexdigest()
+
+def _validate_progress(report):
+    if report.get("protocol") != "CISD Open Price Engine Phase 6" or report.get("report_type") != "collection_progress_only":
+        raise ValueError("only CISD Phase 6 collection_progress_only reports are accepted")
+    if report.get("outcome_values_read") is not False:
+        raise ValueError("progress report must explicitly state outcome_values_read=false")
+    if report.get("evaluator_authorized") is not False:
+        raise ValueError("progress report must explicitly state evaluator_authorized=false")
+    hashes = report.get("input_sha256", {})
+    if not isinstance(hashes.get("audit_logs"), dict) or not hashes["audit_logs"]:
+        raise ValueError("progress report is missing audit-log hashes")
+    if not isinstance(hashes.get("m5_data"), dict) or set(hashes["m5_data"]) != {f"{s}:M5" for s in SYMBOLS}:
+        raise ValueError("progress report must hash M5 inputs for all three symbols")
+    tails = report.get("m5_timestamp_coverage_by_symbol", {})
+    if set(tails) != set(SYMBOLS) or any(not isinstance(tails[s].get("latest_timestamp_utc"), str) for s in SYMBOLS):
+        raise ValueError("progress report is missing per-symbol M5 tails")
+
+def build_entry(report, previous=None):
+    _validate_progress(report)
+    entry = {
+        "schema": SCHEMA,
+        "sequence": 1 if previous is None else previous["sequence"] + 1,
+        "previous_entry_sha256": None if previous is None else previous["entry_sha256"],
+        "generated_at_utc": report["generated_at_utc"],
+        "evaluation_window_utc": report["evaluation_window_utc"],
+        "collection_status": report["collection_status"],
+        "calendar_window_progress_pct": report.get("calendar_window_progress_pct"),
+        "audit_snapshots_seen": report.get("audit_snapshots_seen"),
+        "complete_audit_snapshots": report.get("complete_audit_snapshots"),
+        "incomplete_audit_snapshots": report.get("incomplete_audit_snapshots"),
+        "latest_audit_timestamp_by_symbol_utc": report.get("latest_audit_timestamp_by_symbol_utc", {}),
+        "pre_fvg_events_by_symbol_direction": report.get("pre_fvg_events_by_symbol_direction", {}),
+        "m5_timestamp_coverage_by_symbol": report["m5_timestamp_coverage_by_symbol"],
+        "coverage_window_counts": report.get("coverage_window_counts", {}),
+        "readiness_blockers": report.get("readiness_blockers", []),
+        "evaluator_authorized": False,
+        "outcome_values_read": False,
+        "input_sha256": report["input_sha256"],
+    }
+    entry["entry_sha256"] = _entry_hash(entry)
+    return entry
+
+def verify_ledger(path):
+    entries=[]
+    if not path.exists():
+        return {"ledger":str(path),"entries":0,"integrity_pass":True,"last_entry_sha256":None}
+    for line_no,line in enumerate(path.read_text(encoding="utf-8").splitlines(),1):
+        if not line.strip(): continue
+        try: entry=json.loads(line)
+        except json.JSONDecodeError as exc: raise ValueError(f"invalid JSON on line {line_no}: {exc}") from exc
+        if entry.get("schema") != SCHEMA: raise ValueError(f"unsupported schema on line {line_no}")
+        if entry.get("sequence") != len(entries)+1: raise ValueError(f"sequence mismatch on line {line_no}")
+        prev=entries[-1]["entry_sha256"] if entries else None
+        if entry.get("previous_entry_sha256") != prev: raise ValueError(f"previous hash mismatch on line {line_no}")
+        if entry.get("entry_sha256") != _entry_hash(entry): raise ValueError(f"entry SHA-256 mismatch on line {line_no}")
+        if entry.get("evaluator_authorized") is not False or entry.get("outcome_values_read") is not False:
+            raise ValueError(f"entry {line_no} is not outcome-blind")
+        if entries:
+            if entry["generated_at_utc"] <= entries[-1]["generated_at_utc"]:
+                raise ValueError(f"collection timestamp did not advance on line {line_no}")
+            for symbol in SYMBOLS:
+                old=entries[-1]["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+                new=entry["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+                if new < old: raise ValueError(f"{symbol} M5 tail regressed on line {line_no}")
+        entries.append(entry)
+    return {"ledger":str(path),"entries":len(entries),"integrity_pass":True,
+            "last_entry_sha256":entries[-1]["entry_sha256"] if entries else None,
+            "latest_generated_at_utc":entries[-1]["generated_at_utc"] if entries else None}
+
+def append_progress(progress_path, ledger_path):
+    report=json.loads(progress_path.read_text(encoding="utf-8"))
+    verified=verify_ledger(ledger_path)
+    previous=None
+    if verified["entries"]:
+        previous=json.loads(ledger_path.read_text(encoding="utf-8").splitlines()[-1])
+    entry=build_entry(report,previous)
+    ledger_path.parent.mkdir(parents=True,exist_ok=True)
+    with ledger_path.open("a",encoding="utf-8",newline="\n") as stream:
+        stream.write(json.dumps(entry,sort_keys=True,separators=(",",":"))+"\n")
+    return {"appended":True,"sequence":entry["sequence"],"entry_sha256":entry["entry_sha256"],
+            "ledger_verification":verify_ledger(ledger_path),
+            "interpretation":"Outcome-blind metadata only; evaluator remains locked."}
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--progress-report",type=Path)
+    parser.add_argument("--ledger",type=Path,default=Path("open_price_oos_collection_ledger.jsonl"))
+    parser.add_argument("--verify-only",action="store_true")
+    args=parser.parse_args()
+    try:
+        if args.verify_only: result=verify_ledger(args.ledger)
+        else:
+            if args.progress_report is None: parser.error("--progress-report is required unless --verify-only is used")
+            result=append_progress(args.progress_report,args.ledger)
+    except (OSError,json.JSONDecodeError,KeyError,TypeError,ValueError) as exc: parser.error(str(exc))
+    print(json.dumps(result,indent=2))
+    check=result.get("ledger_verification",result)
+    if not check.get("integrity_pass",False): raise SystemExit(1)
+
+if __name__=="__main__": main()
