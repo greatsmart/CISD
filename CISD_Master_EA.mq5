@@ -1380,8 +1380,8 @@ void PrintOpenPriceCisdShadow(const string symbol,const int direction,const date
    else if(directional_score>=0.50) alignment="ALIGNED";
    else if(directional_score<=-0.50) alignment="OPPOSED";
    string asof_text=TimeToString(g_open_price_shadow[slot].asof_utc,TIME_DATE|TIME_MINUTES);
-   PrintFormat("CISD_OPEN_PRICE_CISD_SHADOW symbol=%s asof_utc=%s direction=%s score=%.8f directional_score=%.8f coverage=%.8f state=%s alignment=%s crossed_mask=%d bullish_reclaim_mask=%d bearish_reclaim_mask=%d",
-      symbol,asof_text,(direction>0 ? "LONG" : "SHORT"),
+   PrintFormat("CISD_OPEN_PRICE_CISD_%s_SHADOW symbol=%s asof_utc=%s direction=%s score=%.8f directional_score=%.8f coverage=%.8f state=%s alignment=%s crossed_mask=%d bullish_reclaim_mask=%d bearish_reclaim_mask=%d",
+      (direction>0 ? "LONG" : "SHORT"),symbol,asof_text,(direction>0 ? "LONG" : "SHORT"),
       g_open_price_shadow[slot].score,directional_score,g_open_price_shadow[slot].coverage,
       g_open_price_shadow[slot].state,alignment,g_open_price_shadow[slot].crossed_mask,
       g_open_price_shadow[slot].bullish_reclaim_mask,g_open_price_shadow[slot].bearish_reclaim_mask);
