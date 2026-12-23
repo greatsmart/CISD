@@ -409,3 +409,39 @@ into the evaluation. Do not run or inspect evaluation outcomes before the
 frozen build and protocol are confirmed. A positive event-study result remains
 non-trade evidence and requires independent replication plus completed-trade
 validation.
+
+
+### Phase 6 preregistered evaluator implementation
+
+`open_price_oos_evaluation.py` implements the frozen primary endpoint from
+the preregistration. It accepts the Phase 4 detail CSV, filters strictly to the
+2026-12-20 through 2027-03-19 UTC window and 12-bar horizon, applies the
+horizon-specific greedy non-overlap separately by symbol, and computes the
+three symbol-level ALIGNED-minus-OPPOSED means with equal symbol weighting.
+Its bootstrap resamples global UTC event days and retains all symbols and both
+labels on each sampled day. The seed and 5,000-replicate default are frozen in
+the protocol.
+
+The evaluator writes a JSON result and a per-symbol/label count CSV. It
+classifies the result as `INSUFFICIENT DATA` when the preregistered minimum
+counts or the 95% valid-bootstrap-replicate requirement are not met; otherwise
+it applies the exact +0.10 ATR, positive lower confidence bound and two-of-three
+positive-symbol rule. The evaluator does not infer incomplete-window events
+that are absent from the Phase 4 detail file, so retain the original audit logs
+and OHLC exports and reconcile event coverage before treating the exclusion
+count as complete.
+
+**Do not run this evaluator until the entire frozen window is complete, the
+OHLC tail is available, and raw/derived parity has passed.** Implementation and
+synthetic tests do not authorize early inspection of evaluation outcomes.
+
+Example (execute only after the gate above):
+
+```powershell
+python .\\open_price_oos_evaluation.py `
+  --detail .\\open_price_event_study.csv `
+  --json-output .\\open_price_oos_result.json `
+  --counts-output .\\open_price_oos_counts.csv `
+  --bootstrap-samples 5000 `
+  --seed 20261223
+```
