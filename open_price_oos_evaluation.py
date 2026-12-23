@@ -241,7 +241,7 @@ def build_oos_evaluation(detail: pd.DataFrame, bootstrap_samples=BOOTSTRAP_SAMPL
     return report, counts
 
 
-def _require_passed_preflight(path: Path) -> dict:
+def _require_passed_preflight(path: Path, now_utc=None) -> dict:
     try:
         preflight = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -352,6 +352,10 @@ def _require_passed_preflight(path: Path) -> dict:
             )
         except (OSError, ValueError, TypeError, AttributeError):
             files_current = False
+    now = pd.Timestamp.now(tz="UTC") if now_utc is None else pd.Timestamp(now_utc)
+    now = now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
+    if now < pd.Timestamp("2027-03-20T00:00:00Z"):
+        raise ValueError("OOS evaluation is blocked until the frozen evaluation window has fully elapsed")
     if (preflight.get("preflight_pass") is not True
             or preflight.get("evaluator_may_run") is not True
             or not checks_valid
