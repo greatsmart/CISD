@@ -660,6 +660,7 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
             )
             files_current = (
                 manifest_hash == bindings["manifest_sha256"]
+                and manifest_metadata_valid
                 and reports_current and integrity_report_current and ledger_current
                 and ledger_coverage_matches and ledger_snapshot_counts_match
                 and coverage_valid and parity_valid
