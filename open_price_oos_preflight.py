@@ -418,6 +418,7 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         ledger_coverage_keys = (
             "complete_12_bar_windows", "incomplete_12_bar_windows",
             "complete_24_bar_windows", "incomplete_24_bar_windows",
+            "events_with_confirmation_bar",
         )
         ledger_coverage_matches = (
             isinstance(ledger_coverage, dict)
@@ -429,7 +430,9 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
             )
         )
         ledger_snapshot_counts_match = (
-            latest_entry.get("audit_snapshots_seen") == coverage.get("audit_snapshots_seen")
+            _positive_int(coverage.get("audit_snapshots_seen"))
+            and _nonnegative_int(coverage.get("complete_audit_snapshots"))
+            and latest_entry.get("audit_snapshots_seen") == coverage.get("audit_snapshots_seen")
             and latest_entry.get("complete_audit_snapshots") == coverage.get("complete_audit_snapshots")
             and latest_entry.get("incomplete_audit_snapshots")
                 == coverage.get("audit_snapshots_seen", 0) - coverage.get("complete_audit_snapshots", 0)
