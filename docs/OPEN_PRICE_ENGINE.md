@@ -527,7 +527,7 @@ python .\open_price_oos_manifest.py `
   --tester-build "<exact-mt5-build>" `
   --broker "<broker-name>" `
   --account-server "<demo-server-name>" `
-  --tester-period "2026-12-20 through 2027-03-19 UTC" `
+  --tester-period "2026-12-20T00:00:00Z/2027-03-19T23:59:59Z" `
   --test-model "Every tick based on real ticks" `
   --output ".\open_price_oos_evidence_manifest.json"
 ```
