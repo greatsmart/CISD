@@ -72,7 +72,9 @@ def build_progress_report(
     tails_complete = True
     for symbol in SYMBOLS:
         frame = m5_data.get(symbol)
-        if frame is None or frame.empty:
+        # Timestamp-only frames intentionally have zero columns; DataFrame.empty
+        # is therefore True even when their DatetimeIndex contains valid rows.
+        if frame is None or len(frame.index) == 0:
             m5_summary[symbol] = {
                 "rows": 0, "first_timestamp_utc": None,
                 "latest_timestamp_utc": None, "tail_complete": False,
