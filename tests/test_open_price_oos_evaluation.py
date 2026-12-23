@@ -110,6 +110,11 @@ def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
         },
         "evidence_bindings": {
             "manifest_sha256": "a" * 64,
+            "gate_reports": {
+                "integrity": {"path": "/reports/integrity.json", "sha256": "e" * 64},
+                "coverage": {"path": "/reports/coverage.json", "sha256": "f" * 64},
+                "parity": {"path": "/reports/parity.json", "sha256": "0" * 64},
+            },
             "audit_logs": {"/audit/1": "a" * 64, "/audit/2": "b" * 64, "/audit/3": "c" * 64},
             "ohlc_data": {
                 f"{symbol}:{timeframe}": "d" * 64
@@ -151,6 +156,11 @@ def _provenance_fixture(tmp_path):
         },
         "evidence_bindings": {
             "manifest_sha256": manifest_hash,
+            "gate_reports": {
+                "integrity": {"path": "/reports/integrity.json", "sha256": "e" * 64},
+                "coverage": {"path": "/reports/coverage.json", "sha256": "f" * 64},
+                "parity": {"path": "/reports/parity.json", "sha256": "0" * 64},
+            },
             "audit_logs": audit_hashes,
             "ohlc_data": ohlc_hashes,
         },
@@ -228,6 +238,11 @@ def test_evaluator_rejects_preflight_with_false_check_even_if_counts_claim_pass(
         },
         "evidence_bindings": {
             "manifest_sha256": "a" * 64,
+            "gate_reports": {
+                "integrity": {"path": "/reports/integrity.json", "sha256": "e" * 64},
+                "coverage": {"path": "/reports/coverage.json", "sha256": "f" * 64},
+                "parity": {"path": "/reports/parity.json", "sha256": "0" * 64},
+            },
             "audit_logs": {f"/audit/{i}": str(i) * 64 for i in range(1, 4)},
             "ohlc_data": {
                 f"{symbol}:{timeframe}": "d" * 64
