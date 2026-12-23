@@ -117,3 +117,17 @@ def test_coverage_rejects_unmatched_non_shadow_audit_snapshot():
     assert report["audit_snapshot_unresolved"][0]["reason"] == (
         "AUDIT_SNAPSHOT_CONFIRMATION_BAR_NOT_FOUND"
     )
+
+
+def test_coverage_passes_only_with_contiguous_24_bar_horizon():
+    audit = [_event("BTCUSD", "2026.12.20T00:05", "CISD_OPEN_PRICE_CISD_LONG_SHADOW")]
+    data = {
+        "EURUSD": _frame("2026-12-20 00:00", 30),
+        "XAUUSD": _frame("2026-12-20 00:00", 30),
+        "BTCUSD": _frame("2026-12-20 00:00", 26),
+    }
+    report = reconcile_coverage(audit, 1, data)
+    assert report["complete_12_bar_windows"] == 1
+    assert report["complete_24_bar_windows"] == 1
+    assert report["incomplete_24_bar_windows"] == 0
+    assert report["coverage_pass"] is True
