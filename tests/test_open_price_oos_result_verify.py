@@ -120,6 +120,10 @@ def test_result_verifier_recomputes_frozen_report_and_counts(tmp_path):
     assert result["classification"] == "INSUFFICIENT DATA"
     assert result["bootstrap_samples"] == 5000
     assert result["seed"] == 20261223
+    assert set(result["verified_artifact_sha256"]) == {
+        "result", "preflight", "provenance", "detail", "counts", "manifest"
+    }
+    assert result["verified_at_utc"] == POST_WINDOW_NOW.isoformat()
 
 
 def test_result_verifier_rejects_modified_published_classification(tmp_path):
