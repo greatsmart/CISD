@@ -429,7 +429,7 @@ Its bootstrap resamples global UTC event days and retains all symbols and both
 labels on each sampled day. The seed and 5,000-replicate default are frozen in
 the protocol.
 
-The evaluator requires both `--preflight` and `--provenance`. It verifies the detail CSV's SHA-256, checks that the event-study provenance uses the exact audit logs and M5 data bound by the successful preflight, and refuses to run unless every preflight check passed. It writes a JSON result and a per-symbol/label count CSV. It
+The evaluator requires both `--preflight` and `--provenance`. It verifies the detail CSV's SHA-256, checks that the event-study provenance uses the exact audit logs and M5 data bound by the successful preflight, and refuses to run unless every preflight check passed. It writes a JSON result and a per-symbol/label count CSV. The result embeds SHA-256 hashes for the manifest, preflight report, event-study provenance, detail CSV, counts CSV, audit logs and M5 inputs. It
 classifies the result as `INSUFFICIENT DATA` when the preregistered minimum
 counts or the 95% valid-bootstrap-replicate requirement are not met; otherwise
 it applies the exact +0.10 ATR, positive lower confidence bound and two-of-three
