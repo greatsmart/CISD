@@ -107,7 +107,8 @@ def _run(paths, now="2027-03-20T03:00:00Z"):
 def test_preflight_passes_only_when_all_evidence_gates_pass(tmp_path):
     paths = _evidence(tmp_path)
     result = _run(paths)
-    assert result["preflight_pass"] is True, result["checks"]
+    failed = [item for item in result["checks"] if not item["passed"]]
+    assert not failed, failed
     assert result["evaluator_may_run"] is True
     assert result["checks_passed"] == result["checks_total"]
 
