@@ -69,7 +69,7 @@ def test_coverage_flags_missing_confirmation_bar():
     assert report["unresolved"][0]["reason"] == "CONFIRMATION_BAR_NOT_FOUND"
 
 
-def test_coverage_does_not_count_noncontiguous_forward_bars_as_complete():
+def test_coverage_counts_next_available_bars_across_broker_session_gaps():
     audit = [_event("BTCUSD", "2026.12.20T00:05", "CISD_OPEN_PRICE_CISD_LONG_SHADOW")]
     frame = _frame("2026-12-20 00:00", 16)
     frame = frame.drop(pd.Timestamp("2026-12-20 00:25", tz="UTC"))
@@ -79,11 +79,12 @@ def test_coverage_does_not_count_noncontiguous_forward_bars_as_complete():
         "BTCUSD": frame,
     }
     report = reconcile_coverage(audit, 1, data)
-    assert report["complete_12_bar_windows"] == 0
-    assert report["incomplete_12_bar_windows"] == 1
+    assert report["complete_12_bar_windows"] == 1
+    assert report["incomplete_12_bar_windows"] == 0
     assert report["complete_24_bar_windows"] == 0
     assert report["incomplete_24_bar_windows"] == 1
-    assert report["event_coverage"][0]["forward_bars_available"] == 4
+    assert report["event_coverage"][0]["forward_bars_available"] == 15
+    assert len(report["event_coverage"][0]["session_gaps_within_24_bars"]) == 1
 
 
 def test_coverage_excludes_events_outside_frozen_oos_window():
@@ -257,4 +258,42 @@ def test_coverage_requires_reverse_audit_snapshot_for_every_m5_bar():
     assert report["matched_m5_audit_snapshots"] == 8
     assert report["missing_audit_snapshots"] == 1
     assert report["missing_audit_snapshot_samples"][0]["symbol"] == "XAUUSD"
+    assert report["coverage_pass"] is False
+
+
+
+def test_reverse_reconciliation_ignores_csv_bars_after_tester_audit_end():
+    data = {
+        "EURUSD": _frame("2026-12-20 00:00", 8),
+        "XAUUSD": _frame("2026-12-20 00:00", 8),
+        "BTCUSD": _frame("2026-12-20 00:00", 8),
+    }
+    audit = _audit_for_frames(data)
+    # Tester log ends at the fourth M5 close; CSV includes four later bars.
+    audit = [
+        item for item in audit
+        if pd.Timestamp(item["asof_utc"].replace(".", "-", 2).replace("T", " "))
+        <= pd.Timestamp("2026-12-20T00:20:00Z")
+    ]
+    report = reconcile_coverage(audit, len(audit), data)
+    assert report["expected_m5_audit_snapshots"] == 12
+    assert report["matched_m5_audit_snapshots"] == 12
+    assert report["missing_audit_snapshots"] == 0
+    assert report["m5_bars_after_audit_span"] == 12
+    assert report["coverage_pass"] is True
+
+
+def test_reverse_reconciliation_still_detects_missing_snapshot_inside_audit_span():
+    data = {
+        "EURUSD": _frame("2026-12-20 00:00", 5),
+        "XAUUSD": _frame("2026-12-20 00:00", 5),
+        "BTCUSD": _frame("2026-12-20 00:00", 5),
+    }
+    audit = _audit_for_frames(data)
+    audit = [
+        item for item in audit
+        if not (item["symbol"] == "XAUUSD" and item["asof_utc"] == "2026.12.20T00:10")
+    ]
+    report = reconcile_coverage(audit, len(audit), data)
+    assert report["missing_audit_snapshots"] == 1
     assert report["coverage_pass"] is False
