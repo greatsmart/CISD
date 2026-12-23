@@ -1,0 +1,56 @@
+import pandas as pd
+
+from open_price_event_study import build_event_study
+
+
+def test_event_study_uses_next_bar_and_direction_adjusted_excursions():
+    index = pd.date_range("2026-12-01 10:00", periods=6, freq="5min", tz="UTC")
+    m5 = pd.DataFrame({
+        "open":  [100, 101, 102, 103, 104, 105],
+        "high":  [101, 103, 104, 105, 106, 107],
+        "low":   [99, 100, 101, 102, 103, 104],
+        "close": [100, 102, 103, 104, 105, 106],
+    }, index=index)
+    asof = (index[0] + pd.Timedelta(minutes=5)).strftime("%Y.%m.%d %H:%M")
+    audit = [{
+        "symbol": "BTCUSD",
+        "asof_utc": asof,
+        "atr": "2",
+        "_tag_fields": {
+            "CISD_OPEN_PRICE_CISD_LONG_SHADOW": {
+                "direction": "LONG", "alignment": "ALIGNED", "state": "MIXED",
+                "score": "0.5", "directional_score": "0.5", "coverage": "1"
+            }
+        }
+    }]
+    detail, summary = build_event_study(audit, {"BTCUSD": {"M5": m5}}, horizons=(1, 2))
+    assert list(detail["horizon_m5_bars"]) == [1, 2]
+    assert detail.iloc[0]["event_close"] == 102
+    assert detail.iloc[0]["forward_close"] == 103
+    assert detail.iloc[0]["directional_return_atr"] == 0.5
+    assert detail.iloc[0]["mfe_atr"] == 1.0
+    assert detail.iloc[0]["mae_atr"] == 0.0
+    assert summary.iloc[0]["events"] == 1
+    assert bool(summary.iloc[0]["overlapping_events_possible"])
+
+
+def test_event_study_short_returns_are_direction_adjusted():
+    index = pd.date_range("2026-12-01 10:00", periods=4, freq="5min", tz="UTC")
+    m5 = pd.DataFrame({
+        "open": [100, 99, 98, 97], "high": [101, 100, 99, 98],
+        "low": [99, 97, 96, 95], "close": [100, 98, 97, 96],
+    }, index=index)
+    asof = (index[0] + pd.Timedelta(minutes=5)).strftime("%Y.%m.%d %H:%M")
+    audit = [{
+        "symbol": "EURUSD", "asof_utc": asof, "atr": "2",
+        "_tag_fields": {
+            "CISD_OPEN_PRICE_CISD_SHORT_SHADOW": {
+                "direction": "SHORT", "alignment": "OPPOSED", "state": "MIXED",
+                "score": "0.5", "directional_score": "-0.5", "coverage": "1"
+            }
+        }
+    }]
+    detail, _ = build_event_study(audit, {"EURUSD": {"M5": m5}}, horizons=(1,))
+    assert detail.iloc[0]["directional_return_atr"] == 0.5
+    assert detail.iloc[0]["mfe_atr"] == 0.5
+    assert detail.iloc[0]["mae_atr"] == 0.5
