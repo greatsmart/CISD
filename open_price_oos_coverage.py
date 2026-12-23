@@ -16,6 +16,8 @@ import pandas as pd
 from open_price_parity import load_ohlc, parse_audit_logs, _utc_timestamp
 
 HORIZON = 12
+EVAL_START = pd.Timestamp("2026-12-20T00:00:00Z")
+EVAL_END_EXCLUSIVE = pd.Timestamp("2027-03-20T00:00:00Z")
 SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
 SHADOW_TAGS = (
     ("CISD_OPEN_PRICE_CISD_LONG_SHADOW", "LONG"),
@@ -26,6 +28,7 @@ SHADOW_TAGS = (
 def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFrame]) -> dict:
     events = []
     unresolved = []
+    excluded_outside_evaluation_window = 0
     for item in audit:
         symbol = item["symbol"]
         tags = item.get("_tag_fields", {})
@@ -33,6 +36,9 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
             if tag not in tags:
                 continue
             event_time = _utc_timestamp(item["asof_utc"])
+            if event_time < EVAL_START or event_time >= EVAL_END_EXCLUSIVE:
+                excluded_outside_evaluation_window += 1
+                continue
             frame = m5_data.get(symbol)
             if frame is None:
                 unresolved.append({"symbol": symbol, "event_time_utc": event_time.isoformat(),
@@ -71,10 +77,13 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
         }
     return {
         "protocol": "CISD Open Price Engine Phase 6",
+        "evaluation_window_start_utc": EVAL_START.isoformat(),
+        "evaluation_window_end_exclusive_utc": EVAL_END_EXCLUSIVE.isoformat(),
         "primary_horizon_m5_bars": HORIZON,
         "audit_snapshots_seen": int(snapshots_seen),
         "complete_audit_snapshots": len(audit),
         "pre_fvg_shadow_events_reconciled": len(events) + len(unresolved),
+        "events_excluded_outside_evaluation_window": excluded_outside_evaluation_window,
         "events_with_confirmation_bar": len(events),
         "complete_12_bar_windows": len(complete_events),
         "incomplete_12_bar_windows": len(incomplete_events),
