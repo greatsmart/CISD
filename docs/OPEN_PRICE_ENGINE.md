@@ -336,6 +336,12 @@ python .\\open_price_event_study.py `
   --summary-output .\\open_price_event_study_summary.csv
 ```
 
+When the audit contains events in the frozen OOS interval (2026-12-20 through
+2027-03-19 UTC), the command also requires
+`--preflight .\\open_price_oos_preflight.json`. Development-period event
+studies remain available without this flag. The CLI blocks OOS outcome
+generation unless the evidence preflight has passed.
+
 This is deliberately an **event study, not strategy performance**. Pre-FVG
 events have not passed FVG, H1/H4, RR, probability, spread, exposure, risk or
 execution checks. Returns omit spread, commission, swap, slippage, entry
