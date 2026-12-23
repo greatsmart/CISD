@@ -129,9 +129,16 @@ def _provenance_fixture(tmp_path):
     detail.write_text("symbol,event_time_utc,direction,alignment,horizon_m5_bars,directional_return_atr\n", encoding="utf-8")
     detail_hash = hashlib.sha256(detail.read_bytes()).hexdigest()
     audit_hashes = {f"/evidence/audit_part{i}.log": f"audit{i}" for i in range(1, 4)}
-    ohlc_hashes = {f"{symbol}:M5": f"{symbol.lower()}hash"
-                   for symbol in ("EURUSD", "XAUUSD", "BTCUSD")}
-    manifest_hash = "manifest-hash"
+    ohlc_hashes = {
+        f"{symbol}:{timeframe}": f"{symbol.lower()}-{timeframe.lower()}-hash"
+        for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+        for timeframe in ("M5", "D1", "W1")
+    }
+    event_m5_hashes = {
+        f"{symbol}:M5": ohlc_hashes[f"{symbol}:M5"]
+        for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+    }
+    manifest_hash = "a" * 64
     preflight = {
         "preflight_pass": True, "evaluator_may_run": True,
         "checks_passed": 12, "checks_total": 12,
@@ -155,7 +162,7 @@ def _provenance_fixture(tmp_path):
         "horizons_m5_bars": [1, 3, 6, 12, 24],
         "inputs_sha256": {
             "audit_logs": audit_hashes,
-            "ohlc_data": ohlc_hashes,
+            "ohlc_data": event_m5_hashes,
         },
         "outputs_sha256": {
             "detail": {"path": str(detail.resolve()), "sha256": detail_hash},
