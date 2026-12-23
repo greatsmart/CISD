@@ -602,6 +602,8 @@ def main():
     parser.add_argument("--derived-tolerance", type=float, default=1e-6,
                         help="absolute tolerance for ATR and ATR-normalized distances")
     parser.add_argument("--output", type=Path, default=Path("open_price_parity.csv"))
+    parser.add_argument("--summary-json-output", type=Path,
+                        default=Path("open_price_parity_summary.json"))
     args = parser.parse_args()
     datasets = {}
     for spec in args.data:
@@ -638,6 +640,10 @@ def main():
             for spec in args.data
         },
     }
+    args.summary_json_output.parent.mkdir(parents=True, exist_ok=True)
+    args.summary_json_output.write_text(
+        json.dumps(summary, indent=2) + "\\n", encoding="utf-8"
+    )
     print(json.dumps(summary, indent=2))
     if totals["mismatches"]:
         raise SystemExit(1)
