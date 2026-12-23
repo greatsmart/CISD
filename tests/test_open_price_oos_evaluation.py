@@ -3,7 +3,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from open_price_oos_evaluation import (build_oos_evaluation, _require_passed_preflight, _require_valid_provenance, _validate_frozen_bootstrap)
+from open_price_oos_evaluation import (build_oos_evaluation, _require_passed_preflight, _require_valid_provenance, _validate_frozen_bootstrap, REQUIRED_PREFLIGHT_CHECKS)
 
 
 def _detail(days=30):
