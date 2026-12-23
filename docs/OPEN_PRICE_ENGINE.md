@@ -526,3 +526,35 @@ coverage, event completeness, raw/derived parity, or predictive value. Those
 remain separate gates. If a file changes, do not silently regenerate the
 manifest; investigate and reconcile the evidence set under the frozen
 protocol.
+
+
+### Phase 6 raw-event coverage reconciliation
+
+Before generating Phase 4 detail rows or running the frozen primary evaluator,
+run `open_price_oos_coverage.py` against the complete split audit logs and the
+same three broker M5 exports. This structural check counts every direction-
+specific pre-FVG shadow event in complete audit snapshots, verifies that its
+confirmation candle exists in the M5 index, and records whether 12 subsequent
+M5 bars are available. It explicitly counts complete and incomplete forward
+windows and reports unresolved events separately.
+
+Example:
+
+```powershell
+python .\\open_price_oos_coverage.py `
+  --audit-log .\\new_audit_part1.log `
+  --audit-log .\\new_audit_part2.log `
+  --audit-log .\\new_audit_part3.log `
+  --data "EURUSD:M5=.\\EURUSD_M5.csv" `
+  --data "XAUUSD:M5=.\\XAUUSD_M5.csv" `
+  --data "BTCUSD:M5=.\\BTCUSD_M5.csv" `
+  --json-output .\\open_price_oos_coverage.json
+```
+
+The tool uses timestamps and row availability only; it does not read OHLC
+prices, calculate forward returns, or inspect event outcomes. A non-zero exit
+code means at least one event could not be reconciled to its confirmation bar.
+Resolve missing history or timestamp issues before proceeding. Preserve the
+coverage report beside the manifest and parity reports. The Phase 6 evaluator
+must not be run until raw/derived parity passes and the coverage report
+accounts for all raw pre-FVG shadow events.
