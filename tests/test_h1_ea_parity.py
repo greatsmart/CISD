@@ -82,11 +82,21 @@ def test_h1_opposite_candle_poi_without_sweep_does_not_qualify():
 
 def test_h1_sweep_search_is_limited_to_configured_recent_closed_bars():
     frame = _h1_frame()
+    # The sweep is seven bars old. Later descending lows prevent it from
+    # becoming the selected swing, while their closes stay below the level.
     frame.loc[frame.index[-7], ["low", "close"]] = [89.0, 91.0]
+    for offset, low in zip((-6, -5, -4), (88.0, 87.0, 86.0)):
+        frame.loc[frame.index[offset], ["low", "close"]] = [low, 85.0]
     cfg = Config(h1_recent_sweep_bars=6)
     valid, level = _h1_liquidity_context(frame, 1, cfg)
     assert not valid
     assert np.isnan(level)
+    # Widening the explicit window to seven bars exposes the old reclaim.
+    valid, level = _h1_liquidity_context(
+        frame, 1, Config(h1_recent_sweep_bars=7)
+    )
+    assert valid
+    assert level == pytest.approx(90.0)
 
 
 def test_h1_requires_valid_direction_and_columns():
