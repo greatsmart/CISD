@@ -89,3 +89,20 @@ def test_ledger_rejects_non_object_jsonl_entry(tmp_path):
     path.write_text("[]\n", encoding="utf-8")
     with pytest.raises(ValueError, match="must be a JSON object"):
         verify_ledger(path)
+
+
+
+def test_ledger_rejects_non_object_progress_report():
+    with pytest.raises(ValueError, match="must be a JSON object"):
+        build_entry([])
+
+
+def test_ledger_rejects_malformed_symbol_tail_map(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    entry = build_entry(report())
+    entry["m5_timestamp_coverage_by_symbol"]["EURUSD"] = None
+    from open_price_oos_ledger import _entry_hash
+    entry["entry_sha256"] = _entry_hash(entry)
+    path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid EURUSD M5 tail"):
+        verify_ledger(path)
