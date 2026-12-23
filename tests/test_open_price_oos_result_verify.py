@@ -14,13 +14,14 @@ from open_price_oos_evaluation import (
     build_oos_evaluation,
 )
 from open_price_oos_result_verify import verify_oos_result
-from oos_test_support import evidence_files
+from oos_test_support import evidence_files, collection_ledger_binding
 
 POST_WINDOW_NOW = pd.Timestamp('2027-03-20T03:00:00Z')
 
 
 def _result_bundle(tmp_path):
     manifest_path, manifest_hash, gate_reports, audit_logs, ohlc_data, ohlc_paths = evidence_files(tmp_path)
+    ledger_binding = collection_ledger_binding(tmp_path, audit_logs, ohlc_data)
     preflight_path = tmp_path / "preflight.json"
     preflight = {
         "preflight_pass": True,
@@ -40,9 +41,14 @@ def _result_bundle(tmp_path):
             "manifest_path": str(manifest_path.resolve()),
             "manifest_sha256": manifest_hash,
             "gate_reports": gate_reports,
+            "collection_ledger": ledger_binding,
             "audit_logs": audit_logs,
             "ohlc_data": ohlc_data,
             "ohlc_paths": ohlc_paths,
+        },
+        "m5_latest_timestamps_utc": {
+            symbol: "2027-03-20T02:00:00+00:00"
+            for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
         },
     }
     preflight_path.write_text(json.dumps(preflight), encoding="utf-8")
