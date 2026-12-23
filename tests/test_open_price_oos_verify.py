@@ -28,6 +28,7 @@ def _fixture(tmp_path: Path):
             "open_price_oos_verify.py",
             "open_price_oos_preflight.py",
             "open_price_oos_result_verify.py",
+            "open_price_oos_ledger.py",
         )
     }
     logs = [file(f"audit_part{i}.log", f"log part {i}\n") for i in range(1, 4)]
@@ -55,7 +56,7 @@ def test_verifier_accepts_unchanged_complete_manifest(tmp_path):
     manifest_path, _, _ = _fixture(tmp_path)
     result = verify_manifest(manifest_path)
     assert result["integrity_pass"] is True
-    assert result["files_verified"] == 26
+    assert result["files_verified"] == 27
     assert result["failures"] == []
 
 
