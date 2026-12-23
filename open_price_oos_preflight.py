@@ -414,6 +414,26 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
                 == tails[symbol]
             for symbol in SYMBOLS
         )
+        ledger_coverage = latest_entry.get("coverage_window_counts", {})
+        ledger_coverage_keys = (
+            "complete_12_bar_windows", "incomplete_12_bar_windows",
+            "complete_24_bar_windows", "incomplete_24_bar_windows",
+        )
+        ledger_coverage_matches = (
+            isinstance(ledger_coverage, dict)
+            and all(
+                isinstance(coverage.get(key), int)
+                and not isinstance(coverage.get(key), bool)
+                and ledger_coverage.get(key) == coverage.get(key)
+                for key in ledger_coverage_keys
+            )
+        )
+        ledger_snapshot_counts_match = (
+            latest_entry.get("audit_snapshots_seen") == coverage.get("audit_snapshots_seen")
+            and latest_entry.get("complete_audit_snapshots") == coverage.get("complete_audit_snapshots")
+            and latest_entry.get("incomplete_audit_snapshots")
+                == coverage.get("audit_snapshots_seen", 0) - coverage.get("complete_audit_snapshots", 0)
+        )
         ledger_ok = (
             ledger_summary.get("integrity_pass") is True
             and _positive_int(ledger_summary.get("entries"))
@@ -427,6 +447,8 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
             and latest_entry.get("input_sha256", {}).get("audit_logs") == manifest_log_hashes
             and latest_entry.get("input_sha256", {}).get("m5_data") == manifest_m5_hashes
             and latest_tails_match
+            and ledger_coverage_matches
+            and ledger_snapshot_counts_match
             and not pd.isna(ledger_generated)
             and END_EXCLUSIVE <= ledger_generated <= now
         )
@@ -436,7 +458,7 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
           f"entries={ledger_summary.get('entries', 0)}, "
           f"chain_pass={ledger_summary.get('integrity_pass', False)}, "
           f"latest_hash={ledger_summary.get('last_entry_sha256')}, "
-          "latest snapshot must be READY_FOR_FINAL_GATES and bind the exact final audit/M5 hashes and tails")
+          "latest snapshot must be READY_FOR_FINAL_GATES and bind final hashes, tails, snapshot totals and coverage counters")
 
     coverage_inputs = coverage.get("input_sha256", {})
     parity_inputs = parity.get("input_sha256", {})
