@@ -199,3 +199,29 @@ broker bar availability, D1/W1 publication, or price precision) before
 changing either implementation. This harness does not yet compare ATR,
 distance/position, weighted score, crosses or reclaim states; those are the
 next gate after raw reference parity passes.
+
+## Phase 2 derived-context parity audit
+
+The MQL5 audit now emits two additional observational records per closed M5
+snapshot: `CISD_OPEN_PRICE_DERIVED` and `CISD_OPEN_PRICE_EVENTS`. The first
+contains M5 ATR(14), normalized directional score, coverage, context state,
+and each of the six reference levels' position and ATR distance. The second
+contains bitmasks for close-to-close crosses, bullish reclaims, and bearish
+reclaims. Bit positions follow this fixed order: weekly, daily, New York
+midnight, Asia, London, New York session.
+
+The parity harness joins these records with the three raw-reference records
+and compares the derived values with the Python engine on the same broker M5,
+D1 and W1 history. ATR and normalized distances use a separate absolute
+`--derived-tolerance` (default `1e-6`); raw prices continue to use
+`--price-tolerance`. Position integers, event masks, state labels and coverage
+are compared independently. Do not widen tolerances to suppress systematic
+differences. In particular, review ATR implementation/initialization and
+neutral-band boundary cases before accepting any mismatch.
+
+This is still diagnostic-only. The derived fields are not connected to
+`DetectSignal`, entry/exit logic, sizing, or risk permissions. The MQL5 ATR
+implementation must be verified against the Python exponential smoothing
+calculation on the exported history; a clean source compile is not evidence of
+numerical parity. A successful derived parity run is required before the
+Open Price context can be considered for any future strategy integration.
