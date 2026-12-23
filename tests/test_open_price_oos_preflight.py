@@ -201,10 +201,10 @@ def test_preflight_rejects_rehashed_parity_csv_with_invalid_match_flag(tmp_path)
     parity = json.loads(paths[3].read_text(encoding="utf-8"))
     output = Path(parity["output"])
     output.write_text(
-        "symbol,asof_utc,field,mql5,python,match,delta\\n"
-        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,UNKNOWN,0\\n"
+        "symbol,asof_utc,field,mql5,python,match,delta\n"
+        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,UNKNOWN,0\n"
         + "".join(
-            f"EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\\n"
+            f"EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\n"
             for _ in range(999)
         ),
         encoding="utf-8",
