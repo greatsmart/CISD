@@ -21,10 +21,14 @@ def _valid_progress(now_utc):
             "ohlc_required_through": "2027-03-20T02:00:00+00:00",
         },
         "collection_status": "COLLECTING",
+        "calendar_window_progress_pct": 4.2,
         "readiness_blockers": ["EVALUATION_WINDOW_NOT_ELAPSED"],
         "audit_snapshots_seen": 3,
         "complete_audit_snapshots": 3,
         "incomplete_audit_snapshots": 0,
+        "latest_audit_timestamp_by_symbol_utc": {
+            symbol: "2026-12-23T19:25:00+00:00" for symbol in SYMBOLS
+        },
         "pre_fvg_events_by_symbol_direction": {
             symbol: {"LONG": 1, "SHORT": 0} for symbol in SYMBOLS
         },
