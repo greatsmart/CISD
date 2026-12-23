@@ -104,9 +104,10 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     metadata_ok = all(bool(environment.get(k)) for k in
                       ("tester_build", "broker", "account_server", "tester_period", "test_model"))
     metadata_ok = metadata_ok and (
-        "2026-12-20" in str(environment.get("tester_period", ""))
-        and "2027-03-19" in str(environment.get("tester_period", ""))
-        and "real tick" in str(environment.get("test_model", "")).lower()
+        environment.get("tester_period")
+            == "2026-12-20T00:00:00Z/2027-03-19T23:59:59Z"
+        and str(environment.get("test_model", "")).strip().casefold()
+            == "every tick based on real ticks"
     )
     check("tester_metadata_present", metadata_ok,
           "tester build, broker, server, frozen date range and real-tick model must be populated")
