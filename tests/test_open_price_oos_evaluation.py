@@ -112,7 +112,7 @@ def _provenance_fixture(tmp_path):
     import json
 
     detail = tmp_path / "detail.csv"
-    detail.write_text("symbol,event_time_utc,direction,alignment,horizon_m5_bars,directional_return_atr\\n", encoding="utf-8")
+    detail.write_text("symbol,event_time_utc,direction,alignment,horizon_m5_bars,directional_return_atr\n", encoding="utf-8")
     detail_hash = hashlib.sha256(detail.read_bytes()).hexdigest()
     audit_hashes = {f"/evidence/audit_part{i}.log": f"audit{i}" for i in range(1, 4)}
     ohlc_hashes = {f"{symbol}:M5": f"{symbol.lower()}hash"
@@ -156,7 +156,7 @@ def test_evaluator_requires_provenance_bound_to_preflight_inputs(tmp_path):
 
 def test_evaluator_rejects_tampered_event_study_detail(tmp_path):
     paths = list(_provenance_fixture(tmp_path))
-    paths[2].write_text(paths[2].read_text() + "EURUSD,2027-01-01T00:00:00Z,LONG,ALIGNED,12,1.0\\n", encoding="utf-8")
+    paths[2].write_text(paths[2].read_text() + "EURUSD,2027-01-01T00:00:00Z,LONG,ALIGNED,12,1.0\n", encoding="utf-8")
     import pytest
     with pytest.raises(ValueError, match="provenance does not match"):
         _require_valid_provenance(*paths)
