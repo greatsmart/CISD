@@ -42,7 +42,7 @@ The frozen OOS evidence pipeline is implemented on
   snapshot. Duplicate OHLC timestamps are rejected.
 - The coverage CLI loads only M5 timestamp columns (no OHLC price values); a regression test runs it with timestamp-only CSVs to prevent accidental price-column dependencies. It reconciles every OOS audit
   snapshot to its confirmation candle and requires each pre-FVG shadow event
-  to have contiguous 12-bar primary and 24-bar maximum-horizon windows.
+  to have 12-bar primary and 24-bar maximum-horizon windows using subsequent available broker M5 candles; session/rollover pauses are reported but do not consume a bar.
 - The fail-closed preflight revalidates the actual coverage and parity report
   contents, source revisions, tester metadata, evidence hashes, all-symbol
   parity and the full M5 data tail through 2027-03-20 02:00 UTC. It also
@@ -701,7 +701,7 @@ verification report, the raw-event coverage report, and the raw/derived parity
 summary. It verifies the frozen window and source labels, pinned EA/Python
 revisions, tester metadata, integrity status, exact nine-file OHLC matrix,
 parity counts with zero mismatches, complete audit snapshots, zero unresolved
-events, and zero incomplete 12-bar primary and 24-bar maximum-horizon windows. Every OOS audit snapshot—not only snapshots containing a CISD shadow event—must also map to its exact M5 confirmation candle.
+events, and zero incomplete 12-bar primary and 24-bar maximum-horizon windows. Every OOS audit snapshot—not only snapshots containing a CISD shadow event—must map to its exact M5 confirmation candle. Reverse reconciliation is bounded to each symbol's observed tester-audit span; exported M5 bars after the tester's last audit snapshot are reported separately rather than misclassified as missing audit records.
 
 The parity summary separates raw-reference and derived-context comparisons,
 reports both categories for each of the three symbols, and includes SHA-256
