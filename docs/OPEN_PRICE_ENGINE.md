@@ -485,6 +485,26 @@ python .\\open_price_oos_evaluation.py `
 ```
 
 
+### Post-evaluation result verification
+
+After the evaluator has completed, independently verify the published result
+and count CSV with `open_price_oos_result_verify.py`. This tool rechecks the
+preflight and all manifest files, verifies every evidence-chain hash, reruns
+the frozen 5,000-sample/seed-20261223 evaluation from the detail CSV, and
+compares the recomputed result and cohort counts with the published artifacts.
+It reads outcomes and therefore must only be run after the untouched evaluation
+window has completed and the evaluator has been legitimately unblocked.
+
+```powershell
+python .\open_price_oos_result_verify.py `
+  --result .\open_price_oos_result.json `
+  --preflight .\open_price_oos_preflight.json `
+  --provenance .\open_price_event_study_provenance.json `
+  --detail .\open_price_event_study.csv `
+  --counts .\open_price_oos_counts.csv `
+  --json-output .\open_price_oos_result_verification.json
+```
+
 ### Phase 6 evidence-custody manifest
 
 Before the untouched evaluation run, create
