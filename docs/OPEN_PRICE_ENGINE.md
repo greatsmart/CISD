@@ -795,10 +795,12 @@ requested collection timestamp is unchanged. Changed logs or M5 exports
 produce a new ledger entry, subject to monotonic timestamp and M5-tail checks.
 
 The runner hashes inputs before and after parsing and rejects a cycle if any
-source file changes mid-run. It stages the new progress report, appends and
-verifies the ledger first, then atomically replaces the progress report. If
-ledger append fails, the last known-good progress report is preserved. The
-runner never parses OHLC prices or forward outcomes and always reports
+source file changes mid-run. It atomically publishes the progress report, then
+appends and verifies the ledger. If the append reports a failure, the runner
+restores the last known-good report. If the process is interrupted between
+publication and append, rerunning the same collection cycle safely completes
+the ledger append; the final evidence preflight still requires the report and
+ledger to agree. The runner never parses OHLC prices or forward outcomes and always reports
 `evaluator_authorized: false`. A collection status of
 `READY_FOR_FINAL_GATES` is not a substitute for final manifest, parity,
 coverage, integrity and preflight verification.
