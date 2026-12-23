@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from open_price_oos_evaluation import build_oos_evaluation
+from open_price_oos_evaluation import build_oos_evaluation, _require_passed_preflight
 
 
 def _detail(days=30):
@@ -76,3 +76,32 @@ def test_oos_evaluation_rejects_duplicate_primary_event_rows():
         assert "duplicate" in str(exc)
     else:
         raise AssertionError("duplicate primary event was accepted")
+
+
+def test_evaluator_preflight_gate_rejects_missing_or_failed_report(tmp_path):
+    import json
+    import pytest
+
+    missing = tmp_path / "missing.json"
+    with pytest.raises(ValueError, match="cannot be read"):
+        _require_passed_preflight(missing)
+
+    failed = tmp_path / "failed.json"
+    failed.write_text(json.dumps({
+        "preflight_pass": False, "evaluator_may_run": False,
+        "checks_passed": 8, "checks_total": 9,
+    }), encoding="utf-8")
+    with pytest.raises(ValueError, match="blocked"):
+        _require_passed_preflight(failed)
+
+
+def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
+    import json
+
+    passed = tmp_path / "passed.json"
+    report = {
+        "preflight_pass": True, "evaluator_may_run": True,
+        "checks_passed": 12, "checks_total": 12,
+    }
+    passed.write_text(json.dumps(report), encoding="utf-8")
+    assert _require_passed_preflight(passed) == report
