@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from open_price_oos_evaluation import build_oos_evaluation
 
@@ -45,7 +46,7 @@ def test_preregistered_evaluation_applies_window_nonoverlap_and_support_rule():
     assert report["minimum_evidence_met"] is True
     assert report["distinct_utc_event_days"] == 30
     assert report["primary_label_counts"] == {"ALIGNED": 90, "OPPOSED": 90}
-    assert report["equal_weight_aligned_minus_opposed_atr"] == 0.2
+    assert report["equal_weight_aligned_minus_opposed_atr"] == pytest.approx(0.2)
     assert report["positive_symbol_effects"] == 3
     assert report["bootstrap"]["valid_replicates_pct"] == 100.0
     assert len(counts) == 6
