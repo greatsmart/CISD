@@ -46,3 +46,18 @@ def test_coverage_flags_missing_confirmation_bar():
     assert report["unresolved_events"] == 1
     assert report["coverage_pass"] is False
     assert report["unresolved"][0]["reason"] == "CONFIRMATION_BAR_NOT_FOUND"
+
+
+def test_coverage_does_not_count_noncontiguous_forward_bars_as_complete():
+    audit = [_event("BTCUSD", "2026.12.20T00:05", "CISD_OPEN_PRICE_CISD_LONG_SHADOW")]
+    frame = _frame("2026-12-20 00:00", 16)
+    frame = frame.drop(pd.Timestamp("2026-12-20 00:25", tz="UTC"))
+    data = {
+        "EURUSD": _frame("2026-12-20 00:00", 20),
+        "XAUUSD": _frame("2026-12-20 00:00", 20),
+        "BTCUSD": frame,
+    }
+    report = reconcile_coverage(audit, 1, data)
+    assert report["complete_12_bar_windows"] == 0
+    assert report["incomplete_12_bar_windows"] == 1
+    assert report["event_coverage"][0]["forward_bars_available"] == 3
