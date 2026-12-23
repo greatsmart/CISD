@@ -251,6 +251,8 @@ def verify_ledger(path):
             entry = json.loads(line)
         except json.JSONDecodeError as exc:
             raise ValueError(f"invalid JSON on line {line_no}: {exc}") from exc
+        if not isinstance(entry, dict):
+            raise ValueError(f"ledger entry on line {line_no} must be a JSON object")
         if not _is_sha256(entry.get("entry_sha256")) or entry["entry_sha256"] != _entry_hash(entry):
             raise ValueError(f"entry SHA-256 mismatch on line {line_no}")
         _validate_ledger_entry(entry, line_no)
