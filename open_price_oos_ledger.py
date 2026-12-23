@@ -29,6 +29,8 @@ def _is_sha256(value):
     )
 
 def _validate_progress(report):
+    if not isinstance(report, dict):
+        raise ValueError("progress report must be a JSON object")
     if report.get("protocol") != "CISD Open Price Engine Phase 6" or report.get("report_type") != "collection_progress_only":
         raise ValueError("only CISD Phase 6 collection_progress_only reports are accepted")
     if report.get("outcome_values_read") is not False:
@@ -103,9 +105,15 @@ def verify_ledger(path):
         if entry.get("evaluator_authorized") is not False or entry.get("outcome_values_read") is not False:
             raise ValueError(f"entry {line_no} is not outcome-blind")
         _utc_datetime(entry.get("generated_at_utc"), f"collection timestamp on line {line_no}")
+        entry_tails = entry.get("m5_timestamp_coverage_by_symbol")
+        if not isinstance(entry_tails, dict) or set(entry_tails) != set(SYMBOLS):
+            raise ValueError(f"invalid per-symbol M5 tail map on line {line_no}")
         for symbol in SYMBOLS:
+            symbol_tail = entry_tails[symbol]
+            if not isinstance(symbol_tail, dict):
+                raise ValueError(f"invalid {symbol} M5 tail on line {line_no}")
             _utc_datetime(
-                entry.get("m5_timestamp_coverage_by_symbol", {}).get(symbol, {}).get("latest_timestamp_utc"),
+                symbol_tail.get("latest_timestamp_utc"),
                 f"{symbol} M5 tail on line {line_no}",
             )
         if entries:
