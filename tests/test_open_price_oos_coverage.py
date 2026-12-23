@@ -61,3 +61,20 @@ def test_coverage_does_not_count_noncontiguous_forward_bars_as_complete():
     assert report["complete_12_bar_windows"] == 0
     assert report["incomplete_12_bar_windows"] == 1
     assert report["event_coverage"][0]["forward_bars_available"] == 4
+
+
+def test_coverage_excludes_events_outside_frozen_oos_window():
+    audit = [
+        _event("EURUSD", "2026.12.19T23:55", "CISD_OPEN_PRICE_CISD_LONG_SHADOW"),
+        _event("EURUSD", "2026.12.20T00:05", "CISD_OPEN_PRICE_CISD_LONG_SHADOW"),
+        _event("EURUSD", "2027.03.20T00:00", "CISD_OPEN_PRICE_CISD_SHORT_SHADOW"),
+    ]
+    data = {
+        "EURUSD": _frame("2026-12-20 00:00", 20),
+        "XAUUSD": _frame("2026-12-20 00:00", 20),
+        "BTCUSD": _frame("2026-12-20 00:00", 20),
+    }
+    report = reconcile_coverage(audit, 3, data)
+    assert report["events_excluded_outside_evaluation_window"] == 2
+    assert report["pre_fvg_shadow_events_reconciled"] == 1
+    assert report["event_coverage"][0]["event_time_utc"].startswith("2026-12-20T00:05")
