@@ -475,3 +475,32 @@ def test_preflight_rejects_parity_csv_changed_after_summary_creation(tmp_path):
     paths[1].write_text(json.dumps(provenance), encoding="utf-8")
     with pytest.raises(ValueError, match="preflight report or evidence bindings are invalid"):
         _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
+
+
+def test_parity_gate_reconciles_mismatch_extract_to_full_parity_csv(tmp_path):
+    import hashlib
+    import json
+    from open_price_oos_evaluation import _parity_outputs_valid
+    parity_csv = tmp_path / "parity.csv"
+    mismatch_csv = tmp_path / "mismatches.csv"
+    parity_csv.write_text(
+        "symbol,asof_utc,field,mql5,python,match,delta\\n"
+        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\\n"
+        "EURUSD,2026-12-20T00:05,w1_status,MISSING,AVAILABLE,False,\\n",
+        encoding="utf-8",
+    )
+    mismatch_csv.write_text(
+        "symbol,asof_utc,field,mql5,python,match,delta\\n",
+        encoding="utf-8",
+    )
+    report = {
+        "output": str(parity_csv),
+        "mismatch_output": str(mismatch_csv),
+        "output_sha256": {
+            "parity_csv": hashlib.sha256(parity_csv.read_bytes()).hexdigest(),
+            "mismatch_csv": hashlib.sha256(mismatch_csv.read_bytes()).hexdigest(),
+        },
+        "mismatches": 0, "mismatch_rows": 0,
+        "mismatches_by_field": {}, "mismatches_by_symbol": {},
+    }
+    assert _parity_outputs_valid(report) is False
