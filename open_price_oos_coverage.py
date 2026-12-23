@@ -44,13 +44,19 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
                 unresolved.append({"symbol": symbol, "event_time_utc": event_time.isoformat(),
                                    "direction": direction, "reason": "CONFIRMATION_BAR_NOT_FOUND"})
                 continue
-            available = max(0, len(frame) - pos - 1)
+            available = 0
+            expected = event_time
+            for bar_time in frame.index[pos + 1:pos + HORIZON + 1]:
+                expected += pd.Timedelta(minutes=5)
+                if bar_time != expected:
+                    break
+                available += 1
             events.append({
                 "symbol": symbol,
                 "event_time_utc": event_time.isoformat(),
                 "direction": direction,
-                "forward_bars_available": min(available, HORIZON),
-                "primary_window_complete": available >= HORIZON,
+                "forward_bars_available": available,
+                "primary_window_complete": available == HORIZON,
             })
 
     complete_events = [e for e in events if e["primary_window_complete"]]
