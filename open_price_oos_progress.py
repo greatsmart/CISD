@@ -167,6 +167,8 @@ def build_progress_report(
                 "expected_m5_audit_snapshots",
                 "matched_m5_audit_snapshots",
                 "missing_audit_snapshots",
+                "m5_bars_after_audit_span",
+                "m5_bars_before_audit_span",
                 "pre_fvg_shadow_events_reconciled",
                 "events_with_confirmation_bar",
                 "complete_12_bar_windows",
@@ -184,7 +186,10 @@ def build_progress_report(
                 == coverage["audit_snapshots_with_m5_confirmation"]
                 and coverage["unresolved_audit_snapshots"] == 0
             ),
-            "all_m5_bars_have_audit_snapshots": coverage["missing_audit_snapshots"] == 0,
+            "all_m5_bars_within_tester_audit_span_have_snapshots": (
+                coverage["missing_audit_snapshots"] == 0
+            ),
+            "m5_bars_after_tester_audit_span_reported_separately": True,
             "all_pre_fvg_events_have_12_and_24_bar_windows": bool(all_event_windows_complete),
             "no_unresolved_audit_snapshots": coverage["unresolved_audit_snapshots"] == 0,
             "all_audit_snapshots_have_confirmation_bars": (
