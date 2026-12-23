@@ -233,6 +233,13 @@ def main():
             preflight_report.get("evidence_bindings", {}).get("manifest_sha256")
             if preflight_report else None
         ),
+        "preflight_report": (
+            {
+                "path": str(args.preflight.expanduser().resolve()),
+                "sha256": _sha256_file(args.preflight),
+            }
+            if preflight_report is not None and args.preflight is not None else None
+        ),
     }
     args.provenance_output.parent.mkdir(parents=True, exist_ok=True)
     args.provenance_output.write_text(
