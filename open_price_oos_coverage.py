@@ -108,15 +108,67 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
                     break
                 available += 1
                 expected += pd.Timedelta(minutes=5)
+            next_position = pos + 1 + available
+            next_available = (
+                frame.index[next_position].isoformat()
+                if next_position < len(frame.index) else None
+            )
             events.append({
                 "symbol": symbol,
                 "event_time_utc": event_time.isoformat(),
                 "direction": direction,
                 "forward_bars_available": available,
+                "next_expected_bar_open_utc": expected.isoformat(),
+                "next_available_bar_open_utc": next_available,
+                "window_gap_reason": (
+                    None if available >= MAX_HORIZON
+                    else "M5_EXPORT_TAIL_EXHAUSTED" if next_available is None
+                    else "MISSING_M5_TIMESTAMP_BEFORE_NEXT_AVAILABLE_BAR"
+                ),
                 "primary_window_complete": available >= HORIZON,
                 "secondary_24_bar_window_complete": available >= MAX_HORIZON,
             })
 
+    # Reverse reconciliation: every exported M5 candle closing inside the
+    # frozen evaluation window must have exactly one complete audit snapshot.
+    # Audit timestamps are M5 candle close times; CSV index values are opens.
+    m5_snapshot_coverage = {}
+    missing_audit_snapshot_samples = []
+    for symbol in SYMBOLS:
+        frame = m5_data.get(symbol)
+        expected_closes = []
+        if frame is not None:
+            expected_closes = [
+                stamp + pd.Timedelta(minutes=5)
+                for stamp in frame.index
+                if EVAL_START <= stamp + pd.Timedelta(minutes=5) < EVAL_END_EXCLUSIVE
+            ]
+        matched = [
+            stamp for stamp in expected_closes
+            if (symbol, stamp) in audit_snapshot_keys
+        ]
+        missing = [
+            stamp for stamp in expected_closes
+            if (symbol, stamp) not in audit_snapshot_keys
+        ]
+        m5_snapshot_coverage[symbol] = {
+            "m5_bars_closing_in_evaluation_window": len(expected_closes),
+            "matching_audit_snapshots": len(matched),
+            "missing_audit_snapshots": len(missing),
+            "first_missing_asof_utc": missing[0].isoformat() if missing else None,
+            "last_missing_asof_utc": missing[-1].isoformat() if missing else None,
+        }
+        for stamp in missing[:10]:
+            missing_audit_snapshot_samples.append({
+                "symbol": symbol,
+                "asof_utc": stamp.isoformat(),
+                "reason": "M5_BAR_HAS_NO_AUDIT_SNAPSHOT",
+            })
+
+    missing_audit_snapshots = sum(
+        values["missing_audit_snapshots"]
+        for values in m5_snapshot_coverage.values()
+    )
     complete_events = [e for e in events if e["primary_window_complete"]]
     incomplete_events = [e for e in events if not e["primary_window_complete"]]
     complete_24_events = [e for e in events if e["secondary_24_bar_window_complete"]]
@@ -144,6 +196,17 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
         "audit_snapshots_with_m5_confirmation": audit_snapshots_with_confirmation,
         "unresolved_audit_snapshots": len(audit_snapshot_unresolved),
         "audit_snapshot_unresolved": audit_snapshot_unresolved,
+        "m5_snapshot_coverage_by_symbol": m5_snapshot_coverage,
+        "expected_m5_audit_snapshots": sum(
+            values["m5_bars_closing_in_evaluation_window"]
+            for values in m5_snapshot_coverage.values()
+        ),
+        "matched_m5_audit_snapshots": sum(
+            values["matching_audit_snapshots"]
+            for values in m5_snapshot_coverage.values()
+        ),
+        "missing_audit_snapshots": missing_audit_snapshots,
+        "missing_audit_snapshot_samples": missing_audit_snapshot_samples,
         "events_with_confirmation_bar": len(events),
         "complete_12_bar_windows": len(complete_events),
         "incomplete_12_bar_windows": len(incomplete_events),
@@ -161,6 +224,7 @@ def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFra
             and len(events) == len(complete_events) + len(incomplete_events)
             and len(incomplete_events) == 0
             and len(incomplete_24_events) == 0
+            and missing_audit_snapshots == 0
         ),
         "interpretation": "Structural event/window coverage only; no OHLC prices, forward returns, or outcomes were read.",
     }
