@@ -70,6 +70,28 @@ def _parse_data(value: str) -> tuple[str, str, str]:
 
 
 
+
+def _read_text_auto(path: Path) -> str:
+    raw = path.read_bytes()
+    if raw.startswith(bytes.fromhex("fffe")) or raw.startswith(bytes.fromhex("feff")):
+        return raw.decode("utf-16", errors="replace")
+    if raw.startswith(bytes.fromhex("efbbbf")):
+        return raw.decode("utf-8-sig", errors="replace")
+    if bytes([0]) in raw[:128] and len(raw) % 2 == 0:
+        return raw.decode("utf-16-le", errors="replace")
+    return raw.decode("utf-8", errors="replace")
+
+
+def _validate_compile_report(path: Path) -> None:
+    text = _read_text_auto(path)
+    matches = re.findall(
+        r"\b0\s+errors?\s*,\s*0\s+warnings?\b",
+        text, re.IGNORECASE,
+    )
+    if len(matches) != 1:
+        raise ValueError("compile_report must contain exactly one '0 errors, 0 warnings' result")
+
+
 def _validate_preregistration(path: Path) -> None:
     try:
         protocol = json.loads(path.read_text(encoding="utf-8"))
@@ -172,10 +194,7 @@ def build_manifest(*, ea_source: Path, ea_binary: Path, compile_report: Path,
         raise ValueError(f"data matrix must contain exactly 9 symbol/timeframe files; missing={missing_data}, extra={extra_data}")
     if ea_binary.suffix.casefold() != ".ex5" or ea_binary.stat().st_size <= 0:
         raise ValueError("ea_binary must be a non-empty compiled .ex5 file")
-    compile_text = compile_report.read_text(encoding="utf-8-sig", errors="replace")
-    compile_matches = re.findall(r"\b0\s+errors?\s*,\s*0\s+warnings?\b", compile_text, re.IGNORECASE)
-    if len(compile_matches) != 1:
-        raise ValueError("compile_report must contain exactly one '0 errors, 0 warnings' result")
+    _validate_compile_report(compile_report)
     if not re.fullmatch(r"[0-9a-fA-F]{40}", ea_commit):
         raise ValueError("ea_commit must be a full 40-character Git commit SHA")
     if not re.fullmatch(r"[0-9a-fA-F]{40}", python_commit):
