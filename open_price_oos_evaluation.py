@@ -682,6 +682,17 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
 
 def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
                               detail_path: Path, now_utc=None) -> tuple[dict, dict]:
+    # Reject path aliases before opening any of the three evaluator inputs.
+    try:
+        input_paths = {
+            Path(preflight_path).expanduser().resolve(),
+            Path(provenance_path).expanduser().resolve(),
+            Path(detail_path).expanduser().resolve(),
+        }
+    except (OSError, TypeError, ValueError) as exc:
+        raise ValueError(f"event-study evidence paths are invalid: {exc}") from exc
+    if len(input_paths) != 3:
+        raise ValueError("event-study evidence paths must be distinct")
     preflight = _require_passed_preflight(preflight_path, now_utc=now_utc)
     try:
         provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
