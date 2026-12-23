@@ -172,21 +172,21 @@ def test_parser_joins_optional_derived_records_with_raw_snapshot(tmp_path):
         "CISD_OPEN_PRICE_CORE symbol=EURUSD asof_utc=2026.10.25 08:00 "
         "m5_close=1.1 d1_open=1.09 d1_time_utc=2026.10.25 00:00 "
         "d1_status=AVAILABLE w1_open=1.08 w1_time_utc=2026.10.19 00:00 "
-        "w1_status=AVAILABLE\\n"
+        "w1_status=AVAILABLE\n"
         "CISD_OPEN_PRICE_SESSIONS_A symbol=EURUSD asof_utc=2026.10.25 08:00 "
         "ny_midnight=1.095 ny_midnight_time_utc=2026.10.25 04:00 "
         "ny_midnight_status=AVAILABLE asia=1.096 asia_time_utc=2026.10.24 15:00 "
-        "asia_status=AVAILABLE\\n"
+        "asia_status=AVAILABLE\n"
         "CISD_OPEN_PRICE_SESSIONS_B symbol=EURUSD asof_utc=2026.10.25 08:00 "
         "london=1.1 london_time_utc=2026.10.25 08:00 london_status=AVAILABLE "
-        "new_york=0 new_york_time_utc=NA new_york_status=NOT_YET_OPEN\\n"
+        "new_york=0 new_york_time_utc=NA new_york_status=NOT_YET_OPEN\n"
         "CISD_OPEN_PRICE_DERIVED symbol=EURUSD asof_utc=2026.10.25 08:00 "
         "atr=0.001 score=0.5 coverage=1 state=BULLISH_ALIGNED weekly_pos=1 "
         "daily_pos=1 ny_midnight_pos=1 asia_pos=1 london_pos=1 new_york_pos=0 "
         "weekly_dist=1 daily_dist=1 ny_midnight_dist=1 asia_dist=1 "
-        "london_dist=1 new_york_dist=0\\n"
+        "london_dist=1 new_york_dist=0\n"
         "CISD_OPEN_PRICE_EVENTS symbol=EURUSD asof_utc=2026.10.25 08:00 "
-        "crossed_mask=0 bullish_reclaim_mask=0 bearish_reclaim_mask=0\\n",
+        "crossed_mask=0 bullish_reclaim_mask=0 bearish_reclaim_mask=0\n",
         encoding="utf-8",
     )
     records, seen = parse_audit_log(log)
