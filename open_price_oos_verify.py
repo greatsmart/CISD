@@ -221,6 +221,14 @@ def main() -> None:
     args = parser.parse_args()
     try:
         result = verify_manifest(args.manifest)
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        protected_paths = {args.manifest.expanduser().resolve()}
+        protected_paths.update(
+            Path(record["path"]).expanduser().resolve()
+            for _, record in _records(manifest)
+        )
+        if args.json_output.expanduser().resolve() in protected_paths:
+            parser.error("integrity report output must not overwrite the manifest or any evidence input")
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         parser.error(str(exc))
     args.json_output.parent.mkdir(parents=True, exist_ok=True)
