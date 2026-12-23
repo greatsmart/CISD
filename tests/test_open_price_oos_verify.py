@@ -38,7 +38,7 @@ def _fixture(tmp_path: Path):
         symbol_specs=specs, protocol=protocol, ea_commit="a" * 40,
         python_commit="b" * 40, tester_build="MT5 build 0000",
         broker="Demo Broker", account_server="Demo-Server",
-        tester_period="frozen OOS period", test_model="real ticks",
+        tester_period="2026-12-20 through 2027-03-19 UTC", test_model="real ticks",
     )
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
