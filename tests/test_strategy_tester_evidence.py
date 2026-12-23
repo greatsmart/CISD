@@ -141,3 +141,13 @@ def test_failed_scenario_is_reported_as_test_failure(tmp_path):
     result = validate_evidence(payload, tmp_path)
     assert result["valid"] is True
     assert result["disposition"] == "TEST_FAILURES"
+
+
+
+def test_invalid_or_reversed_tester_date_window_is_rejected(tmp_path):
+    payload, _ = _valid_payload(tmp_path)
+    payload["tester"]["date_from"] = "2026-12-20"
+    payload["tester"]["date_to"] = "2026-12-01"
+    result = validate_evidence(payload, tmp_path)
+    assert result["disposition"] == "INVALID_EVIDENCE"
+    assert any("must not be after" in error for error in result["errors"])
