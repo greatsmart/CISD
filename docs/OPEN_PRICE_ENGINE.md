@@ -6,13 +6,22 @@ The Open Price Engine remains observational. It does not accept or reject
 signals and does not modify entry, stop, target, sizing, portfolio risk,
 pending-order lifecycle, or execution.
 
-The corrected Phase 3 parity run reported 250,748 comparisons, 250,746 matches
-and 2 mismatches. The currently checked-in `open_price_parity.csv` contains
-497,482 comparison rows marked as matching, but it has no corresponding
-committed JSON summary binding those rows to the exact audit logs and OHLC
-hashes. It is not accepted as the current gate evidence. A fresh parity run
-must retain both the CSV and its JSON summary from the same invocation, with
-zero raw and derived mismatches for every symbol.
+The paired 2026-12-23 development-data parity run is now retained as
+`open_price_parity_20261223.csv`,
+`open_price_parity_summary_20261223.json`, and
+`open_price_mismatches_20261223.csv`. Its summary reports 12,986/12,986
+complete audit snapshots and 497,482/497,482 matching comparisons: 246,734
+raw-reference and 250,748 derived-context comparisons, with zero mismatches
+overall and per symbol. The mismatch-only CSV is header-only. The JSON binds
+both output CSVs by SHA-256:
+- Full parity CSV: `66d23cc4297ffbcb82e7e223b2e6cf0f0f0808c200bf36046bb926d6ba20c2a5`
+- Mismatch CSV: `88333a8fceb6eb1bae0d5ad30919d112eb9ff813eb2d2290e06c3d91e2970a9e`
+
+This closes the raw/derived parity comparison for this December development
+dataset. It is not the frozen Phase 6 evaluation-period evidence: the OOS
+window remains 2026-12-20 through 2027-03-19 UTC, and the OOS evidence manifest,
+coverage and preflight must bind their own matching evaluation-period inputs
+before outcome evaluation is allowed.
 
 ### Phase 6 engineering implementation
 
