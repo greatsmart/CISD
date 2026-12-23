@@ -168,3 +168,11 @@ def test_manifest_accepts_utf16_metaeditor_compile_report(tmp_path):
     fixture[7].write_bytes("0 errors, 0 warnings".encode("utf-16"))
     manifest = _build(tuple(fixture))
     assert manifest["ea_artifacts"]["compile_report"]["size_bytes"] > 0
+
+
+def test_manifest_rejects_unpinned_extra_python_source(tmp_path):
+    fixture = _fixture(tmp_path)
+    sources = dict(fixture[1])
+    sources["unreviewed_helper.py"] = fixture[1]["open_price_engine.py"]
+    with pytest.raises(ValueError, match="exact frozen set"):
+        _build(fixture, sources=sources)
