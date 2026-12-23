@@ -89,7 +89,7 @@ def _evidence(tmp_path):
         parity_rows.append(
             f"{symbol},2026-12-20T00:00,m5_close,1.1,1.1,True,0"
         )
-    parity_csv.write_text("\\n".join(parity_rows) + "\\n", encoding="utf-8")
+    parity_csv.write_text("\n".join(parity_rows) + "\n", encoding="utf-8")
     mismatch_csv.write_text(
         "symbol,asof_utc,field,mql5,python,match,delta\n",
         encoding="utf-8",
@@ -185,8 +185,8 @@ def test_preflight_blocks_tampered_full_parity_csv(tmp_path):
     paths = list(_evidence(tmp_path))
     parity = json.loads(paths[3].read_text(encoding="utf-8"))
     Path(parity["output"]).write_text(
-        "symbol,asof_utc,field,mql5,python,match,delta\\n"
-        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.2,False,-0.1\\n",
+        "symbol,asof_utc,field,mql5,python,match,delta\n"
+        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.2,False,-0.1\n",
         encoding="utf-8",
     )
     result = _run(paths)
@@ -200,8 +200,8 @@ def test_preflight_blocks_tampered_mismatch_extract(tmp_path):
     paths = list(_evidence(tmp_path))
     parity = json.loads(paths[3].read_text(encoding="utf-8"))
     Path(parity["mismatch_output"]).write_text(
-        "symbol,asof_utc,field,mql5,python,match,delta\\n"
-        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.2,False,-0.1\\n",
+        "symbol,asof_utc,field,mql5,python,match,delta\n"
+        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.2,False,-0.1\n",
         encoding="utf-8",
     )
     result = _run(paths)
