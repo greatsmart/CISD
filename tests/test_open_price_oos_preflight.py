@@ -1,0 +1,134 @@
+import json
+from pathlib import Path
+
+import pandas as pd
+
+from open_price_oos_preflight import evaluate_preflight
+
+
+def _write_json(path: Path, value):
+    path.write_text(json.dumps(value), encoding="utf-8")
+    return path
+
+
+def _evidence(tmp_path):
+    data = {}
+    for symbol in ("EURUSD", "XAUUSD", "BTCUSD"):
+        for timeframe in ("M5", "D1", "W1"):
+            path = tmp_path / f"{symbol}_{timeframe}.csv"
+            if timeframe == "M5":
+                path.write_text(
+                    "timestamp,open,high,low,close\\n"
+                    "2027-03-20T02:00:00Z,1,1,1,1\\n",
+                    encoding="utf-8",
+                )
+            else:
+                path.write_text(
+                    "timestamp,open,high,low,close\\n"
+                    "2027-03-20T00:00:00Z,1,1,1,1\\n",
+                    encoding="utf-8",
+                )
+            data[f"{symbol}:{timeframe}"] = {"path": str(path)}
+    manifest = {
+        "manifest_schema": "cisd-open-price-oos-evidence-v1",
+        "protocol": {"evaluation_window_utc": {
+            "start": "2026-12-20T00:00:00Z",
+            "end": "2027-03-19T23:59:59Z",
+            "ohlc_required_through": "2027-03-20T02:00:00Z",
+        }},
+        "revisions": {"ea_commit": "abc123", "python_commit": "def456"},
+        "tester_environment": {
+            "tester_build": "build", "broker": "broker", "account_server": "demo",
+            "tester_period": "2026-12-20 through 2027-03-19 UTC",
+            "test_model": "Every tick based on real ticks",
+        },
+        "sources": {"python": {
+            name: {} for name in (
+                "open_price_engine.py", "open_price_parity.py",
+                "open_price_event_study.py", "open_price_oos_evaluation.py",
+            )
+        }},
+        "ohlc_data": data,
+    }
+    manifest_path = _write_json(tmp_path / "manifest.json", manifest)
+    integrity_path = _write_json(tmp_path / "integrity.json", {
+        "integrity_pass": True, "files_verified": 17, "failures": [],
+    })
+    coverage_path = _write_json(tmp_path / "coverage.json", {
+        "coverage_pass": True, "audit_snapshots_seen": 100,
+        "complete_audit_snapshots": 100, "unresolved_events": 0,
+        "incomplete_12_bar_windows": 0, "pre_fvg_shadow_events_reconciled": 20,
+        "events_with_confirmation_bar": 20,
+    })
+    parity_path = _write_json(tmp_path / "parity.json", {
+        "audit_snapshots_seen": 100, "audit_snapshots_complete": 100,
+        "comparisons": 1000, "matches": 1000, "mismatches": 0,
+    })
+    return manifest_path, integrity_path, coverage_path, parity_path
+
+
+def _run(paths, now="2027-03-20T03:00:00Z"):
+    return evaluate_preflight(
+        manifest_path=paths[0], integrity_path=paths[1],
+        coverage_path=paths[2], parity_path=paths[3],
+        now_utc=pd.Timestamp(now),
+    )
+
+
+def test_preflight_passes_only_when_all_evidence_gates_pass(tmp_path):
+    paths = _evidence(tmp_path)
+    result = _run(paths)
+    assert result["preflight_pass"] is True
+    assert result["evaluator_may_run"] is True
+    assert result["checks_passed"] == result["checks_total"]
+
+
+def test_preflight_blocks_before_evaluation_window_is_complete(tmp_path):
+    paths = _evidence(tmp_path)
+    result = _run(paths, now="2027-03-19T23:59:59Z")
+    assert result["preflight_pass"] is False
+    assert result["evaluator_may_run"] is False
+    failed = {item["check"] for item in result["checks"] if not item["passed"]}
+    assert "evaluation_window_elapsed" in failed
+
+
+def test_preflight_blocks_parity_mismatches(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text())
+    parity["mismatches"] = 1
+    paths[3] = _write_json(tmp_path / "parity.json", parity)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_and_derived_parity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_incomplete_event_windows(tmp_path):
+    paths = list(_evidence(tmp_path))
+    coverage = json.loads(paths[2].read_text())
+    coverage["incomplete_12_bar_windows"] = 1
+    coverage["coverage_pass"] = False
+    paths[2] = _write_json(tmp_path / "coverage.json", coverage)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_event_coverage" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_short_m5_tail(tmp_path):
+    paths = list(_evidence(tmp_path))
+    manifest = json.loads(paths[0].read_text())
+    csv_path = Path(manifest["ohlc_data"]["BTCUSD:M5"]["path"])
+    csv_path.write_text(
+        "timestamp,open,high,low,close\\n"
+        "2027-03-20T01:55:00Z,1,1,1,1\\n",
+        encoding="utf-8",
+    )
+    paths[0] = _write_json(tmp_path / "manifest.json", manifest)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "BTCUSD_m5_tail" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
