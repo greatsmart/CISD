@@ -445,3 +445,61 @@ python .\\open_price_oos_evaluation.py `
   --bootstrap-samples 5000 `
   --seed 20261223
 ```
+
+
+### Phase 6 evidence-custody manifest
+
+Before the untouched evaluation run, create
+`open_price_oos_evidence_manifest.json` with
+`open_price_oos_manifest.py`. The utility records SHA-256 hashes and byte
+sizes for the EA source, the four frozen Python research/evaluation modules,
+the preregistration JSON, broker symbol-specification export, all nine
+EURUSD/XAUUSD/BTCUSD M5/D1/W1 OHLC files, and each split tester audit log.
+It also records the EA/Python commit IDs and tester/broker metadata.
+
+Example PowerShell invocation (replace paths and metadata with the exact
+artifacts from the frozen run):
+
+```powershell
+python .\open_price_oos_manifest.py `
+  --ea-source ".\CISD_Master_EA.mq5" `
+  --source "open_price_engine.py=.\open_price_engine.py" `
+  --source "open_price_parity.py=.\open_price_parity.py" `
+  --source "open_price_event_study.py=.\open_price_event_study.py" `
+  --source "open_price_oos_evaluation.py=.\open_price_oos_evaluation.py" `
+  --audit-log ".\new_audit_part1.log" `
+  --audit-log ".\new_audit_part2.log" `
+  --audit-log ".\new_audit_part3.log" `
+  --data "EURUSD:M5=.\EURUSD_M5.csv" `
+  --data "EURUSD:D1=.\EURUSD_D1.csv" `
+  --data "EURUSD:W1=.\EURUSD_W1.csv" `
+  --data "XAUUSD:M5=.\XAUUSD_M5.csv" `
+  --data "XAUUSD:D1=.\XAUUSD_D1.csv" `
+  --data "XAUUSD:W1=.\XAUUSD_W1.csv" `
+  --data "BTCUSD:M5=.\BTCUSD_M5.csv" `
+  --data "BTCUSD:D1=.\BTCUSD_D1.csv" `
+  --data "BTCUSD:W1=.\BTCUSD_W1.csv" `
+  --symbol-specs ".\broker_symbol_specs.json" `
+  --ea-commit "<frozen-ea-commit>" `
+  --python-commit "<frozen-python-commit>" `
+  --tester-build "<exact-mt5-build>" `
+  --broker "<broker-name>" `
+  --account-server "<demo-server-name>" `
+  --tester-period "2026-12-20 through 2027-03-19 UTC" `
+  --test-model "Every tick based on real ticks" `
+  --output ".\open_price_oos_evidence_manifest.json"
+```
+
+The manifest builder requires the complete 3-symbol × 3-timeframe data matrix,
+at least three distinct split audit logs, all four named Python modules,
+the EA source, symbol specifications and non-empty run metadata. It hashes
+raw file bytes and does not inspect OHLC values, parse shadow outcomes, run
+parity, or invoke the OOS evaluator. Preserve the manifest alongside the
+original evidence files; do not regenerate it after changing any input.
+A changed hash means the evidence set is different and must be reconciled
+before evaluation.
+
+This is an integrity/custody record, not proof that the tester run is valid
+or that parity has passed. Complete the frozen period, confirm data coverage
+through 2027-03-20 02:00 UTC, verify complete audit records and raw/derived
+parity, and only then consider running the preregistered evaluator.
