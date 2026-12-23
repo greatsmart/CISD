@@ -92,8 +92,12 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     check("tester_metadata_present", metadata_ok,
           "tester build, broker, server, period and model must all be populated")
     check("manifest_integrity", integrity.get("integrity_pass") is True
-          and not integrity.get("failures"),
-          f"verified={integrity.get('files_verified')}, failures={len(integrity.get('failures', []))}")
+          and not integrity.get("failures")
+          and isinstance(integrity.get("files_verified"), int)
+          and integrity.get("files_verified", 0) > 0
+          and integrity.get("files_checked") == integrity.get("files_verified"),
+          f"verified={integrity.get('files_verified')}/{integrity.get('files_checked')}, "
+          f"failures={len(integrity.get('failures', []))}")
 
     data_records = manifest.get("ohlc_data", {})
     expected_keys = {f"{s}:{tf}" for s in SYMBOLS for tf in TIMEFRAMES}
@@ -131,11 +135,21 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         and parity.get("matches") == parity.get("comparisons")
         and parity.get("mismatches") == 0
     )
+    parity_complete = parity_complete and (
+        isinstance(parity.get("raw_comparisons"), int)
+        and parity.get("raw_comparisons", 0) > 0
+        and isinstance(parity.get("derived_comparisons"), int)
+        and parity.get("derived_comparisons", 0) > 0
+        and parity.get("raw_mismatches") == 0
+        and parity.get("derived_mismatches") == 0
+        and parity.get("raw_comparisons", 0) + parity.get("derived_comparisons", 0)
+            == parity.get("comparisons")
+    )
     check("raw_and_derived_parity",
           parity_complete,
           f"snapshots={parity.get('audit_snapshots_complete')}/{parity.get('audit_snapshots_seen')}, "
-          f"comparisons={parity.get('matches')}/{parity.get('comparisons')}, "
-          f"mismatches={parity.get('mismatches')}")
+          f"raw={parity.get('raw_comparisons')} comparisons/{parity.get('raw_mismatches')} mismatches, "
+          f"derived={parity.get('derived_comparisons')} comparisons/{parity.get('derived_mismatches')} mismatches")
 
     coverage_ok = (
         coverage.get("coverage_pass") is True
@@ -184,16 +198,13 @@ def main() -> None:
                         help="JSON-captured summary from open_price_parity.py")
     parser.add_argument("--broker-gmt-offset", type=int, default=None,
                         help="Broker UTC offset for naive CSV timestamps; omit if CSV timestamps are UTC")
-    parser.add_argument("--as-of-utc", type=str, default=None,
-                        help="Optional deterministic clock override for tests/review; ISO-8601")
     parser.add_argument("--output", type=Path, default=Path("open_price_oos_preflight.json"))
     args = parser.parse_args()
     try:
-        as_of = pd.Timestamp(args.as_of_utc) if args.as_of_utc else None
         result = evaluate_preflight(
             manifest_path=args.manifest, integrity_path=args.integrity,
             coverage_path=args.coverage, parity_path=args.parity,
-            now_utc=as_of, broker_gmt_offset=args.broker_gmt_offset,
+            broker_gmt_offset=args.broker_gmt_offset,
         )
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
         parser.error(str(exc))
