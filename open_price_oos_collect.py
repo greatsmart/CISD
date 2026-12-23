@@ -77,13 +77,16 @@ def run_collection_cycle(
     broker_gmt_offset: int | None = None,
     now_utc: pd.Timestamp | None = None,
 ) -> dict:
-    if not audit_logs:
-        raise ValueError("at least one split audit log is required")
+    if len(audit_logs) < 3:
+        raise ValueError("at least three split audit-log files are required")
     if set(data_files) != set(SYMBOLS):
         raise ValueError(f"exactly one M5 CSV is required for each of {SYMBOLS}")
     resolved_audits = [path.expanduser().resolve(strict=True) for path in audit_logs]
     if len(set(resolved_audits)) != len(resolved_audits):
         raise ValueError("duplicate audit-log paths are not allowed")
+    audit_hashes = {str(path): _sha256(path) for path in resolved_audits}
+    if len(set(audit_hashes.values())) != len(audit_hashes):
+        raise ValueError("split audit-log files must have distinct contents")
     resolved_data = {
         symbol: path.expanduser().resolve(strict=True)
         for symbol, path in data_files.items()
@@ -108,7 +111,7 @@ def run_collection_cycle(
         audit, snapshots_seen, m5_data, now_utc=now_utc
     )
     report["input_sha256"] = {
-        "audit_logs": {str(path): _sha256(path) for path in resolved_audits},
+        "audit_logs": audit_hashes,
         "m5_data": {
             f"{symbol}:M5": _sha256(resolved_data[symbol])
             for symbol in SYMBOLS
