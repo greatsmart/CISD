@@ -19,10 +19,30 @@ def _audit(symbol="EURUSD", stamp="2026.12.20T00:05"):
     }]
 
 
+
+
+def _complete_audit(data, event_symbol="EURUSD", event_stamp=None):
+    rows = []
+    for symbol, frame in data.items():
+        for stamp in frame.index:
+            asof = stamp + pd.Timedelta(minutes=5)
+            tags = {}
+            if symbol == event_symbol and event_stamp == asof:
+                tags["CISD_OPEN_PRICE_CISD_LONG_SHADOW"] = {"direction": "LONG"}
+            rows.append({
+                "symbol": symbol,
+                "asof_utc": asof.strftime("%Y.%m.%dT%H:%M"),
+                "_tag_fields": tags,
+            })
+    return rows
+
 def test_progress_report_is_collecting_and_never_authorizes_evaluation():
     data = {symbol: _frame("2026-12-20T00:00:00Z", 40) for symbol in SYMBOLS}
+    audit = _complete_audit(
+        data, event_stamp=pd.Timestamp("2026-12-20T00:05:00Z")
+    )
     report = build_progress_report(
-        _audit(), 1, data, now_utc=pd.Timestamp("2027-01-15T00:00:00Z")
+        audit, len(audit), data, now_utc=pd.Timestamp("2027-01-15T00:00:00Z")
     )
     assert report["collection_status"] == "COLLECTING"
     assert report["calendar_window_progress_pct"] > 0
@@ -35,8 +55,11 @@ def test_progress_report_is_collecting_and_never_authorizes_evaluation():
 def test_progress_report_ready_status_requires_elapsed_window_and_complete_tails():
     start = pd.Timestamp("2027-03-19T23:50:00Z")
     data = {symbol: _frame(start, 27) for symbol in SYMBOLS}
+    audit = _complete_audit(
+        data, event_stamp=pd.Timestamp("2027-03-19T23:55:00Z")
+    )
     report = build_progress_report(
-        _audit(stamp="2027.03.19T23:55"), 1, data,
+        audit, len(audit), data,
         now_utc=pd.Timestamp("2027-03-20T03:00:00Z"),
     )
     assert report["readiness_blockers"] == [], {"blockers": report["readiness_blockers"], "m5": report["m5_timestamp_coverage_by_symbol"], "required": report["evaluation_window_utc"]["ohlc_required_through"]}
@@ -49,8 +72,11 @@ def test_progress_report_ready_status_requires_elapsed_window_and_complete_tails
 def test_progress_report_flags_incomplete_audit_and_never_claims_ready():
     start = pd.Timestamp("2027-03-19T23:50:00Z")
     data = {symbol: _frame(start, 27) for symbol in SYMBOLS}
+    audit = _complete_audit(
+        data, event_stamp=pd.Timestamp("2027-03-19T23:55:00Z")
+    )
     report = build_progress_report(
-        _audit(stamp="2027.03.19T23:55"), 2, data,
+        audit, len(audit) + 1, data,
         now_utc=pd.Timestamp("2027-03-20T03:00:00Z"),
     )
     assert report["collection_status"] == "EVIDENCE_INCOMPLETE"
@@ -61,8 +87,11 @@ def test_progress_report_flags_incomplete_audit_and_never_claims_ready():
 def test_progress_report_requires_full_24_bar_windows_for_final_collection_status():
     start = pd.Timestamp("2027-03-19T23:50:00Z")
     data = {symbol: _frame(start, 15) for symbol in SYMBOLS}
+    audit = _complete_audit(
+        data, event_stamp=pd.Timestamp("2027-03-19T23:55:00Z")
+    )
     report = build_progress_report(
-        _audit(stamp="2027.03.19T23:55"), 1, data,
+        audit, len(audit), data,
         now_utc=pd.Timestamp("2027-03-20T03:00:00Z"),
     )
     assert report["collection_status"] == "EVIDENCE_INCOMPLETE"
