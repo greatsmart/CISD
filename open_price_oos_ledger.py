@@ -251,14 +251,14 @@ def verify_ledger(path):
             entry = json.loads(line)
         except json.JSONDecodeError as exc:
             raise ValueError(f"invalid JSON on line {line_no}: {exc}") from exc
+        if not _is_sha256(entry.get("entry_sha256")) or entry["entry_sha256"] != _entry_hash(entry):
+            raise ValueError(f"entry SHA-256 mismatch on line {line_no}")
         _validate_ledger_entry(entry, line_no)
         if entry["sequence"] != len(entries) + 1:
             raise ValueError(f"sequence mismatch on line {line_no}")
         previous_hash = entries[-1]["entry_sha256"] if entries else None
         if entry["previous_entry_sha256"] != previous_hash:
             raise ValueError(f"previous hash mismatch on line {line_no}")
-        if entry["entry_sha256"] != _entry_hash(entry):
-            raise ValueError(f"entry SHA-256 mismatch on line {line_no}")
         if entries:
             previous = entries[-1]
             if _utc_datetime(entry["generated_at_utc"], "collection timestamp") <= _utc_datetime(
