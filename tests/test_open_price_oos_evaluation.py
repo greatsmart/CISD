@@ -586,10 +586,10 @@ def test_parity_gate_requires_full_csv_row_count_to_match_summary(tmp_path):
     parity_csv = tmp_path / "parity.csv"
     mismatch_csv = tmp_path / "mismatches.csv"
     parity_csv.write_text(
-        "symbol,field,match\\nEURUSD,m5_close,True\\n",
+        "symbol,field,match\nEURUSD,m5_close,True\n",
         encoding="utf-8",
     )
-    mismatch_csv.write_text("symbol,field,match\\n", encoding="utf-8")
+    mismatch_csv.write_text("symbol,field,match\n", encoding="utf-8")
     report = {
         "output": str(parity_csv),
         "mismatch_output": str(mismatch_csv),
@@ -609,8 +609,8 @@ def test_parity_gate_rejects_outputs_that_overwrite_source_evidence(tmp_path):
 
     parity_csv = tmp_path / "parity.csv"
     mismatch_csv = tmp_path / "mismatches.csv"
-    parity_csv.write_text("symbol,field,match\\nEURUSD,m5_close,True\\n", encoding="utf-8")
-    mismatch_csv.write_text("symbol,field,match\\n", encoding="utf-8")
+    parity_csv.write_text("symbol,field,match\nEURUSD,m5_close,True\n", encoding="utf-8")
+    mismatch_csv.write_text("symbol,field,match\n", encoding="utf-8")
     report = {
         "output": str(parity_csv),
         "mismatch_output": str(mismatch_csv),
