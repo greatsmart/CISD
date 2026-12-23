@@ -102,6 +102,20 @@ def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
     report = {
         "preflight_pass": True, "evaluator_may_run": True,
         "checks_passed": 12, "checks_total": 12,
+        "evaluation_window_utc": {
+            "start_inclusive": "2026-12-20T00:00:00+00:00",
+            "end_exclusive": "2027-03-20T00:00:00+00:00",
+            "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+        },
+        "evidence_bindings": {
+            "manifest_sha256": "a" * 64,
+            "audit_logs": {"/audit/1": "a", "/audit/2": "b", "/audit/3": "c"},
+            "ohlc_data": {
+                f"{symbol}:{timeframe}": "hash"
+                for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
+                for timeframe in ("M5", "D1", "W1")
+            },
+        },
     }
     passed.write_text(json.dumps(report), encoding="utf-8")
     assert _require_passed_preflight(passed) == report
@@ -121,6 +135,11 @@ def _provenance_fixture(tmp_path):
     preflight = {
         "preflight_pass": True, "evaluator_may_run": True,
         "checks_passed": 12, "checks_total": 12,
+        "evaluation_window_utc": {
+            "start_inclusive": "2026-12-20T00:00:00+00:00",
+            "end_exclusive": "2027-03-20T00:00:00+00:00",
+            "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+        },
         "evidence_bindings": {
             "manifest_sha256": manifest_hash,
             "audit_logs": audit_hashes,
