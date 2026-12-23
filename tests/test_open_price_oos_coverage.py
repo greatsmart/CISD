@@ -31,7 +31,7 @@ def test_coverage_counts_complete_and_incomplete_windows_without_outcomes():
     assert report["complete_12_bar_windows"] == 1
     assert report["incomplete_12_bar_windows"] == 1
     assert report["events_by_symbol"]["EURUSD"]["events_seen"] == 2
-    assert report["coverage_pass"] is True
+    assert report["coverage_pass"] is False
     assert "forward returns" in report["interpretation"]
 
 
@@ -78,3 +78,16 @@ def test_coverage_excludes_events_outside_frozen_oos_window():
     assert report["events_excluded_outside_evaluation_window"] == 2
     assert report["pre_fvg_shadow_events_reconciled"] == 1
     assert report["event_coverage"][0]["event_time_utc"].startswith("2026-12-20T00:05")
+
+
+def test_coverage_fails_when_audit_snapshots_are_incomplete():
+    audit = [_event("EURUSD", "2026.12.20T00:05", "CISD_OPEN_PRICE_CISD_LONG_SHADOW")]
+    data = {
+        "EURUSD": _frame("2026-12-20 00:00", 20),
+        "XAUUSD": _frame("2026-12-20 00:00", 20),
+        "BTCUSD": _frame("2026-12-20 00:00", 20),
+    }
+    report = reconcile_coverage(audit, 2, data)
+    assert report["complete_audit_snapshots"] == 1
+    assert report["audit_snapshots_seen"] == 2
+    assert report["coverage_pass"] is False
