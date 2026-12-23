@@ -538,7 +538,7 @@ python .\open_price_oos_manifest.py `
 
 The manifest builder requires the complete 3-symbol × 3-timeframe data matrix,
 at least three distinct split audit logs, and all eight named Python pipeline modules (engine, parity, event study, evaluator, coverage, manifest, verifier and preflight),
-the EA source, symbol specifications and non-empty run metadata. It hashes
+the EA source, compiled `.ex5` binary, zero-warning MetaEditor compile report, symbol specifications and non-empty run metadata. It records the Python implementation, pandas/numpy versions and timezone search paths automatically. It hashes
 raw file bytes and does not inspect OHLC values, parse shadow outcomes, run
 parity, or invoke the OOS evaluator. Preserve the manifest alongside the
 original evidence files; do not regenerate it after changing any input.
