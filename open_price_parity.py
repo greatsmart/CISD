@@ -53,6 +53,14 @@ DERIVED_TAGS = {
         "bullish_reclaim_mask": "bullish_reclaim_mask",
         "bearish_reclaim_mask": "bearish_reclaim_mask",
     },
+    "CISD_OPEN_PRICE_SIGNAL_SHADOW": {
+        "direction": "direction", "score": "score",
+        "directional_score": "directional_score", "coverage": "coverage",
+        "state": "state", "alignment": "alignment",
+        "crossed_mask": "crossed_mask",
+        "bullish_reclaim_mask": "bullish_reclaim_mask",
+        "bearish_reclaim_mask": "bearish_reclaim_mask",
+    },
 }
 ALL_TAGS = {**TAGS, **DERIVED_TAGS}
 FIELD_RE = re.compile(r"([A-Za-z0-9_]+)=([^\s]+)")
@@ -432,6 +440,57 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": field, "mql5": mql, "python": py,
                              "match": ok, "delta": None})
+        if "CISD_OPEN_PRICE_SIGNAL_SHADOW" in item and symbol in derived_history:
+            derived = _expected_derived_snapshot(
+                symbol, datasets, asof, expected, derived_history[symbol]
+            )
+            direction_text = item.get("direction", "NA")
+            direction = 1 if direction_text == "LONG" else (-1 if direction_text == "SHORT" else 0)
+            directional_score = direction * derived["score"] if direction and derived["score"] is not None else None
+            if derived["state"] == "TRANSITIONING":
+                alignment = "TRANSITIONING"
+            elif derived["state"] == "INSUFFICIENT_DATA":
+                alignment = "INSUFFICIENT"
+            elif directional_score is None:
+                alignment = "INSUFFICIENT"
+            elif directional_score >= derived_config.min_directional_score:
+                alignment = "ALIGNED"
+            elif directional_score <= -derived_config.min_directional_score:
+                alignment = "OPPOSED"
+            else:
+                alignment = "NON_DIRECTIONAL"
+            expected_shadow = {
+                "score": derived["score"], "directional_score": directional_score,
+                "coverage": derived["coverage"], "state": derived["state"],
+                "alignment": alignment,
+                "crossed_mask": derived["crossed_mask"],
+                "bullish_reclaim_mask": derived["bullish_reclaim_mask"],
+                "bearish_reclaim_mask": derived["bearish_reclaim_mask"],
+            }
+            for field, py in expected_shadow.items():
+                mql = item.get(field, "NA")
+                if field in {"score", "directional_score", "coverage"}:
+                    ok = _price_matches(mql, py, derived_tolerance)
+                    try:
+                        delta = float(mql) - float(py) if py is not None else None
+                    except (TypeError, ValueError):
+                        delta = None
+                elif field.endswith("_mask"):
+                    try:
+                        ok = int(mql) == int(py)
+                    except (TypeError, ValueError):
+                        ok = False
+                    delta = None
+                else:
+                    ok, delta = mql == py, None
+                rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
+                             "field": "signal_shadow_" + field, "mql5": mql,
+                             "python": py, "match": ok, "delta": delta})
+            mql_direction_ok = direction_text in {"LONG", "SHORT"}
+            rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
+                         "field": "signal_shadow_direction", "mql5": direction_text,
+                         "python": direction_text if mql_direction_ok else "INVALID",
+                         "match": mql_direction_ok, "delta": None})
         if len(rows) >= 50000:
             flush_rows()
     flush_rows()
