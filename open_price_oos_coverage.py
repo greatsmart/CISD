@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from open_price_parity import load_ohlc, parse_audit_logs, _utc_timestamp
+from open_price_parity import parse_audit_logs, _utc_timestamp
 
 HORIZON = 12
 MAX_HORIZON = 24
@@ -26,6 +26,29 @@ SHADOW_TAGS = (
     ("CISD_OPEN_PRICE_CISD_LONG_SHADOW", "LONG"),
     ("CISD_OPEN_PRICE_CISD_SHORT_SHADOW", "SHORT"),
 )
+
+
+def load_m5_timestamps(path: Path) -> pd.DataFrame:
+    """Load only the timestamp column; never read OHLC price columns."""
+    header = pd.read_csv(path, nrows=0)
+    lookup = {str(column).lower(): column for column in header.columns}
+    time_col = next(
+        (lookup[key] for key in ("timestamp", "time", "date", "datetime") if key in lookup),
+        None,
+    )
+    if time_col is None:
+        raise ValueError(f"{path}: no timestamp/time/date/datetime column")
+    values = pd.read_csv(path, usecols=[time_col])[time_col]
+    timestamps = pd.to_datetime(values, errors="raise")
+    if timestamps.dt.tz is None:
+        timestamps = timestamps.dt.tz_localize("UTC")
+    else:
+        timestamps = timestamps.dt.tz_convert("UTC")
+    index = pd.DatetimeIndex(timestamps).sort_values()
+    if index.has_duplicates:
+        duplicate = index[index.duplicated()].unique()[0]
+        raise ValueError(f"{path}: duplicate M5 timestamps found (first={duplicate})")
+    return pd.DataFrame(index=index)
 
 
 def reconcile_coverage(audit, snapshots_seen: int, m5_data: dict[str, pd.DataFrame]) -> dict:
