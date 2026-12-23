@@ -322,7 +322,12 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
                 raise ValueError("full parity CSV is missing symbol/field/match columns")
             if chunk.empty:
                 continue
-            flags = chunk["match"].astype(str).str.strip().str.casefold().isin({"true", "1"})
+            normalized_flags = chunk["match"].astype(str).str.strip().str.casefold()
+            if not normalized_flags.isin({"true", "false", "1", "0"}).all():
+                raise ValueError("full parity CSV contains an invalid match flag")
+            if chunk[["symbol", "field"]].isna().any().any():
+                raise ValueError("full parity CSV contains blank symbol or field values")
+            flags = normalized_flags.isin({"true", "1"})
             full_rows += len(chunk)
             failed = chunk.loc[~flags]
             full_mismatches += len(failed)
@@ -333,7 +338,12 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         mismatch_frame = pd.read_csv(mismatch_path)
         if not required_columns.issubset(mismatch_frame.columns):
             raise ValueError("mismatch-only CSV is missing symbol/field/match columns")
-        mismatch_flags = mismatch_frame["match"].astype(str).str.strip().str.casefold().isin({"true", "1"})
+        mismatch_normalized_flags = mismatch_frame["match"].astype(str).str.strip().str.casefold()
+        if not mismatch_normalized_flags.isin({"true", "false", "1", "0"}).all():
+            raise ValueError("mismatch-only CSV contains an invalid match flag")
+        if mismatch_frame[["symbol", "field"]].isna().any().any():
+            raise ValueError("mismatch-only CSV contains blank symbol or field values")
+        mismatch_flags = mismatch_normalized_flags.isin({"true", "1"})
         if bool(mismatch_flags.any()):
             raise ValueError("mismatch-only CSV contains a passing comparison")
         mismatch_fields = {
