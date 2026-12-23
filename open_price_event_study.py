@@ -15,6 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 from open_price_parity import load_ohlc, parse_audit_logs, _utc_timestamp
+from open_price_oos_evaluation import _require_passed_preflight
 
 DEFAULT_HORIZONS = (1, 3, 6, 12, 24)
 OOS_START = pd.Timestamp("2026-12-20T00:00:00Z")
@@ -130,16 +131,7 @@ def _require_preflight_for_oos_events(audit, preflight_path: Path | None) -> Non
         return None
     if preflight_path is None:
         raise ValueError("OOS event-study output blocked: provide a successful --preflight report")
-    try:
-        report = json.loads(preflight_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"preflight report cannot be read: {exc}") from exc
-    if (not isinstance(report, dict)
-            or report.get("preflight_pass") is not True
-            or report.get("evaluator_may_run") is not True
-            or report.get("checks_passed") != report.get("checks_total")):
-        raise ValueError("OOS event-study output blocked: fail-closed preflight has not passed")
-    return report
+    return _require_passed_preflight(preflight_path)
 
 
 def _sha256_file(path: Path) -> str:
