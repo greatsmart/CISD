@@ -44,7 +44,7 @@ def _evidence(tmp_path):
         "revisions": {"ea_commit": "a" * 40, "python_commit": "b" * 40},
         "tester_environment": {
             "tester_build": "build", "broker": "broker", "account_server": "demo",
-            "tester_period": "2026-12-20 through 2027-03-19 UTC",
+            "tester_period": "2026-12-20T00:00:00Z/2027-03-19T23:59:59Z",
             "test_model": "Every tick based on real ticks",
         },
         "sources": {"python": {
@@ -281,5 +281,17 @@ def test_preflight_rejects_boolean_snapshot_counts(tmp_path):
     result = _run(paths)
     assert result["preflight_pass"] is False
     assert "raw_and_derived_parity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_rejects_non_exact_tester_period(tmp_path):
+    paths = list(_evidence(tmp_path))
+    manifest = json.loads(paths[0].read_text())
+    manifest["tester_environment"]["tester_period"] = "2026-12-20 to 2027-03-19"
+    paths[0] = _write_json(tmp_path / "manifest.json", manifest)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "tester_metadata_present" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
