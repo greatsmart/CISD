@@ -64,12 +64,14 @@ A successful evidence validator is a research/engineering gate only. It does not
 After the exact MetaEditor artifacts exist, create and verify the build manifest:
 
 ```powershell
+$commit = (git rev-parse HEAD).Trim()
+$metaEditorBuild = "5555" # replace with the actual MetaEditor build number
 python mql5_build_evidence.py --create `
   --source .\\CISD_Master_EA.mq5 `
   --binary .\\CISD_Master_EA.ex5 `
   --compile-log .\\metaeditor_compile.log `
-  --commit <FULL_40_CHARACTER_COMMIT_SHA> `
-  --metaeditor-build <BUILD_NUMBER> `
+  --commit $commit `
+  --metaeditor-build $metaEditorBuild `
   --output .\\evidence\\mql5_build_evidence.json
 
 python mql5_build_evidence.py --verify .\\evidence\\mql5_build_evidence.json
