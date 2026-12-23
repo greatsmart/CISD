@@ -50,3 +50,20 @@ def test_ledger_rejects_nonmonotonic_collection_timestamp(tmp_path):
     progress.write_text(json.dumps(report()),encoding="utf-8"); append_progress(progress,ledger)
     progress.write_text(json.dumps(report("2026-12-23T19:29:00+00:00")),encoding="utf-8")
     with pytest.raises(ValueError,match="timestamp did not advance"): append_progress(progress,ledger)
+
+
+
+def test_ledger_does_not_append_identical_input_snapshot_twice(tmp_path):
+    progress = tmp_path / "progress.json"
+    ledger = tmp_path / "ledger.jsonl"
+    progress.write_text(json.dumps(report()), encoding="utf-8")
+    first = append_progress(progress, ledger)
+    progress.write_text(
+        json.dumps(report("2026-12-24T19:30:00+00:00")),
+        encoding="utf-8",
+    )
+    second = append_progress(progress, ledger)
+    assert first["appended"] is True
+    assert second["appended"] is False
+    assert second["sequence"] == 1
+    assert verify_ledger(ledger)["entries"] == 1
