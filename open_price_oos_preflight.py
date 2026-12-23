@@ -434,7 +434,7 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
             },
             "collection_ledger": {
                 "path": str(ledger_path.expanduser().resolve()),
-                "sha256": hashlib.sha256(ledger_path.read_bytes()).hexdigest(),
+                "sha256": hashlib.sha256(ledger_path.read_bytes()).hexdigest() if ledger_path.is_file() else None,
                 "entries": ledger_summary.get("entries", 0),
                 "last_entry_sha256": ledger_summary.get("last_entry_sha256"),
             },
