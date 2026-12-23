@@ -1,0 +1,52 @@
+import json
+import pytest
+from open_price_oos_ledger import append_progress, build_entry, verify_ledger
+
+SYMBOLS=("EURUSD","XAUUSD","BTCUSD")
+
+def report(generated="2026-12-23T19:30:00+00:00",tail="2026-12-23T19:25:00+00:00"):
+    return {
+      "protocol":"CISD Open Price Engine Phase 6","report_type":"collection_progress_only",
+      "generated_at_utc":generated,"evaluation_window_utc":{"start_inclusive":"2026-12-20T00:00:00+00:00"},
+      "collection_status":"COLLECTING","calendar_window_progress_pct":4.2,
+      "audit_snapshots_seen":100,"complete_audit_snapshots":100,"incomplete_audit_snapshots":0,
+      "latest_audit_timestamp_by_symbol_utc":{s:tail for s in SYMBOLS},
+      "pre_fvg_events_by_symbol_direction":{s:{"LONG":2,"SHORT":1} for s in SYMBOLS},
+      "m5_timestamp_coverage_by_symbol":{s:{"rows":1000,"latest_timestamp_utc":tail,"tail_complete":False} for s in SYMBOLS},
+      "coverage_window_counts":{"complete_12_bar_windows":60},
+      "readiness_blockers":["EVALUATION_WINDOW_NOT_ELAPSED"],
+      "evaluator_authorized":False,"outcome_values_read":False,
+      "input_sha256":{"audit_logs":{"tester.log":"a"*64},
+        "m5_data":{f"{s}:M5":str(i)*64 for i,s in enumerate(SYMBOLS,1)}}
+    }
+
+def test_ledger_appends_hash_chained_outcome_blind_snapshots(tmp_path):
+    progress=tmp_path/"progress.json"; ledger=tmp_path/"ledger.jsonl"
+    progress.write_text(json.dumps(report()),encoding="utf-8")
+    assert append_progress(progress,ledger)["sequence"]==1
+    progress.write_text(json.dumps(report("2026-12-24T19:30:00+00:00","2026-12-24T19:25:00+00:00")),encoding="utf-8")
+    assert append_progress(progress,ledger)["sequence"]==2
+    result=verify_ledger(ledger)
+    assert result["integrity_pass"] and result["entries"]==2
+
+def test_ledger_detects_tampered_entry(tmp_path):
+    path=tmp_path/"ledger.jsonl"
+    path.write_text(json.dumps(build_entry(report()))+"\n",encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace("COLLECTING","EVIDENCE_INCOMPLETE"),encoding="utf-8")
+    with pytest.raises(ValueError,match="SHA-256 mismatch"): verify_ledger(path)
+
+def test_ledger_rejects_m5_tail_regression(tmp_path):
+    progress=tmp_path/"progress.json"; ledger=tmp_path/"ledger.jsonl"
+    progress.write_text(json.dumps(report()),encoding="utf-8"); append_progress(progress,ledger)
+    progress.write_text(json.dumps(report("2026-12-24T19:30:00+00:00","2026-12-22T23:55:00+00:00")),encoding="utf-8")
+    with pytest.raises(ValueError,match="M5 tail regressed"): append_progress(progress,ledger)
+
+def test_ledger_rejects_evaluator_authorized_report():
+    value=report(); value["evaluator_authorized"]=True
+    with pytest.raises(ValueError,match="evaluator_authorized=false"): build_entry(value)
+
+def test_ledger_rejects_nonmonotonic_collection_timestamp(tmp_path):
+    progress=tmp_path/"progress.json"; ledger=tmp_path/"ledger.jsonl"
+    progress.write_text(json.dumps(report()),encoding="utf-8"); append_progress(progress,ledger)
+    progress.write_text(json.dumps(report("2026-12-23T19:29:00+00:00")),encoding="utf-8")
+    with pytest.raises(ValueError,match="timestamp did not advance"): append_progress(progress,ledger)
