@@ -58,9 +58,11 @@ The frozen OOS evidence pipeline is implemented on
   frozen evaluation and compares both the published result and cohort-count
   CSV. Its verification report records the artifact hashes.
 
-GitHub Actions passed **208 Python tests** on commit
-`5f4278482f7c0a38120a675e82140910d95179a8` (run
-[51269343478](https://github.com/greatsmart/CISD/actions/runs/51269343478)).
+GitHub Actions passed **214 Python tests** on commit
+`984fac9468de31c6d760eb1d408d3c4848d964ae` (run
+[51410473979](https://github.com/greatsmart/CISD/actions/runs/51410473979)).
+This includes timestamp-only coverage CLI execution and broker-server
+UTC-offset normalization regression tests.
 No MQL5 source or trading rules were changed in this engineering work, so no
 new MetaEditor compile is claimed.
 
