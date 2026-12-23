@@ -422,7 +422,7 @@ Its bootstrap resamples global UTC event days and retains all symbols and both
 labels on each sampled day. The seed and 5,000-replicate default are frozen in
 the protocol.
 
-The evaluator writes a JSON result and a per-symbol/label count CSV. It
+The evaluator requires `--preflight` and refuses to run unless that JSON report has `preflight_pass: true`, `evaluator_may_run: true`, and every check passed. It writes a JSON result and a per-symbol/label count CSV. It
 classifies the result as `INSUFFICIENT DATA` when the preregistered minimum
 counts or the 95% valid-bootstrap-replicate requirement are not met; otherwise
 it applies the exact +0.10 ATR, positive lower confidence bound and two-of-three
@@ -439,6 +439,7 @@ Example (execute only after the gate above):
 
 ```powershell
 python .\\open_price_oos_evaluation.py `
+  --preflight .\\open_price_oos_preflight.json `
   --detail .\\open_price_event_study.csv `
   --json-output .\\open_price_oos_result.json `
   --counts-output .\\open_price_oos_counts.csv `
@@ -495,7 +496,7 @@ python .\open_price_oos_manifest.py `
 ```
 
 The manifest builder requires the complete 3-symbol × 3-timeframe data matrix,
-at least three distinct split audit logs, all four named Python modules,
+at least three distinct split audit logs, and all eight named Python pipeline modules (engine, parity, event study, evaluator, coverage, manifest, verifier and preflight),
 the EA source, symbol specifications and non-empty run metadata. It hashes
 raw file bytes and does not inspect OHLC values, parse shadow outcomes, run
 parity, or invoke the OOS evaluator. Preserve the manifest alongside the
