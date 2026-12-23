@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from mql5_build_evidence import create_manifest, verify_manifest
+from mql5_build_evidence import create_manifest, main, verify_manifest
 
 
 def _inputs(tmp_path, compile_text="Result: 0 errors, 0 warnings, 123 msec elapsed"):
@@ -101,3 +101,11 @@ def test_create_rejects_empty_compiled_binary(tmp_path):
     binary.write_bytes(b"")
     with pytest.raises(ValueError, match="empty"):
         create_manifest(source, binary, log, "f" * 40, output)
+
+
+
+def test_verify_cli_does_not_require_an_unused_output_argument(tmp_path):
+    source, binary, log, output = _inputs(tmp_path)
+    manifest = create_manifest(source, binary, log, "1" * 40, output)
+    output.write_text(json.dumps(manifest), encoding="utf-8")
+    assert main(["--verify", str(output)]) == 0
