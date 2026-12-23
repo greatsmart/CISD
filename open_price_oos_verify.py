@@ -30,6 +30,7 @@ REQUIRED_PYTHON_SOURCES = {
     "open_price_oos_preflight.py",
     "open_price_oos_result_verify.py",
     "open_price_oos_ledger.py",
+    "open_price_oos_collect.py",
 }
 
 
@@ -69,16 +70,99 @@ def _records(manifest: dict) -> list[tuple[str, dict]]:
     return records
 
 
-def verify_manifest(manifest_path: Path) -> dict:
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+def _validate_manifest_structure(manifest: dict) -> None:
+    """Validate custody metadata before trusting any path or hash record."""
+    if not isinstance(manifest, dict):
+        raise ValueError("manifest must be a JSON object")
     if manifest.get("manifest_schema") != "cisd-open-price-oos-evidence-v1":
         raise ValueError("unsupported or missing manifest_schema")
-    if set(manifest.get("ohlc_data", {})) != EXPECTED_DATA:
+    try:
+        python_sources = manifest["sources"]["python"]
+        data_records = manifest["ohlc_data"]
+        audit_records = manifest["audit_logs"]
+        revisions = manifest["revisions"]
+        protocol = manifest["protocol"]
+        tester = manifest["tester_environment"]
+        artifacts = manifest["ea_artifacts"]
+        policy = manifest["integrity_policy"]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"manifest structure is incomplete: {exc}") from exc
+    if not isinstance(python_sources, dict) or set(python_sources) != REQUIRED_PYTHON_SOURCES:
+        raise ValueError("manifest must contain the exact frozen Python source set")
+    if not isinstance(data_records, dict) or set(data_records) != EXPECTED_DATA:
         raise ValueError("manifest does not contain the exact 3-symbol x 3-timeframe OHLC matrix")
-    if not REQUIRED_PYTHON_SOURCES.issubset(set(manifest.get("sources", {}).get("python", {}))):
-        raise ValueError("manifest is missing one or more frozen Python source records")
-    if len(manifest.get("audit_logs", [])) < 3:
+    if not isinstance(audit_records, list) or len(audit_records) < 3:
         raise ValueError("manifest must contain at least three split audit logs")
+    if not isinstance(revisions, dict) or any(
+        not isinstance(revisions.get(key), str)
+        or len(revisions[key]) != 40
+        or any(ch not in "0123456789abcdefABCDEF" for ch in revisions[key])
+        for key in ("ea_commit", "python_commit")
+    ):
+        raise ValueError("manifest source revisions must be full 40-character Git commit SHAs")
+    if not isinstance(protocol, dict) or protocol.get("evaluation_window_utc") != {
+        "start": "2026-12-20T00:00:00Z",
+        "end": "2027-03-19T23:59:59Z",
+        "ohlc_required_through": "2027-03-20T02:00:00Z",
+    }:
+        raise ValueError("manifest frozen evaluation window is invalid")
+    if not isinstance(tester, dict) or any(
+        not isinstance(tester.get(key), str) or not tester[key].strip()
+        for key in ("tester_build", "broker", "account_server", "tester_period", "test_model")
+    ):
+        raise ValueError("manifest tester environment metadata is incomplete")
+    if tester["tester_period"] != "2026-12-20T00:00:00Z/2027-03-19T23:59:59Z":
+        raise ValueError("manifest tester period differs from the frozen evaluation window")
+    if tester["test_model"].strip().casefold() != "every tick based on real ticks":
+        raise ValueError("manifest tester model is not Every tick based on real ticks")
+    if not isinstance(artifacts, dict) or not isinstance(policy, dict):
+        raise ValueError("manifest EA artifacts or integrity policy are malformed")
+    if policy != {
+        "algorithm": "SHA-256",
+        "files_are_hashed_as_raw_bytes": True,
+        "market_outcomes_were_not_parsed": True,
+        "parity_and_oos_evaluator_were_not_run": True,
+    }:
+        raise ValueError("manifest integrity policy is not the frozen outcome-blind policy")
+    created = manifest.get("created_at_utc")
+    try:
+        stamp = __import__("datetime").datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("manifest created_at_utc is invalid") from exc
+    if stamp.tzinfo is None:
+        raise ValueError("manifest created_at_utc must include a UTC offset")
+
+    records = _records(manifest)
+    seen_paths = set()
+    for label, record in records:
+        if not isinstance(record, dict) or set(record) != {"path", "size_bytes", "sha256"}:
+            raise ValueError(f"{label} record must contain exactly path, size_bytes and sha256")
+        raw_path = record.get("path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            raise ValueError(f"{label} record has an invalid path")
+        path = Path(raw_path).expanduser()
+        if not path.is_absolute():
+            raise ValueError(f"{label} path must be absolute")
+        canonical = str(path.resolve(strict=False)).casefold()
+        if canonical in seen_paths:
+            raise ValueError("manifest contains duplicate or aliased evidence paths")
+        seen_paths.add(canonical)
+        size = record.get("size_bytes")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            raise ValueError(f"{label} has an invalid size_bytes value")
+        digest = record.get("sha256")
+        if not isinstance(digest, str) or len(digest) != 64 or any(
+            ch not in "0123456789abcdefABCDEF" for ch in digest
+        ):
+            raise ValueError(f"{label} has an invalid SHA-256")
+    log_hashes = [record["sha256"].lower() for record in audit_records]
+    if len(set(log_hashes)) != len(log_hashes):
+        raise ValueError("manifest contains duplicate audit-log content hashes")
+
+
+def verify_manifest(manifest_path: Path) -> dict:
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    _validate_manifest_structure(manifest)
     runtime = manifest.get("runtime_environment", {})
     packages = runtime.get("packages", {}) if isinstance(runtime, dict) else {}
     if not (
