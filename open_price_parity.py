@@ -391,6 +391,7 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
     comparisons = matches = mismatches = 0
     raw_comparisons = raw_matches = raw_mismatches = 0
     derived_comparisons = derived_matches = derived_mismatches = 0
+    comparisons_by_symbol = {}
     raw_fields = {
         "m5_close", "d1_open", "d1_time_utc", "d1_status",
         "w1_open", "w1_time_utc", "w1_status",
@@ -428,6 +429,20 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
         derived_comparisons += derived_count
         derived_matches += derived_match_count
         derived_mismatches += derived_count - derived_match_count
+        for symbol, group in batch.groupby("symbol", sort=True):
+            symbol_raw = group["field"].isin(raw_fields)
+            raw_total = int(symbol_raw.sum())
+            raw_ok = int(group.loc[symbol_raw, "match"].sum())
+            derived_total = len(group) - raw_total
+            derived_ok = int(group["match"].sum()) - raw_ok
+            counts = comparisons_by_symbol.setdefault(symbol, {
+                "raw_comparisons": 0, "raw_mismatches": 0,
+                "derived_comparisons": 0, "derived_mismatches": 0,
+            })
+            counts["raw_comparisons"] += raw_total
+            counts["raw_mismatches"] += raw_total - raw_ok
+            counts["derived_comparisons"] += derived_total
+            counts["derived_mismatches"] += derived_total - derived_ok
         rows = []
     for item in audit:
         symbol = item["symbol"]
