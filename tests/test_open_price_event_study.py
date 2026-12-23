@@ -115,9 +115,7 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
     }
     path = tmp_path / "preflight.json"
     path.write_text(json.dumps(report), encoding="utf-8")
-    assert _require_preflight_for_oos_events(
-        audit, path, now_utc=pd.Timestamp("2027-03-20T03:00:00Z")
-    ) == report
+    assert _require_preflight_for_oos_events(audit, path) == report
 
 
 def test_oos_event_study_requires_exact_frozen_horizon_set():
