@@ -666,7 +666,7 @@ bool DetectSignal(const string symbol,SignalData &s)
       if(!cisd)
         { if(diag_slot>=0) g_diag[diag_slot].cisd_rejects++; continue; }
       if(diag_slot>=0) g_diag[diag_slot].cisd_passes++;
-
+      // Pre-FVG context annotation only; this is a CISD confirmation, not a trade candidate.\n      PrintOpenPriceCisdShadow(symbol,direction,m5[0].time);\n
       // Preserve each candle separately; terminal log lines can truncate long sequences.
       if(diag_slot>=0)
         {
@@ -1365,6 +1365,27 @@ void AuditOpenPriceReferences(const string symbol)
    AuditOpenPriceDerived(symbol,asof_utc,current_price,level_prices);
   }
 
+
+void PrintOpenPriceCisdShadow(const string symbol,const int direction,const datetime signal_time)
+  {
+   if(!EnableOpenPriceDiagnostics) return;
+   int slot=SymbolSlot(symbol);
+   if(slot<0 || !g_open_price_shadow[slot].valid) return;
+   datetime expected_asof=signal_time+PeriodSeconds(PERIOD_M5)-BrokerGMTOffset*3600;
+   if(g_open_price_shadow[slot].asof_utc!=expected_asof) return;
+   double directional_score=direction*g_open_price_shadow[slot].score;
+   string alignment="NON_DIRECTIONAL";
+   if(g_open_price_shadow[slot].state=="TRANSITIONING") alignment="TRANSITIONING";
+   else if(g_open_price_shadow[slot].state=="INSUFFICIENT_DATA") alignment="INSUFFICIENT";
+   else if(directional_score>=0.50) alignment="ALIGNED";
+   else if(directional_score<=-0.50) alignment="OPPOSED";
+   string asof_text=TimeToString(g_open_price_shadow[slot].asof_utc,TIME_DATE|TIME_MINUTES);
+   PrintFormat("CISD_OPEN_PRICE_CISD_SHADOW symbol=%s asof_utc=%s direction=%s score=%.8f directional_score=%.8f coverage=%.8f state=%s alignment=%s crossed_mask=%d bullish_reclaim_mask=%d bearish_reclaim_mask=%d",
+      symbol,asof_text,(direction>0 ? "LONG" : "SHORT"),
+      g_open_price_shadow[slot].score,directional_score,g_open_price_shadow[slot].coverage,
+      g_open_price_shadow[slot].state,alignment,g_open_price_shadow[slot].crossed_mask,
+      g_open_price_shadow[slot].bullish_reclaim_mask,g_open_price_shadow[slot].bearish_reclaim_mask);
+  }
 
 void PrintOpenPriceSignalShadow(const string symbol,const SignalData &signal)
   {
