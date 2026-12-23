@@ -152,7 +152,9 @@ def _atr(frame, period):
         (frame["high"] - previous).abs(),
         (frame["low"] - previous).abs(),
     ], axis=1).max(axis=1)
-    value = tr.ewm(alpha=1.0 / period, adjust=False, min_periods=period).mean().iloc[-1]
+    # MetaTrader 5 iATR uses the simple moving average of the period's true ranges.
+    # Keep this reference engine aligned with the EA's CopyBuffer(PERIOD_M5) values.
+    value = tr.rolling(window=period, min_periods=period).mean().iloc[-1]
     return float(value) if pd.notna(value) and value > 0 else None
 
 def _utc_day_open_fallback(m5, asof):
