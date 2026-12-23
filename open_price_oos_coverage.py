@@ -182,7 +182,7 @@ def main() -> None:
             parser.error(f"invalid --data {spec!r}; expected SYMBOL:M5=CSV for {SYMBOLS}")
         if symbol in m5_data:
             parser.error(f"duplicate M5 data for {symbol}")
-        m5_data[symbol] = load_ohlc(Path(filename), args.broker_gmt_offset)
+        m5_data[symbol] = load_m5_timestamps(Path(filename))
     missing = sorted(set(SYMBOLS).difference(m5_data))
     if missing:
         parser.error(f"missing M5 datasets for {missing}")
