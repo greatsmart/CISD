@@ -31,6 +31,7 @@ REQUIRED_PYTHON = {
     "open_price_oos_manifest.py",
     "open_price_oos_verify.py",
     "open_price_oos_preflight.py",
+    "open_price_oos_result_verify.py",
 }
 
 
