@@ -197,3 +197,14 @@ def test_evaluator_rejects_provenance_from_different_raw_inputs(tmp_path):
     import pytest
     with pytest.raises(ValueError, match="provenance does not match"):
         _require_valid_provenance(*paths)
+
+
+def test_evaluator_rejects_malformed_provenance_horizon_type(tmp_path):
+    paths = list(_provenance_fixture(tmp_path))
+    import json
+    provenance = json.loads(paths[1].read_text())
+    provenance["horizons_m5_bars"] = "1,3,6,12,24"
+    paths[1].write_text(json.dumps(provenance), encoding="utf-8")
+    import pytest
+    with pytest.raises(ValueError, match="provenance does not match"):
+        _require_valid_provenance(*paths)
