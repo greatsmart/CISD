@@ -100,15 +100,25 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     environment = manifest.get("tester_environment", {})
     metadata_ok = all(bool(environment.get(k)) for k in
                       ("tester_build", "broker", "account_server", "tester_period", "test_model"))
+    metadata_ok = metadata_ok and (
+        "2026-12-20" in str(environment.get("tester_period", ""))
+        and "2027-03-19" in str(environment.get("tester_period", ""))
+        and "real tick" in str(environment.get("test_model", "")).lower()
+    )
     check("tester_metadata_present", metadata_ok,
-          "tester build, broker, server, period and model must all be populated")
+          "tester build, broker, server, frozen date range and real-tick model must be populated")
+    integrity_manifest = integrity.get("manifest")
+    integrity_bound = bool(integrity_manifest) and (
+        Path(integrity_manifest).expanduser().resolve() == manifest_path.expanduser().resolve()
+    )
     check("manifest_integrity", integrity.get("integrity_pass") is True
           and not integrity.get("failures")
           and isinstance(integrity.get("files_verified"), int)
           and integrity.get("files_verified", 0) > 0
-          and integrity.get("files_checked") == integrity.get("files_verified"),
+          and integrity.get("files_checked") == integrity.get("files_verified")
+          and integrity_bound,
           f"verified={integrity.get('files_verified')}/{integrity.get('files_checked')}, "
-          f"failures={len(integrity.get('failures', []))}")
+          f"manifest_bound={integrity_bound}, failures={len(integrity.get('failures', []))}")
 
     data_records = manifest.get("ohlc_data", {})
     expected_keys = {f"{s}:{tf}" for s in SYMBOLS for tf in TIMEFRAMES}
@@ -189,7 +199,10 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
           "Parity audit-log and all nine OHLC hashes must exactly match the custody manifest")
 
     coverage_ok = (
-        coverage.get("coverage_pass") is True
+        coverage.get("evaluation_window_start_utc") == START.isoformat()
+        and coverage.get("evaluation_window_end_exclusive_utc") == END_EXCLUSIVE.isoformat()
+        and coverage.get("primary_horizon_m5_bars") == 12
+        and coverage.get("coverage_pass") is True
         and coverage.get("audit_snapshots_seen") == coverage.get("complete_audit_snapshots")
         and coverage.get("unresolved_events") == 0
         and coverage.get("incomplete_12_bar_windows") == 0
