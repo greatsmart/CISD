@@ -7,7 +7,9 @@ strategy's downstream filters and no fills, costs, stops or targets are modeled.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -125,7 +127,7 @@ def _require_preflight_for_oos_events(audit, preflight_path: Path | None) -> Non
         )
     )
     if not has_oos_events:
-        return
+        return None
     if preflight_path is None:
         raise ValueError("OOS event-study output blocked: provide a successful --preflight report")
     try:
@@ -137,6 +139,15 @@ def _require_preflight_for_oos_events(audit, preflight_path: Path | None) -> Non
             or report.get("evaluator_may_run") is not True
             or report.get("checks_passed") != report.get("checks_total")):
         raise ValueError("OOS event-study output blocked: fail-closed preflight has not passed")
+    return report
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def main():
@@ -151,21 +162,25 @@ def main():
                         help="comma-separated forward M5-bar horizons")
     parser.add_argument("--detail-output", type=Path, default=Path("open_price_event_study.csv"))
     parser.add_argument("--summary-output", type=Path, default=Path("open_price_event_study_summary.csv"))
+    parser.add_argument("--provenance-output", type=Path,
+                        default=Path("open_price_event_study_provenance.json"))
     args = parser.parse_args()
 
     datasets = {}
+    input_data_paths = {}
     for spec in args.data:
         key, sep, filename = spec.partition("=")
         symbol, colon, timeframe = key.partition(":")
         if not sep or not colon or timeframe not in ("M5", "D1", "W1"):
             parser.error(f"invalid --data {spec!r}; expected SYMBOL:TF=CSV")
-        datasets.setdefault(symbol, {})[timeframe] = load_ohlc(
-            Path(filename), args.broker_gmt_offset
-        )
+        if timeframe in datasets.setdefault(symbol, {}):
+            parser.error(f"duplicate dataset for {symbol}:{timeframe}")
+        datasets[symbol][timeframe] = load_ohlc(Path(filename), args.broker_gmt_offset)
+        input_data_paths[f"{symbol}:{timeframe}"] = Path(filename)
     horizons = tuple(int(value) for value in args.horizons.split(",") if value.strip())
     audit, seen = parse_audit_logs(args.audit_log)
     try:
-        _require_preflight_for_oos_events(audit, args.preflight)
+        preflight_report = _require_preflight_for_oos_events(audit, args.preflight)
     except ValueError as exc:
         parser.error(str(exc))
     detail, summary = build_event_study(audit, datasets, horizons)
@@ -173,6 +188,46 @@ def main():
     args.summary_output.parent.mkdir(parents=True, exist_ok=True)
     detail.to_csv(args.detail_output, index=False)
     summary.to_csv(args.summary_output, index=False)
+    provenance = {
+        "schema": "cisd-open-price-event-study-provenance-v1",
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "audit_snapshots_seen": int(seen),
+        "complete_audit_snapshots": int(len(audit)),
+        "pre_fvg_events_with_outcomes": (
+            int(detail[["symbol", "event_time_utc", "direction"]].drop_duplicates().shape[0])
+            if not detail.empty else 0
+        ),
+        "event_horizon_rows": int(len(detail)),
+        "horizons_m5_bars": list(horizons),
+        "inputs_sha256": {
+            "audit_logs": {
+                str(path.expanduser().resolve()): _sha256_file(path.expanduser().resolve())
+                for path in args.audit_log
+            },
+            "ohlc_data": {
+                key: _sha256_file(path.expanduser().resolve())
+                for key, path in sorted(input_data_paths.items())
+            },
+        },
+        "outputs_sha256": {
+            "detail": {
+                "path": str(args.detail_output.expanduser().resolve()),
+                "sha256": _sha256_file(args.detail_output),
+            },
+            "summary": {
+                "path": str(args.summary_output.expanduser().resolve()),
+                "sha256": _sha256_file(args.summary_output),
+            },
+        },
+        "preflight_manifest_sha256": (
+            preflight_report.get("evidence_bindings", {}).get("manifest_sha256")
+            if preflight_report else None
+        ),
+    }
+    args.provenance_output.parent.mkdir(parents=True, exist_ok=True)
+    args.provenance_output.write_text(
+        json.dumps(provenance, indent=2) + "\\n", encoding="utf-8"
+    )
     print(json.dumps({
         "audit_snapshots_seen": seen,
         "complete_audit_snapshots": len(audit),
@@ -181,6 +236,7 @@ def main():
         "horizons_m5_bars": horizons,
         "detail_output": str(args.detail_output),
         "summary_output": str(args.summary_output),
+        "provenance_output": str(args.provenance_output),
         "interpretation": "descriptive pre-FVG event study; not executed-trade performance",
     }, indent=2))
 
