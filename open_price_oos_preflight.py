@@ -157,6 +157,25 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         and parity.get("matches") == parity.get("comparisons")
         and parity.get("mismatches") == 0
     )
+    audit_snapshots_by_symbol = parity.get("audit_snapshot_counts_by_symbol", {})
+    derived_snapshots_by_symbol = parity.get("derived_snapshot_counts_by_symbol", {})
+    snapshot_records_complete = (
+        parity.get("derived_snapshots_complete") == parity.get("audit_snapshots_complete")
+        and parity.get("event_snapshots_complete") == parity.get("audit_snapshots_complete")
+        and isinstance(audit_snapshots_by_symbol, dict)
+        and set(audit_snapshots_by_symbol) == set(SYMBOLS)
+        and isinstance(derived_snapshots_by_symbol, dict)
+        and set(derived_snapshots_by_symbol) == set(SYMBOLS)
+        and sum(audit_snapshots_by_symbol.values()) == parity.get("audit_snapshots_complete")
+        and all(
+            isinstance(derived_snapshots_by_symbol.get(symbol), dict)
+            and derived_snapshots_by_symbol[symbol].get("derived_snapshots")
+                == audit_snapshots_by_symbol.get(symbol)
+            and derived_snapshots_by_symbol[symbol].get("event_snapshots")
+                == audit_snapshots_by_symbol.get(symbol)
+            for symbol in SYMBOLS
+        )
+    )
     per_symbol = parity.get("comparisons_by_symbol", {})
     per_symbol_complete = (
         isinstance(per_symbol, dict)
@@ -170,7 +189,7 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
             for symbol in SYMBOLS
         )
     )
-    parity_complete = parity_complete and per_symbol_complete and (
+    parity_complete = parity_complete and snapshot_records_complete and per_symbol_complete and (
         isinstance(parity.get("raw_comparisons"), int)
         and parity.get("raw_comparisons", 0) > 0
         and isinstance(parity.get("derived_comparisons"), int)
@@ -185,7 +204,11 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
           f"snapshots={parity.get('audit_snapshots_complete')}/{parity.get('audit_snapshots_seen')}, "
           f"raw={parity.get('raw_comparisons')} comparisons/{parity.get('raw_mismatches')} mismatches, "
           f"derived={parity.get('derived_comparisons')} comparisons/{parity.get('derived_mismatches')} mismatches, "
-          f"per_symbol={json.dumps(per_symbol, sort_keys=True)}")
+          f"per_symbol={json.dumps(per_symbol, sort_keys=True)}, "
+          f"derived_snapshots={parity.get('derived_snapshots_complete')}/"
+          f"{parity.get('audit_snapshots_complete')}, "
+          f"event_snapshots={parity.get('event_snapshots_complete')}/"
+          f"{parity.get('audit_snapshots_complete')}")
 
     manifest_log_hashes = {
         str(Path(item["path"]).expanduser().resolve()): item["sha256"]
