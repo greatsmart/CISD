@@ -3,6 +3,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+POST_WINDOW_NOW = pd.Timestamp('2027-03-20T03:00:00Z')
+
 from open_price_oos_evaluation import (build_oos_evaluation, _require_passed_preflight, _require_valid_provenance, _validate_frozen_bootstrap, REQUIRED_PREFLIGHT_CHECKS)
 from oos_test_support import evidence_files as _evidence_files
 
@@ -125,7 +127,7 @@ def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
         },
     }
     passed.write_text(json.dumps(report), encoding="utf-8")
-    assert _require_passed_preflight(passed) == report
+    assert _require_passed_preflight(passed, now_utc=POST_WINDOW_NOW) == report
 
 
 def _provenance_fixture(tmp_path):
@@ -184,7 +186,7 @@ def _provenance_fixture(tmp_path):
 
 def test_evaluator_requires_provenance_bound_to_preflight_inputs(tmp_path):
     paths = _provenance_fixture(tmp_path)
-    preflight, provenance = _require_valid_provenance(*paths)
+    preflight, provenance = _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
     assert preflight["preflight_pass"] is True
     assert provenance["schema"] == "cisd-open-price-event-study-provenance-v1"
 
@@ -411,3 +413,23 @@ def test_oos_evaluation_missing_symbol_label_is_json_serializable():
     assert report["classification"] == "INSUFFICIENT DATA"
     assert report["symbol_effects_atr"]["XAUUSD"] is None
     json.dumps(report, allow_nan=False)
+
+
+def test_evaluator_preflight_cannot_be_bypassed_before_window_end(tmp_path):
+    import json
+    path = tmp_path / "premature.json"
+    report = {
+        "preflight_pass": True, "evaluator_may_run": True,
+        "checks_passed": len(REQUIRED_PREFLIGHT_CHECKS),
+        "checks_total": len(REQUIRED_PREFLIGHT_CHECKS),
+        "checks": [{"check": name, "passed": True} for name in REQUIRED_PREFLIGHT_CHECKS],
+        "evaluation_window_utc": {
+            "start_inclusive": "2026-12-20T00:00:00+00:00",
+            "end_exclusive": "2027-03-20T00:00:00+00:00",
+            "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+        },
+        "evidence_bindings": {},
+    }
+    path.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(ValueError, match="until the frozen evaluation window has fully elapsed"):
+        _require_passed_preflight(path, now_utc=pd.Timestamp("2027-03-19T23:59:59Z"))
