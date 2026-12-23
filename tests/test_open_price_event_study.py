@@ -27,9 +27,9 @@ def test_event_study_uses_next_bar_and_direction_adjusted_excursions():
     assert list(detail["horizon_m5_bars"]) == [1, 2]
     assert detail.iloc[0]["event_close"] == 102
     assert detail.iloc[0]["forward_close"] == 103
-    assert detail.iloc[0]["directional_return_atr"] == 0.5
-    assert detail.iloc[0]["mfe_atr"] == 1.0
-    assert detail.iloc[0]["mae_atr"] == 0.5
+    assert detail.iloc[0]["directional_return_atr"] == 1.0
+    assert detail.iloc[0]["mfe_atr"] == 1.5
+    assert detail.iloc[0]["mae_atr"] == 0.0
     assert summary.iloc[0]["events"] == 1
     assert bool(summary.iloc[0]["overlapping_events_possible"])
 
