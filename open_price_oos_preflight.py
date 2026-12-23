@@ -287,14 +287,27 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         output_path = Path(parity["output"]).expanduser().resolve(strict=True)
         mismatch_path = Path(parity["mismatch_output"]).expanduser().resolve(strict=True)
         output_hashes = parity["output_sha256"]
+        if not isinstance(output_hashes, dict) or set(output_hashes) != {"parity_csv", "mismatch_csv"}:
+            raise ValueError("parity summary must bind exactly the full and mismatch-only CSV hashes")
         expected_full_hash = output_hashes["parity_csv"]
         expected_mismatch_hash = output_hashes["mismatch_csv"]
+        source_paths = {
+            Path(item["path"]).expanduser().resolve()
+            for item in audit_records
+            if isinstance(item, dict) and item.get("path")
+        } | {
+            Path(record["path"]).expanduser().resolve()
+            for record in data_records.values()
+            if isinstance(record, dict) and record.get("path")
+        }
         if not (
             re.fullmatch(r"[0-9a-fA-F]{64}", str(expected_full_hash))
             and re.fullmatch(r"[0-9a-fA-F]{64}", str(expected_mismatch_hash))
             and output_path != mismatch_path
+            and output_path not in source_paths
+            and mismatch_path not in source_paths
         ):
-            raise ValueError("invalid parity artifact hash or colliding output paths")
+            raise ValueError("invalid parity artifact hash or output path collision with source evidence")
         actual_full_hash = hashlib.sha256(output_path.read_bytes()).hexdigest()
         actual_mismatch_hash = hashlib.sha256(mismatch_path.read_bytes()).hexdigest()
         if actual_full_hash != expected_full_hash or actual_mismatch_hash != expected_mismatch_hash:
