@@ -175,16 +175,16 @@ def main():
                         default=Path("open_price_event_study_provenance.json"))
     args = parser.parse_args()
 
-    datasets = {}
+    dataset_specs = {}
     input_data_paths = {}
     for spec in args.data:
         key, sep, filename = spec.partition("=")
         symbol, colon, timeframe = key.partition(":")
         if not sep or not colon or timeframe not in ("M5", "D1", "W1"):
             parser.error(f"invalid --data {spec!r}; expected SYMBOL:TF=CSV")
-        if timeframe in datasets.setdefault(symbol, {}):
+        if timeframe in dataset_specs.setdefault(symbol, {}):
             parser.error(f"duplicate dataset for {symbol}:{timeframe}")
-        datasets[symbol][timeframe] = load_ohlc(Path(filename), args.broker_gmt_offset)
+        dataset_specs[symbol][timeframe] = Path(filename)
         input_data_paths[f"{symbol}:{timeframe}"] = Path(filename)
     horizons = tuple(sorted(set(int(value) for value in args.horizons.split(",") if value.strip())))
     audit, seen = parse_audit_logs(args.audit_log)
@@ -193,6 +193,15 @@ def main():
         preflight_report = _require_preflight_for_oos_events(audit, args.preflight)
     except ValueError as exc:
         parser.error(str(exc))
+
+    # Do not read OHLC outcome values until the OOS date and evidence gates pass.
+    datasets = {
+        symbol: {
+            timeframe: load_ohlc(path, args.broker_gmt_offset)
+            for timeframe, path in frames.items()
+        }
+        for symbol, frames in dataset_specs.items()
+    }
     detail, summary = build_event_study(audit, datasets, horizons)
     args.detail_output.parent.mkdir(parents=True, exist_ok=True)
     args.summary_output.parent.mkdir(parents=True, exist_ok=True)
