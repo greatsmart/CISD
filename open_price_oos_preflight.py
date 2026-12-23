@@ -203,16 +203,15 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
             for symbol in SYMBOLS
         )
     )
-    per_symbol_totals_match = (
-        isinstance(per_symbol, dict)
-        and sum(item.get("raw_comparisons", 0) for item in per_symbol.values()
-                if isinstance(item, dict)) == parity.get("raw_comparisons")
-        and sum(item.get("derived_comparisons", 0) for item in per_symbol.values()
-                if isinstance(item, dict)) == parity.get("derived_comparisons")
-        and sum(item.get("raw_mismatches", 0) for item in per_symbol.values()
-                if isinstance(item, dict)) == parity.get("raw_mismatches")
-        and sum(item.get("derived_mismatches", 0) for item in per_symbol.values()
-                if isinstance(item, dict)) == parity.get("derived_mismatches")
+    per_symbol_totals_match = per_symbol_complete and (
+        sum(item["raw_comparisons"] for item in per_symbol.values())
+            == parity.get("raw_comparisons")
+        and sum(item["derived_comparisons"] for item in per_symbol.values())
+            == parity.get("derived_comparisons")
+        and sum(item["raw_mismatches"] for item in per_symbol.values())
+            == parity.get("raw_mismatches")
+        and sum(item["derived_mismatches"] for item in per_symbol.values())
+            == parity.get("derived_mismatches")
     )
     parity_complete = parity_complete and snapshot_records_complete and per_symbol_complete and per_symbol_totals_match and (
         _positive_int(parity.get("raw_comparisons"))
