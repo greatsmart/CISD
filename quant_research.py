@@ -464,32 +464,53 @@ def _htf_context(exec_idx: pd.Timestamp, h1: pd.DataFrame, h4: pd.DataFrame, d1:
     h4_valid, target = _h4_liquidity_context(h4x, pdh, pdl, direction, cfg)
     if not h4_valid:
         return False, np.nan, np.nan, np.nan, False
-    # H1 liquidity sweep: a wick through a prior confirmed swing in latest six closed H1 bars.
-    h1_hi, h1_lo = confirmed_swings(h1x, cfg.swing_left, cfg.swing_right)
+    h1_valid, h1_level = _h1_liquidity_context(h1x, direction, cfg)
+    poi_level = float(h1_level) if h1_valid else np.nan
+    return h1_valid, float(target), poi_level, poi_level, False
+
+
+def _h1_liquidity_context(
+    h1x: pd.DataFrame, direction: int, cfg: Config,
+) -> tuple[bool, float]:
+    """Mirror DetectH1Sweep: delayed confirmed swing and same-candle reclaim.
+
+    The EA's series-indexed FindLatestSwing(..., start_shift=3) requires
+    three additional newer closed bars after the right-side confirmation.
+    Its sweep and reclaim must occur on the same one of the latest configured
+    closed H1 bars. The EA has no opposite-candle POI fallback.
+    """
+    if direction not in (-1, 1):
+        raise ValueError("direction must be 1 (long) or -1 (short)")
+    if cfg.h1_recent_sweep_bars < 1:
+        raise ValueError("h1_recent_sweep_bars must be positive")
+    if not {"high", "low", "close"}.issubset(h1x.columns):
+        raise ValueError("h1x must contain high, low and close columns")
+    # In chronological data, dropping the newest three bars is equivalent
+    # to the EA's minimum series shift of start_shift + SwingRight (3 + 2).
+    swing_history = h1x.iloc[:-3]
+    if len(swing_history) < cfg.swing_left + cfg.swing_right + 1:
+        return False, np.nan
+    swing_hi, swing_lo = confirmed_swings(
+        swing_history, cfg.swing_left, cfg.swing_right
+    )
     recent = h1x.tail(cfg.h1_recent_sweep_bars)
-    prior_lows = h1_lo.dropna()
-    prior_highs = h1_hi.dropna()
-    h1_sweep = False
-    if direction > 0 and not prior_lows.empty:
-        level = float(prior_lows.iloc[-1])
-        h1_sweep = bool((recent["low"] < level).any() and (recent["close"] > level).any())
-    elif direction < 0 and not prior_highs.empty:
-        level = float(prior_highs.iloc[-1])
-        h1_sweep = bool((recent["high"] > level).any() and (recent["close"] < level).any())
-    # H1 OB/FVG POI fallback: last opposite candle range; mitigation checked conservatively.
-    poi_lo = poi_hi = np.nan
-    for j in range(len(h1x) - 2, max(-1, len(h1x) - 25), -1):
-        row = h1x.iloc[j]
-        opposite = (direction > 0 and row.close < row.open) or (direction < 0 and row.close > row.open)
-        if opposite:
-            poi_lo, poi_hi = float(row.low), float(row.high)
-            later = h1x.iloc[j+1:]
-            mitigated = ((later.low <= poi_hi) & (later.high >= poi_lo)).any()
-            if not mitigated:
-                break
-            poi_lo = poi_hi = np.nan
-    valid = h1_sweep or np.isfinite(poi_lo)
-    return valid, float(target), float(poi_lo), float(poi_hi), False
+    if direction > 0:
+        levels = swing_lo.dropna()
+        if levels.empty:
+            return False, np.nan
+        level = float(levels.iloc[-1])
+        swept_and_reclaimed = (
+            (recent["low"] < level) & (recent["close"] > level)
+        ).any()
+    else:
+        levels = swing_hi.dropna()
+        if levels.empty:
+            return False, np.nan
+        level = float(levels.iloc[-1])
+        swept_and_reclaimed = (
+            (recent["high"] > level) & (recent["close"] < level)
+        ).any()
+    return bool(swept_and_reclaimed), level if swept_and_reclaimed else np.nan
 
 def _find_cisd_displacement_fvg(
     sequence: pd.DataFrame,
