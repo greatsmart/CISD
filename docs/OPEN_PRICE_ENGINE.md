@@ -345,3 +345,49 @@ observations. Do not use these results to enable a filter or tune weights on
 the same sample. The current 446-event sample is exploratory; validate any
 apparent relationship on a separate, later, untouched period and only after
 actual final-signal and completed-trade evidence becomes available.
+
+
+## Phase 5 dependence-aware robustness checks
+
+`open_price_robustness.py` reads the Phase 4 detail CSV and reports the
+same symbol/direction/alignment/horizon cohorts in two samples:
+
+- `all_events`: every event, retaining the original overlapping-window risk.
+- `non_overlapping`: chronological greedy selection, retaining at most one
+  event per symbol until the prior event's forward horizon has elapsed. This
+  is a sensitivity sample, not a new strategy rule.
+
+For each cohort it reports event count, UTC-day cluster count, mean/median
+direction-adjusted return, positive-return percentage, mean MFE/MAE, and a
+95% percentile interval for the mean from a UTC-calendar-day block bootstrap.
+Sampling whole UTC days preserves within-day clustering and simultaneous
+cross-symbol observations better than treating every event as independent.
+The bootstrap seed and repetition count are recorded in the output for
+reproducibility. The default is 2,000 resamples and seed 20261223.
+
+Example:
+
+```powershell
+python .\\open_price_robustness.py `
+  --detail .\\open_price_event_study.csv `
+  --output .\\open_price_robustness.csv `
+  --bootstrap-samples 2000 `
+  --seed 20261223
+```
+
+Interpretation constraints:
+
+- A confidence interval spanning zero is not evidence of a directional edge.
+- A confidence interval excluding zero is still exploratory when derived from
+  this same short historical period and many tested cohorts; it is not a
+  confirmation or permission to tune the score.
+- Non-overlapping selection reduces overlap within each symbol/horizon but
+  does not remove serial dependence, cross-symbol economic dependence, regime
+  selection, or all forms of multiple testing.
+- UTC-day block bootstrap intervals depend on the limited number of calendar
+  days available. They are descriptive uncertainty estimates, not a guarantee
+  of out-of-sample coverage.
+- The next validation gate is a pre-registered, untouched later period with
+  the same definitions, horizons, cohort labels, bootstrap settings and
+  broker feed. Do not alter weights, thresholds or execution rules using the
+  evaluation period.
