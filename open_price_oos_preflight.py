@@ -203,9 +203,6 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     def _zero_int(value) -> bool:
         return isinstance(value, int) and not isinstance(value, bool) and value == 0
 
-    def _nonnegative_int(value) -> bool:
-        return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
     parity_complete = (
         _positive_int(parity.get("audit_snapshots_seen"))
         and _nonnegative_int(parity.get("audit_snapshots_complete"))
