@@ -205,10 +205,28 @@ def _require_passed_preflight(path: Path) -> dict:
         raise ValueError(f"preflight report cannot be read: {exc}") from exc
     if not isinstance(preflight, dict):
         raise ValueError("preflight report must be a JSON object")
+    expected_window = {
+        "start_inclusive": "2026-12-20T00:00:00+00:00",
+        "end_exclusive": "2027-03-20T00:00:00+00:00",
+        "ohlc_required_through": "2027-03-20T02:00:00+00:00",
+    }
+    bindings = preflight.get("evidence_bindings", {})
+    bindings_ok = (
+        isinstance(bindings, dict)
+        and isinstance(bindings.get("manifest_sha256"), str)
+        and len(bindings.get("manifest_sha256", "")) == 64
+        and isinstance(bindings.get("audit_logs"), dict)
+        and len(bindings.get("audit_logs", {})) >= 3
+        and isinstance(bindings.get("ohlc_data"), dict)
+        and all(f"{symbol}:{timeframe}" in bindings["ohlc_data"]
+                for symbol in SYMBOLS for timeframe in ("M5", "D1", "W1"))
+    )
     if (preflight.get("preflight_pass") is not True
             or preflight.get("evaluator_may_run") is not True
-            or preflight.get("checks_passed") != preflight.get("checks_total")):
-        raise ValueError("OOS evaluator blocked: fail-closed preflight has not passed")
+            or preflight.get("checks_passed") != preflight.get("checks_total")
+            or preflight.get("evaluation_window_utc") != expected_window
+            or not bindings_ok):
+        raise ValueError("OOS evaluator blocked: fail-closed preflight has not passed for the frozen evidence bundle")
     return preflight
 
 
