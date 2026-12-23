@@ -387,6 +387,21 @@ def _shadow_alignment_summary(audit):
 def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
             tolerance: float, output_path: Path, derived_tolerance: float = 1e-6):
     audit, snapshot_count = parse_audit_logs(log_paths)
+    audit_snapshot_counts = {}
+    derived_snapshot_counts = {}
+    for item in audit:
+        symbol = item["symbol"]
+        audit_snapshot_counts[symbol] = audit_snapshot_counts.get(symbol, 0) + 1
+        counts = derived_snapshot_counts.setdefault(symbol, {
+            "derived_snapshots": 0, "event_snapshots": 0,
+        })
+        counts["derived_snapshots"] += int("CISD_OPEN_PRICE_DERIVED" in item["_lines"])
+        counts["event_snapshots"] += int("CISD_OPEN_PRICE_EVENTS" in item["_lines"])
+    derived_snapshots_complete = sum(
+        1 for item in audit
+        if "CISD_OPEN_PRICE_DERIVED" in item["_lines"]
+        and "CISD_OPEN_PRICE_EVENTS" in item["_lines"]
+    )
     rows = []
     comparisons = matches = mismatches = 0
     raw_comparisons = raw_matches = raw_mismatches = 0
