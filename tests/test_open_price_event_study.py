@@ -94,6 +94,7 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
     report = {
         "preflight_pass": True, "evaluator_may_run": True,
         "checks_passed": 10, "checks_total": 10,
+        "checks": [{"check": f"gate_{i}", "passed": True} for i in range(10)],
         "evaluation_window_utc": {
             "start_inclusive": "2026-12-20T00:00:00+00:00",
             "end_exclusive": "2027-03-20T00:00:00+00:00",
@@ -101,9 +102,9 @@ def test_event_study_accepts_oos_events_only_with_frozen_evidence_bundle(tmp_pat
         },
         "evidence_bindings": {
             "manifest_sha256": "a" * 64,
-            "audit_logs": {"/audit/1": "a", "/audit/2": "b", "/audit/3": "c"},
+            "audit_logs": {"/audit/1": "a" * 64, "/audit/2": "b" * 64, "/audit/3": "c" * 64},
             "ohlc_data": {
-                f"{symbol}:{timeframe}": "hash"
+                f"{symbol}:{timeframe}": "d" * 64
                 for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
                 for timeframe in ("M5", "D1", "W1")
             },
