@@ -148,7 +148,7 @@ def _require_preflight_for_oos_events(audit, preflight_path: Path | None) -> Non
         return None
     if preflight_path is None:
         raise ValueError("OOS event-study output blocked: provide a successful --preflight report")
-    return _require_passed_preflight(preflight_path)
+    return _require_passed_preflight(preflight_path, now_utc=now_utc)
 
 
 def _sha256_file(path: Path) -> str:
