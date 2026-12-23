@@ -493,7 +493,7 @@ Before the untouched evaluation run, create
 sizes for the EA source, the eight frozen Python evidence-pipeline modules,
 the preregistration JSON, broker symbol-specification export, all nine
 EURUSD/XAUUSD/BTCUSD M5/D1/W1 OHLC files, and each split tester audit log.
-It also records the EA/Python commit IDs and tester/broker metadata.
+It also records the EA/Python commit IDs, tester/broker metadata, and the\nPython/pandas/numpy/timezone runtime environment.
 
 Example PowerShell invocation (replace paths and metadata with the exact
 artifacts from the frozen run):
