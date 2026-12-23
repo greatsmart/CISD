@@ -16,6 +16,25 @@ def _event(symbol, asof, tag):
     }
 
 
+
+
+def _audit_for_frames(data, event_key=None):
+    rows = []
+    for symbol, frame in data.items():
+        for stamp in frame.index:
+            asof = stamp + pd.Timedelta(minutes=5)
+            if not (pd.Timestamp("2026-12-20T00:00:00Z") <= asof < pd.Timestamp("2027-03-20T00:00:00Z")):
+                continue
+            tags = {}
+            if event_key == (symbol, asof):
+                tags["CISD_OPEN_PRICE_CISD_LONG_SHADOW"] = {"direction": "LONG"}
+            rows.append({
+                "symbol": symbol,
+                "asof_utc": asof.strftime("%Y.%m.%dT%H:%M"),
+                "_tag_fields": tags,
+            })
+    return rows
+
 def test_coverage_counts_complete_and_incomplete_windows_without_outcomes():
     audit = [
         _event("EURUSD", "2026.12.20T00:05", "CISD_OPEN_PRICE_CISD_LONG_SHADOW"),
@@ -120,13 +139,14 @@ def test_coverage_rejects_unmatched_non_shadow_audit_snapshot():
 
 
 def test_coverage_passes_only_with_contiguous_24_bar_horizon():
-    audit = [_event("BTCUSD", "2026.12.20T00:05", "CISD_OPEN_PRICE_CISD_LONG_SHADOW")]
     data = {
         "EURUSD": _frame("2026-12-20 00:00", 30),
         "XAUUSD": _frame("2026-12-20 00:00", 30),
         "BTCUSD": _frame("2026-12-20 00:00", 26),
     }
-    report = reconcile_coverage(audit, 1, data)
+    event_time = pd.Timestamp("2026-12-20T00:05:00Z")
+    audit = _audit_for_frames(data, ("BTCUSD", event_time))
+    report = reconcile_coverage(audit, len(audit), data)
     assert report["complete_12_bar_windows"] == 1
     assert report["complete_24_bar_windows"] == 1
     assert report["incomplete_24_bar_windows"] == 0
@@ -177,7 +197,17 @@ def test_coverage_cli_loads_timestamp_only_csvs(tmp_path, monkeypatch):
         )
         data_args.extend(["--data", f"{symbol}:M5={path}"])
     output = tmp_path / "coverage.json"
-    monkeypatch.setattr(coverage, "parse_audit_logs", lambda paths: ([], 0))
+    fake_audit = []
+    for symbol in ("EURUSD", "XAUUSD", "BTCUSD"):
+        for stamp in pd.date_range("2026-12-20T00:00:00Z", periods=2, freq="5min"):
+            fake_audit.append({
+                "symbol": symbol,
+                "asof_utc": (stamp + pd.Timedelta(minutes=5)).strftime("%Y.%m.%dT%H:%M"),
+                "_tag_fields": {},
+            })
+    monkeypatch.setattr(
+        coverage, "parse_audit_logs", lambda paths: (fake_audit, len(fake_audit))
+    )
     monkeypatch.setattr(
         sys, "argv",
         ["open_price_oos_coverage.py"] + audit_args + data_args
@@ -187,8 +217,10 @@ def test_coverage_cli_loads_timestamp_only_csvs(tmp_path, monkeypatch):
     coverage.main()
 
     report = json.loads(output.read_text(encoding="utf-8"))
-    assert report["complete_audit_snapshots"] == 0
-    assert report["audit_snapshots_seen"] == 0
+    assert report["complete_audit_snapshots"] == 6
+    assert report["audit_snapshots_seen"] == 6
+    assert report["expected_m5_audit_snapshots"] == 6
+    assert report["missing_audit_snapshots"] == 0
     assert report["coverage_pass"] is True
     assert set(report["input_sha256"]["m5_data"]) == {
         "EURUSD:M5", "XAUUSD:M5", "BTCUSD:M5",
@@ -204,3 +236,25 @@ def test_timestamp_loader_applies_broker_server_utc_offset(tmp_path):
     frame = load_m5_timestamps(path, broker_gmt_offset=3)
     assert frame.index[0] == pd.Timestamp("2026-12-20T00:00:00Z")
     assert frame.index[1] == pd.Timestamp("2026-12-20T00:05:00Z")
+
+
+def test_coverage_requires_reverse_audit_snapshot_for_every_m5_bar():
+    data = {
+        "EURUSD": _frame("2026-12-20 00:00", 3),
+        "XAUUSD": _frame("2026-12-20 00:00", 3),
+        "BTCUSD": _frame("2026-12-20 00:00", 3),
+    }
+    audit = _audit_for_frames(data)
+    audit = [
+        item for item in audit
+        if not (
+            item["symbol"] == "XAUUSD"
+            and item["asof_utc"] == "2026.12.20T00:10"
+        )
+    ]
+    report = reconcile_coverage(audit, len(audit), data)
+    assert report["expected_m5_audit_snapshots"] == 9
+    assert report["matched_m5_audit_snapshots"] == 8
+    assert report["missing_audit_snapshots"] == 1
+    assert report["missing_audit_snapshot_samples"][0]["symbol"] == "XAUUSD"
+    assert report["coverage_pass"] is False
