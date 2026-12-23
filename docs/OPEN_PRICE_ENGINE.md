@@ -587,8 +587,9 @@ revisions, tester metadata, integrity status, exact nine-file OHLC matrix,
 parity counts with zero mismatches, complete audit snapshots, zero unresolved
 events, and zero incomplete 12-bar windows.
 
-The parity summary separates raw-reference and derived-context comparisons
-and includes SHA-256 hashes for all audit logs and nine OHLC files. The coverage
+The parity summary separates raw-reference and derived-context comparisons,
+reports both categories for each of the three symbols, and includes SHA-256
+hashes for all audit logs and nine OHLC files. The coverage
 report includes hashes for all audit logs and three M5 files. The preflight
 reads only manifest/report metadata and the timestamp column of the three M5
 CSVs. It checks that the evaluation window has elapsed and each M5 export
