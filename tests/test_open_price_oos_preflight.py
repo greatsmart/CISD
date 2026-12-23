@@ -175,6 +175,24 @@ def test_preflight_passes_only_when_all_evidence_gates_pass(tmp_path):
     assert result["checks_passed"] == result["checks_total"]
 
 
+@pytest.mark.parametrize("field,value", [
+    ("complete_12_bar_windows", 19),
+    ("events_with_confirmation_bar", 19),
+])
+def test_preflight_blocks_ledger_coverage_snapshot_mismatch(tmp_path, field, value):
+    paths = _evidence(tmp_path)
+    ledger_path = paths[4]
+    entry = json.loads(ledger_path.read_text(encoding="utf-8"))
+    entry["coverage_window_counts"][field] = value
+    entry["entry_sha256"] = _entry_hash(entry)
+    ledger_path.write_text(json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\\n",
+                           encoding="utf-8")
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    failed = {item["check"] for item in result["checks"] if not item["passed"]}
+    assert "collection_ledger_integrity" in failed
+
+
 def test_preflight_blocks_before_evaluation_window_is_complete(tmp_path):
     paths = _evidence(tmp_path)
     result = _run(paths, now="2027-03-19T23:59:59Z")
