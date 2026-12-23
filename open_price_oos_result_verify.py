@@ -96,6 +96,7 @@ def verify_oos_result(
             "detail": _sha256(detail_path),
             "counts": _sha256(counts_path),
             "manifest": preflight["evidence_bindings"]["manifest_sha256"],
+            "manifest_ohlc_data": preflight["evidence_bindings"]["ohlc_data"],
         },
         "note": (
             "Post-evaluation verification only. This confirms reproducibility "
