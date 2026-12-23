@@ -41,7 +41,7 @@ def _evidence(tmp_path):
             "end": "2027-03-19T23:59:59Z",
             "ohlc_required_through": "2027-03-20T02:00:00Z",
         }},
-        "revisions": {"ea_commit": "abc123", "python_commit": "def456"},
+        "revisions": {"ea_commit": "a" * 40, "python_commit": "b" * 40},
         "tester_environment": {
             "tester_build": "build", "broker": "broker", "account_server": "demo",
             "tester_period": "2026-12-20 through 2027-03-19 UTC",
