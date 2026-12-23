@@ -297,6 +297,28 @@ def test_evaluator_rejects_provenance_from_different_raw_inputs(tmp_path):
         _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
 
 
+def test_evaluator_rejects_duplicate_audit_content_hashes_in_provenance(tmp_path):
+    import json
+    paths = list(_provenance_fixture(tmp_path))
+    provenance = json.loads(paths[1].read_text(encoding="utf-8"))
+    hashes = provenance["inputs_sha256"]["audit_logs"]
+    paths_list = list(hashes)
+    hashes[paths_list[1]] = hashes[paths_list[0]]
+    paths[1].write_text(json.dumps(provenance), encoding="utf-8")
+    with pytest.raises(ValueError, match="provenance does not match"):
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
+
+
+def test_evaluator_rejects_invalid_ohlc_hash_in_provenance(tmp_path):
+    import json
+    paths = list(_provenance_fixture(tmp_path))
+    provenance = json.loads(paths[1].read_text(encoding="utf-8"))
+    provenance["inputs_sha256"]["ohlc_data"]["EURUSD:M5"] = "not-a-sha256"
+    paths[1].write_text(json.dumps(provenance), encoding="utf-8")
+    with pytest.raises(ValueError, match="provenance does not match"):
+        _require_valid_provenance(*paths, now_utc=POST_WINDOW_NOW)
+
+
 def test_evaluator_rejects_malformed_provenance_horizon_type(tmp_path):
     paths = list(_provenance_fixture(tmp_path))
     import json
