@@ -153,7 +153,7 @@ def validate_evidence(payload: dict[str, Any], base_dir: Path) -> dict[str, Any]
             errors.append(f"duplicate Strategy Tester case: {case_id}")
             continue
         seen_cases.add(case_id)
-        if status not in {"PASS", "FAIL", "NOT_RUN"}:
+        if not isinstance(status, str) or status not in {"PASS", "FAIL", "NOT_RUN"}:
             errors.append(f"{case_id}: status must be PASS, FAIL or NOT_RUN")
             continue
         case_statuses[case_id] = status
