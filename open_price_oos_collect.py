@@ -90,6 +90,8 @@ def run_collection_cycle(
     }
     resolved_progress = progress_path.expanduser().resolve()
     resolved_ledger = ledger_path.expanduser().resolve()
+    if len(set(resolved_data.values())) != len(SYMBOLS):
+        raise ValueError("each symbol must use a distinct M5 CSV path")
     protected_inputs = set(resolved_audits) | set(resolved_data.values())
     if resolved_progress in protected_inputs or resolved_ledger in protected_inputs:
         raise ValueError("progress and ledger outputs must not overwrite input evidence")
@@ -120,8 +122,32 @@ def run_collection_cycle(
         "evaluator_authorized": False,
     }
 
-    # Verify the existing chain before replacing the progress snapshot.
+    # Verify append ordering before replacing the last known-good progress file.
     ledger_before = verify_ledger(resolved_ledger)
+    if ledger_before["entries"]:
+        existing_entries = [
+            json.loads(line)
+            for line in resolved_ledger.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        previous = existing_entries[-1]
+        current_time = pd.Timestamp(report["generated_at_utc"])
+        previous_time = pd.Timestamp(previous["generated_at_utc"])
+        current_time = current_time.tz_localize("UTC") if current_time.tzinfo is None else current_time.tz_convert("UTC")
+        previous_time = previous_time.tz_localize("UTC") if previous_time.tzinfo is None else previous_time.tz_convert("UTC")
+        if current_time <= previous_time:
+            raise ValueError("collection timestamp must advance beyond the existing ledger")
+        for symbol in SYMBOLS:
+            current_tail = pd.Timestamp(
+                report["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+            )
+            previous_tail = pd.Timestamp(
+                previous["m5_timestamp_coverage_by_symbol"][symbol]["latest_timestamp_utc"]
+            )
+            current_tail = current_tail.tz_localize("UTC") if current_tail.tzinfo is None else current_tail.tz_convert("UTC")
+            previous_tail = previous_tail.tz_localize("UTC") if previous_tail.tzinfo is None else previous_tail.tz_convert("UTC")
+            if current_tail < previous_tail:
+                raise ValueError(f"{symbol} M5 tail regressed; progress snapshot not replaced")
     _write_json_atomic(resolved_progress, report)
     ledger_result = append_progress(resolved_progress, resolved_ledger)
     ledger_after = ledger_result.get("ledger_verification", ledger_result)
