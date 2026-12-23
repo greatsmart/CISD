@@ -36,6 +36,8 @@ def _artifact(path_value: str) -> dict[str, Any]:
     path = Path(path_value).expanduser().resolve(strict=True)
     if not path.is_file():
         raise ValueError(f"not a regular file: {path}")
+    if path.stat().st_size <= 0:
+        raise ValueError(f"evidence file is empty: {path}")
     return {
         "path": str(path),
         "size_bytes": path.stat().st_size,
@@ -71,6 +73,10 @@ def create_manifest(
 ) -> dict[str, Any]:
     if not COMMIT_RE.fullmatch(commit.lower()):
         raise ValueError("--commit must be a full 40-character Git commit SHA")
+    if source.suffix.lower() != ".mq5":
+        raise ValueError("source artifact must have a .mq5 extension")
+    if binary.suffix.lower() != ".ex5":
+        raise ValueError("compiled binary must have an .ex5 extension")
     source_artifact = _artifact(str(source))
     binary_artifact = _artifact(str(binary))
     log_artifact = _artifact(str(compile_log))
@@ -107,6 +113,8 @@ def verify_manifest(path: Path) -> dict[str, Any]:
         raise ValueError("manifest has an invalid top-level schema")
     if payload["schema"] != SCHEMA:
         raise ValueError("unsupported build evidence schema")
+    if payload["metaeditor_build"] is not None and not isinstance(payload["metaeditor_build"], str):
+        raise ValueError("metaeditor_build must be a string or null")
     if not isinstance(payload["git_commit"], str) or not COMMIT_RE.fullmatch(payload["git_commit"]):
         raise ValueError("manifest does not contain a full Git commit SHA")
     summary = payload["compiler_summary"]
