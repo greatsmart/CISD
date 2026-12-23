@@ -315,4 +315,4 @@ def test_successful_preflight_report_is_rehashable_by_event_study_and_evaluator(
     result = _run(paths)
     assert {item["check"] for item in result["checks"]} == REQUIRED_PREFLIGHT_CHECKS
     report_path = _write_json(tmp_path / "preflight.json", result)
-    assert _require_passed_preflight(report_path) == result
+    assert _require_passed_preflight(report_path, now_utc=pd.Timestamp('2027-03-20T03:00:00Z')) == result
