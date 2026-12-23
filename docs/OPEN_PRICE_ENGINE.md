@@ -2,16 +2,29 @@
 
 ## Status
 
-Phase 1 Python engine, Phase 0 raw-reference parity, and Phase 2 derived-context
-parity are reported passed by the operator on commit `56ed38e`: 2,636,991 raw
-comparisons and 2,636,991 derived comparisons, both with zero mismatches;
-`open_price_derived_mismatches.csv` is header-only. The operator also reports
-109 Python tests passed and a MetaEditor compile with zero errors and warnings.
-Phase 3 candidate-level shadow telemetry is now implemented on
-`fix/simulator-exit-continuation`; its new source still requires a fresh
-MetaEditor compile, CI completion and tester run. All Open Price functionality
-remains observational and does not accept/reject signals or modify entry,
-stop, target, sizing, portfolio risk, pending-order lifecycle, or execution.
+Phase 1 raw-reference parity and Phase 2 derived-context parity were reported
+passed by the operator on commit `56ed38e`: 2,636,991 raw comparisons and
+2,636,991 derived comparisons, both with zero mismatches;
+`open_price_derived_mismatches.csv` is header-only. The operator also
+reported 109 Python tests passed and a MetaEditor compile with zero errors and
+warnings for that earlier Phase 2 build.
+
+The latest tester logs, pushed in commit `dd6036a`, cover 2026-12-01 through
+2026-12-19 on Deriv-Demo real ticks. They contain 12,986 complete snapshots
+across the five base/derived/event record types and 446 pre-FVG CISD shadow
+observations (225 LONG, 221 SHORT). No final-signal shadow records were
+observed. The tester reports 22,545,280 total ticks and a final balance of
+$100.00; the log states the test passed. The pre-FVG shadow labels were 59
+ALIGNED, 123 OPPOSED, 76 NON_DIRECTIONAL and 188 TRANSITIONING. These are
+descriptive CISD-stage observations, not completed trades or outcome evidence.
+
+The parity CLI now reports alignment cohorts separately by stage, symbol and
+direction. Its latest summary-report changes are on
+`fix/simulator-exit-continuation`; CI for the current head and a fresh
+standalone MetaEditor compiler transcript have not yet been confirmed here.
+All Open Price functionality remains observational and does not accept/reject
+signals or modify entry, stop, target, sizing, portfolio risk, pending-order
+lifecycle, or execution.
 
 ## Reference levels
 
