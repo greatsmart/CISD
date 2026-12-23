@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Report Phase 6 OOS collection progress without reading market outcomes.
+
+This is an interim collection monitor only. It reads complete audit metadata
+and M5 timestamps, never OHLC values, forward returns, or event-study results.
+It can never authorize the evaluator; the final manifest/parity/coverage
+preflight remains mandatory.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import pandas as pd
+
+from open_price_oos_coverage import (
+    EVAL_END_EXCLUSIVE,
+    EVAL_START,
+    MAX_HORIZON,
+    SYMBOLS,
+    load_m5_timestamps,
+    reconcile_coverage,
+)
+from open_price_parity import parse_audit_logs
+
+OHLC_REQUIRED_THROUGH = pd.Timestamp("2027-03-20T02:00:00Z")
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.expanduser().resolve().open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build_progress_report(
+    audit: list[dict],
+    snapshots_seen: int,
+    m5_data: dict[str, pd.DataFrame],
+    *,
+    now_utc: pd.Timestamp | None = None,
+) -> dict:
+    now = pd.Timestamp.now(tz="UTC") if now_utc is None else pd.Timestamp(now_utc)
+    now = now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
+    duration = (EVAL_END_EXCLUSIVE - EVAL_START).total_seconds()
+    elapsed = (now - EVAL_START).total_seconds()
+    progress_pct = min(100.0, max(0.0, elapsed / duration * 100.0))
+
+    coverage = reconcile_coverage(audit, snapshots_seen, m5_data)
+    latest_audit = {}
+    events_by_symbol = {symbol: {"LONG": 0, "SHORT": 0} for symbol in SYMBOLS}
+    for item in audit:
+        symbol = item["symbol"]
+        if symbol not in SYMBOLS:
+            continue
+        stamp = pd.Timestamp(str(item["asof_utc"]).replace(".", "-", 2).replace("T", " "))
+        stamp = stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp.tz_convert("UTC")
+        if EVAL_START <= stamp < EVAL_END_EXCLUSIVE:
+            previous = latest_audit.get(symbol)
+            if previous is None or stamp > previous:
+                latest_audit[symbol] = stamp
+        tags = item.get("_tag_fields", {})
+        if EVAL_START <= stamp < EVAL_END_EXCLUSIVE:
+            if "CISD_OPEN_PRICE_CISD_LONG_SHADOW" in tags:
+                events_by_symbol[symbol]["LONG"] += 1
+            if "CISD_OPEN_PRICE_CISD_SHORT_SHADOW" in tags:
+                events_by_symbol[symbol]["SHORT"] += 1
+
+    m5_summary = {}
+    tails_complete = True
+    for symbol in SYMBOLS:
+        frame = m5_data.get(symbol)
+        if frame is None or frame.empty:
+            m5_summary[symbol] = {
+                "rows": 0, "first_timestamp_utc": None,
+                "latest_timestamp_utc": None, "tail_complete": False,
+            }
+            tails_complete = False
+            continue
+        first, latest = frame.index.min(), frame.index.max()
+        tail_ok = latest >= OHLC_REQUIRED_THROUGH
+        tails_complete = tails_complete and tail_ok
+        m5_summary[symbol] = {
+            "rows": int(len(frame.index)),
+            "first_timestamp_utc": first.isoformat(),
+            "latest_timestamp_utc": latest.isoformat(),
+            "tail_complete": bool(tail_ok),
+        }
+
+    complete_snapshots = int(len(audit))
+    incomplete_snapshots = max(0, int(snapshots_seen) - complete_snapshots)
+    window_elapsed = now >= EVAL_END_EXCLUSIVE
+    snapshots_reconciled = (
+        coverage["audit_snapshots_in_evaluation_window"]
+        == coverage["audit_snapshots_with_m5_confirmation"]
+        and coverage["unresolved_audit_snapshots"] == 0
+    )
+    all_event_windows_complete = (
+        coverage["unresolved_events"] == 0
+        and coverage["incomplete_12_bar_windows"] == 0
+        and coverage["incomplete_24_bar_windows"] == 0
+    )
+
+    if not window_elapsed:
+        status = "COLLECTING"
+    elif (
+        tails_complete and incomplete_snapshots == 0
+        and snapshots_reconciled and all_event_windows_complete
+    ):
+        status = "READY_FOR_FINAL_GATES"
+    else:
+        status = "EVIDENCE_INCOMPLETE"
+
+    return {
+        "protocol": "CISD Open Price Engine Phase 6",
+        "report_type": "collection_progress_only",
+        "generated_at_utc": now.isoformat(),
+        "evaluation_window_utc": {
+            "start_inclusive": EVAL_START.isoformat(),
+            "end_exclusive": EVAL_END_EXCLUSIVE.isoformat(),
+            "ohlc_required_through": OHLC_REQUIRED_THROUGH.isoformat(),
+        },
+        "calendar_window_progress_pct": round(progress_pct, 4),
+        "evaluation_window_elapsed": bool(window_elapsed),
+        "collection_status": status,
+        "audit_snapshots_seen": int(snapshots_seen),
+        "complete_audit_snapshots": complete_snapshots,
+        "incomplete_audit_snapshots": incomplete_snapshots,
+        "audit_snapshot_completion_pct": (
+            round(complete_snapshots / snapshots_seen * 100.0, 4)
+            if snapshots_seen else 0.0
+        ),
+        "latest_audit_timestamp_by_symbol_utc": {
+            symbol: stamp.isoformat() if stamp is not None else None
+            for symbol, stamp in latest_audit.items()
+        },
+        "pre_fvg_events_by_symbol_direction": events_by_symbol,
+        "m5_timestamp_coverage_by_symbol": m5_summary,
+        "coverage_window_counts": {
+            key: coverage[key] for key in (
+                "audit_snapshots_in_evaluation_window",
+                "audit_snapshots_with_m5_confirmation",
+                "unresolved_audit_snapshots",
+                "pre_fvg_shadow_events_reconciled",
+                "events_with_confirmation_bar",
+                "complete_12_bar_windows",
+                "incomplete_12_bar_windows",
+                "complete_24_bar_windows",
+                "incomplete_24_bar_windows",
+                "unresolved_events",
+            )
+        },
+        "checks": {
+            "all_m5_tails_reach_required_timestamp": bool(tails_complete),
+            "all_audit_snapshots_complete": incomplete_snapshots == 0,
+            "all_in_window_audit_snapshots_reconciled": bool(snapshots_reconciled),
+            "all_pre_fvg_events_have_12_and_24_bar_windows": bool(all_event_windows_complete),
+        },
+        "evaluator_authorized": False,
+        "outcome_values_read": False,
+        "interpretation": (
+            "Interim collection telemetry only. This report never authorizes outcome "
+            "inspection or evaluation; the final evidence manifest, raw/derived parity, "
+            "coverage and fail-closed preflight remain mandatory."
+        ),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--audit-log", required=True, action="append", type=Path)
+    parser.add_argument(
+        "--data", required=True, action="append",
+        help="SYMBOL:M5=CSV; provide EURUSD, XAUUSD and BTCUSD",
+    )
+    parser.add_argument("--broker-gmt-offset", type=int, default=None)
+    parser.add_argument(
+        "--json-output", type=Path, default=Path("open_price_oos_progress.json")
+    )
+    args = parser.parse_args()
+
+    m5_data = {}
+    data_paths = {}
+    for spec in args.data:
+        key, separator, filename = spec.partition("=")
+        symbol, colon, timeframe = key.partition(":")
+        symbol = symbol.upper()
+        if (
+            not separator or not colon or timeframe.upper() != "M5"
+            or symbol not in SYMBOLS
+        ):
+            parser.error(f"invalid --data {spec!r}; expected SYMBOL:M5=CSV")
+        if symbol in m5_data:
+            parser.error(f"duplicate M5 data for {symbol}")
+        path = Path(filename)
+        try:
+            m5_data[symbol] = load_m5_timestamps(path, args.broker_gmt_offset)
+        except (OSError, ValueError, pd.errors.ParserError) as exc:
+            parser.error(str(exc))
+        data_paths[symbol] = path
+
+    missing = sorted(set(SYMBOLS).difference(m5_data))
+    if missing:
+        parser.error(f"missing M5 datasets for {missing}")
+
+    try:
+        audit, seen = parse_audit_logs(args.audit_log)
+        report = build_progress_report(audit, seen, m5_data)
+        report["input_sha256"] = {
+            "audit_logs": {
+                str(path.expanduser().resolve()): _sha256(path)
+                for path in args.audit_log
+            },
+            "m5_data": {
+                f"{symbol}:M5": _sha256(path)
+                for symbol, path in data_paths.items()
+            },
+        }
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(str(exc))
+
+    args.json_output.parent.mkdir(parents=True, exist_ok=True)
+    args.json_output.write_text(
+        json.dumps(report, indent=2) + "\\n", encoding="utf-8"
+    )
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
