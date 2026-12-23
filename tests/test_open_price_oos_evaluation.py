@@ -29,8 +29,8 @@ def _collection_ledger_binding(tmp_path, audit_hashes, ohlc_hashes):
         },
         "collection_status": "READY_FOR_FINAL_GATES",
         "calendar_window_progress_pct": 100.0,
-        "audit_snapshots_seen": 3,
-        "complete_audit_snapshots": 3,
+        "audit_snapshots_seen": 100,
+        "complete_audit_snapshots": 100,
         "incomplete_audit_snapshots": 0,
         "latest_audit_timestamp_by_symbol_utc": {
             symbol: "2027-03-20T01:55:00+00:00"
@@ -41,8 +41,11 @@ def _collection_ledger_binding(tmp_path, audit_hashes, ohlc_hashes):
             for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
         },
         "coverage_window_counts": {
-            "complete_12_bar_windows": 6,
-            "complete_24_bar_windows": 6,
+            "complete_12_bar_windows": 20,
+            "incomplete_12_bar_windows": 0,
+            "complete_24_bar_windows": 20,
+            "incomplete_24_bar_windows": 0,
+            "events_with_confirmation_bar": 20,
         },
         "readiness_blockers": [],
         "outcome_values_read": False,
