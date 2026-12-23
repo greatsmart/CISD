@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from open_price_oos_verify import verify_manifest
+from open_price_oos_ledger import verify_ledger
 
 START = pd.Timestamp("2026-12-20T00:00:00Z")
 END = pd.Timestamp("2027-03-19T23:59:59Z")
@@ -34,6 +35,7 @@ REQUIRED_PREFLIGHT_CHECKS = {
     "EURUSD_m5_tail", "XAUUSD_m5_tail", "BTCUSD_m5_tail",
     "evaluation_window_elapsed", "ohlc_tail_complete", "raw_and_derived_parity",
     "coverage_input_hash_binding", "parity_input_hash_binding", "raw_event_coverage",
+    "collection_ledger_integrity",
 }
 BOOTSTRAP_SAMPLES = 5000
 SEED = 20261223
@@ -339,6 +341,7 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
     ohlc_data = bindings.get("ohlc_data", {}) if isinstance(bindings, dict) else {}
     ohlc_paths = bindings.get("ohlc_paths", {}) if isinstance(bindings, dict) else {}
     gate_reports = bindings.get("gate_reports", {}) if isinstance(bindings, dict) else {}
+    collection_ledger = bindings.get("collection_ledger", {}) if isinstance(bindings, dict) else {}
     expected_reports = {"integrity", "coverage", "parity"}
     expected_ohlc = {
         f"{symbol}:{timeframe}"
@@ -365,6 +368,11 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
         and _sha256(bindings.get("manifest_sha256"))
         and isinstance(gate_reports, dict)
         and set(gate_reports) == expected_reports
+        and isinstance(collection_ledger, dict)
+        and isinstance(collection_ledger.get("path"), str) and bool(collection_ledger.get("path"))
+        and _sha256(collection_ledger.get("sha256"))
+        and _positive_int(collection_ledger.get("entries"))
+        and _sha256(collection_ledger.get("last_entry_sha256"))
         and all(
             isinstance(record, dict)
             and isinstance(record.get("path"), str) and bool(record.get("path"))
@@ -423,6 +431,45 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
                 hashlib.sha256(Path(record["path"]).expanduser().read_bytes()).hexdigest()
                     == record["sha256"]
                 for record in gate_reports.values()
+            )
+            ledger_file = Path(collection_ledger["path"]).expanduser()
+            ledger_hash = hashlib.sha256(ledger_file.read_bytes()).hexdigest()
+            ledger_verification = verify_ledger(ledger_file)
+            ledger_entries = [
+                json.loads(line) for line in ledger_file.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            latest_ledger_entry = ledger_entries[-1] if ledger_entries else {}
+            expected_ledger_window = {
+                "start_inclusive": expected_window["start_inclusive"],
+                "end_exclusive": expected_window["end_exclusive"],
+                "ohlc_required_through": expected_window["ohlc_required_through"],
+            }
+            ledger_tails_match = (
+                isinstance(latest_ledger_entry.get("m5_timestamp_coverage_by_symbol"), dict)
+                and all(
+                    latest_ledger_entry["m5_timestamp_coverage_by_symbol"].get(symbol, {}).get(
+                        "latest_timestamp_utc"
+                    ) == preflight.get("m5_latest_timestamps_utc", {}).get(symbol)
+                    for symbol in SYMBOLS
+                )
+            )
+            ledger_current = (
+                ledger_hash == collection_ledger["sha256"]
+                and ledger_verification.get("integrity_pass") is True
+                and ledger_verification.get("entries") == collection_ledger["entries"]
+                and ledger_verification.get("last_entry_sha256") == collection_ledger["last_entry_sha256"]
+                and latest_ledger_entry.get("entry_sha256") == collection_ledger["last_entry_sha256"]
+                and latest_ledger_entry.get("evaluator_authorized") is False
+                and latest_ledger_entry.get("outcome_values_read") is False
+                and latest_ledger_entry.get("collection_status") == "READY_FOR_FINAL_GATES"
+                and latest_ledger_entry.get("readiness_blockers") == []
+                and latest_ledger_entry.get("evaluation_window_utc") == expected_ledger_window
+                and latest_ledger_entry.get("input_sha256", {}).get("audit_logs") == audit_logs
+                and latest_ledger_entry.get("input_sha256", {}).get("m5_data") == {
+                    f"{symbol}:M5": ohlc_data[f"{symbol}:M5"] for symbol in SYMBOLS
+                }
+                and ledger_tails_match
             )
             coverage_report = json.loads(
                 Path(gate_reports["coverage"]["path"]).expanduser().read_text(encoding="utf-8")
@@ -556,7 +603,7 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
             )
             files_current = (
                 manifest_hash == bindings["manifest_sha256"]
-                and reports_current and integrity_report_current
+                and reports_current and integrity_report_current and ledger_current
                 and coverage_valid and parity_valid
                 and integrity_recheck.get("integrity_pass") is True
                 and manifest_logs == audit_logs
