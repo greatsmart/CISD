@@ -197,6 +197,9 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
     def _positive_int(value) -> bool:
         return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
+    def _nonnegative_int(value) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
     def _zero_int(value) -> bool:
         return isinstance(value, int) and not isinstance(value, bool) and value == 0
 
