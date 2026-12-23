@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from open_price_engine import OpenPriceConfig, build_open_price_context
+from open_price_engine import OpenPriceConfig, build_open_price_context, _event_flags
 
 TAGS = {
     "CISD_OPEN_PRICE_CORE": {
@@ -38,6 +38,23 @@ TAGS = {
         "new_york_status": ("new_york", "status"),
     },
 }
+DERIVED_TAGS = {
+    "CISD_OPEN_PRICE_DERIVED": {
+        "atr": "atr", "score": "score", "coverage": "coverage", "state": "state",
+        "weekly_pos": "weekly_pos", "daily_pos": "daily_pos",
+        "ny_midnight_pos": "ny_midnight_pos", "asia_pos": "asia_pos",
+        "london_pos": "london_pos", "new_york_pos": "new_york_pos",
+        "weekly_dist": "weekly_dist", "daily_dist": "daily_dist",
+        "ny_midnight_dist": "ny_midnight_dist", "asia_dist": "asia_dist",
+        "london_dist": "london_dist", "new_york_dist": "new_york_dist",
+    },
+    "CISD_OPEN_PRICE_EVENTS": {
+        "crossed_mask": "crossed_mask",
+        "bullish_reclaim_mask": "bullish_reclaim_mask",
+        "bearish_reclaim_mask": "bearish_reclaim_mask",
+    },
+}
+ALL_TAGS = {**TAGS, **DERIVED_TAGS}
 FIELD_RE = re.compile(r"([A-Za-z0-9_]+)=([^\s]+)")
 
 def _decode_log(path: Path) -> str:
@@ -53,7 +70,7 @@ def parse_audit_logs(paths):
     for path in paths:
         for line in _decode_log(Path(path)).splitlines():
             line_no += 1
-            tag = next((t for t in TAGS if t in line), None)
+            tag = next((t for t in ALL_TAGS if t in line), None)
             if tag is None:
                 continue
             payload = line.split(tag, 1)[1]
