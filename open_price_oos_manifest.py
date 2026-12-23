@@ -30,6 +30,7 @@ REQUIRED_SOURCES = (
     "open_price_oos_preflight.py",
     "open_price_oos_result_verify.py",
     "open_price_oos_ledger.py",
+    "open_price_oos_collect.py",
 )
 
 
