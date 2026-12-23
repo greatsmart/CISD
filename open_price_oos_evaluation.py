@@ -8,6 +8,7 @@ and raw/derived parity has passed.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -211,10 +212,51 @@ def _require_passed_preflight(path: Path) -> dict:
     return preflight
 
 
+def _require_valid_provenance(preflight_path: Path, provenance_path: Path,
+                              detail_path: Path) -> tuple[dict, dict]:
+    preflight = _require_passed_preflight(preflight_path)
+    try:
+        provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"event-study provenance cannot be read: {exc}") from exc
+    if not isinstance(provenance, dict) or provenance.get("schema") != "cisd-open-price-event-study-provenance-v1":
+        raise ValueError("unsupported or missing event-study provenance schema")
+    bindings = preflight.get("evidence_bindings", {})
+    inputs = provenance.get("inputs_sha256", {})
+    outputs = provenance.get("outputs_sha256", {})
+    expected_m5 = {
+        f"{symbol}:M5": bindings.get("ohlc_data", {}).get(f"{symbol}:M5")
+        for symbol in SYMBOLS
+    }
+    detail_record = outputs.get("detail", {})
+    try:
+        detail_hash = hashlib.sha256(detail_path.read_bytes()).hexdigest()
+    except OSError as exc:
+        raise ValueError(f"event-study detail file cannot be read: {exc}") from exc
+    detail_bound = (
+        Path(detail_record.get("path", "")).expanduser().resolve()
+        == detail_path.expanduser().resolve()
+        and detail_record.get("sha256") == detail_hash
+    )
+    provenance_ok = (
+        provenance.get("preflight_manifest_sha256") == bindings.get("manifest_sha256")
+        and inputs.get("audit_logs") == bindings.get("audit_logs")
+        and inputs.get("ohlc_data") == expected_m5
+        and provenance.get("audit_snapshots_seen") == provenance.get("complete_audit_snapshots")
+        and HORIZON in provenance.get("horizons_m5_bars", [])
+        and detail_bound
+    )
+    if not provenance_ok:
+        raise ValueError("OOS evaluator blocked: event-study provenance does not match the preflight evidence bundle")
+    return preflight, provenance
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight", required=True, type=Path,
                         help="Successful output from open_price_oos_preflight.py")
+    parser.add_argument("--provenance", required=True, type=Path,
+                        help="Hashed provenance JSON emitted by open_price_event_study.py")
     parser.add_argument("--detail", required=True, type=Path,
                         help="Phase 4 event-study detail CSV")
     parser.add_argument("--json-output", type=Path, default=Path("open_price_oos_result.json"))
@@ -223,7 +265,7 @@ def main():
     parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args()
     try:
-        _require_passed_preflight(args.preflight)
+        _require_valid_provenance(args.preflight, args.provenance, args.detail)
     except ValueError as exc:
         parser.error(str(exc))
     detail = pd.read_csv(args.detail)
