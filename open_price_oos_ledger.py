@@ -23,6 +23,11 @@ def _utc_datetime(value, label):
         raise ValueError(f"{label} must include a UTC offset")
     return parsed.astimezone(timezone.utc)
 
+def _is_sha256(value):
+    return isinstance(value, str) and len(value) == 64 and all(
+        char in "0123456789abcdef" for char in value.lower()
+    )
+
 def _validate_progress(report):
     if report.get("protocol") != "CISD Open Price Engine Phase 6" or report.get("report_type") != "collection_progress_only":
         raise ValueError("only CISD Phase 6 collection_progress_only reports are accepted")
@@ -31,14 +36,25 @@ def _validate_progress(report):
     if report.get("evaluator_authorized") is not False:
         raise ValueError("progress report must explicitly state evaluator_authorized=false")
     hashes = report.get("input_sha256", {})
-    if not isinstance(hashes.get("audit_logs"), dict) or not hashes["audit_logs"]:
+    if not isinstance(hashes, dict):
+        raise ValueError("progress report input_sha256 must be an object")
+    audit_hashes = hashes.get("audit_logs")
+    if not isinstance(audit_hashes, dict) or not audit_hashes:
         raise ValueError("progress report is missing audit-log hashes")
-    if not isinstance(hashes.get("m5_data"), dict) or set(hashes["m5_data"]) != {f"{s}:M5" for s in SYMBOLS}:
+    if any(not isinstance(path, str) or not path or not _is_sha256(value)
+           for path, value in audit_hashes.items()):
+        raise ValueError("progress report contains an invalid audit-log SHA-256")
+    m5_hashes = hashes.get("m5_data")
+    if not isinstance(m5_hashes, dict) or set(m5_hashes) != {f"{s}:M5" for s in SYMBOLS}:
         raise ValueError("progress report must hash M5 inputs for all three symbols")
+    if any(not _is_sha256(value) for value in m5_hashes.values()):
+        raise ValueError("progress report contains an invalid M5 SHA-256")
     _utc_datetime(report.get("generated_at_utc"), "collection timestamp")
     tails = report.get("m5_timestamp_coverage_by_symbol", {})
-    if set(tails) != set(SYMBOLS) or any(
-        not isinstance(tails[s].get("latest_timestamp_utc"), str) for s in SYMBOLS
+    if not isinstance(tails, dict) or set(tails) != set(SYMBOLS) or any(
+        not isinstance(tails[s], dict)
+        or not isinstance(tails[s].get("latest_timestamp_utc"), str)
+        for s in SYMBOLS
     ):
         raise ValueError("progress report is missing per-symbol M5 tails")
     for symbol in SYMBOLS:
@@ -77,6 +93,8 @@ def verify_ledger(path):
         if not line.strip(): continue
         try: entry=json.loads(line)
         except json.JSONDecodeError as exc: raise ValueError(f"invalid JSON on line {line_no}: {exc}") from exc
+        if not isinstance(entry, dict):
+            raise ValueError(f"ledger entry on line {line_no} must be a JSON object")
         if entry.get("schema") != SCHEMA: raise ValueError(f"unsupported schema on line {line_no}")
         if entry.get("sequence") != len(entries)+1: raise ValueError(f"sequence mismatch on line {line_no}")
         prev=entries[-1]["entry_sha256"] if entries else None
@@ -110,7 +128,11 @@ def append_progress(progress_path, ledger_path):
     verified=verify_ledger(ledger_path)
     previous=None
     if verified["entries"]:
-        previous=json.loads(ledger_path.read_text(encoding="utf-8").splitlines()[-1])
+        ledger_lines = [
+            line for line in ledger_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        previous=json.loads(ledger_lines[-1])
     if previous is not None:
         if _utc_datetime(report.get("generated_at_utc"), "collection timestamp") <= _utc_datetime(
             previous.get("generated_at_utc"), "previous collection timestamp"
