@@ -479,18 +479,17 @@ def test_preflight_rejects_parity_csv_changed_after_summary_creation(tmp_path):
 
 def test_parity_gate_reconciles_mismatch_extract_to_full_parity_csv(tmp_path):
     import hashlib
-    import json
     from open_price_oos_evaluation import _parity_outputs_valid
     parity_csv = tmp_path / "parity.csv"
     mismatch_csv = tmp_path / "mismatches.csv"
     parity_csv.write_text(
-        "symbol,asof_utc,field,mql5,python,match,delta\\n"
-        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\\n"
-        "EURUSD,2026-12-20T00:05,w1_status,MISSING,AVAILABLE,False,\\n",
+        "symbol,asof_utc,field,mql5,python,match,delta\n"
+        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.1,True,0\n"
+        "EURUSD,2026-12-20T00:05,w1_status,MISSING,AVAILABLE,False,\n",
         encoding="utf-8",
     )
     mismatch_csv.write_text(
-        "symbol,asof_utc,field,mql5,python,match,delta\\n",
+        "symbol,asof_utc,field,mql5,python,match,delta\n",
         encoding="utf-8",
     )
     report = {
