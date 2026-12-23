@@ -179,6 +179,50 @@ def test_preflight_blocks_before_evaluation_window_is_complete(tmp_path):
     assert "evaluation_window_elapsed" in failed
 
 
+def test_preflight_blocks_tampered_full_parity_csv(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text(encoding="utf-8"))
+    Path(parity["output"]).write_text(
+        "symbol,asof_utc,field,mql5,python,match,delta\\n"
+        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.2,False,-0.1\\n",
+        encoding="utf-8",
+    )
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "parity_artifacts_integrity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_tampered_mismatch_extract(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text(encoding="utf-8"))
+    Path(parity["mismatch_output"]).write_text(
+        "symbol,asof_utc,field,mql5,python,match,delta\\n"
+        "EURUSD,2026-12-20T00:00,m5_close,1.1,1.2,False,-0.1\\n",
+        encoding="utf-8",
+    )
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "parity_artifacts_integrity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_parity_summary_with_forged_mismatch_counts(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text(encoding="utf-8"))
+    parity["mismatch_rows"] = 1
+    parity["mismatches_by_field"] = {"m5_close": 1}
+    parity["mismatches_by_symbol"] = {"EURUSD": 1}
+    paths[3] = _write_json(tmp_path / "parity.json", parity)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "parity_artifacts_integrity" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
 def test_preflight_blocks_parity_mismatches(tmp_path):
     paths = list(_evidence(tmp_path))
     parity = json.loads(paths[3].read_text())
