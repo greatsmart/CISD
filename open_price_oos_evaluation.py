@@ -460,6 +460,39 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
                 and _zero_int(coverage_report.get("incomplete_24_bar_windows"))
                 and coverage_inputs.get("audit_logs") == audit_logs
                 and coverage_inputs.get("m5_data") == expected_m5_hashes
+                and isinstance(coverage_report.get("m5_snapshot_coverage_by_symbol"), dict)
+                and set(coverage_report["m5_snapshot_coverage_by_symbol"]) == set(SYMBOLS)
+                and all(
+                    isinstance(coverage_report["m5_snapshot_coverage_by_symbol"][symbol], dict)
+                    and coverage_report["m5_snapshot_coverage_by_symbol"][symbol].get(
+                        "first_m5_close_in_evaluation_window_utc"
+                    ) == coverage_report["m5_snapshot_coverage_by_symbol"][symbol].get(
+                        "audit_span_start_asof_utc"
+                    )
+                    and coverage_report["m5_snapshot_coverage_by_symbol"][symbol].get(
+                        "last_m5_close_in_evaluation_window_utc"
+                    ) == coverage_report["m5_snapshot_coverage_by_symbol"][symbol].get(
+                        "audit_span_end_asof_utc"
+                    )
+                    and _positive_int(coverage_report["m5_snapshot_coverage_by_symbol"][symbol].get(
+                        "m5_bars_closing_within_audit_span"
+                    ))
+                    and coverage_report["m5_snapshot_coverage_by_symbol"][symbol].get(
+                        "matching_audit_snapshots"
+                    ) == coverage_report["m5_snapshot_coverage_by_symbol"][symbol].get(
+                        "m5_bars_closing_within_audit_span"
+                    )
+                    and _zero_int(coverage_report["m5_snapshot_coverage_by_symbol"][symbol].get(
+                        "missing_audit_snapshots"
+                    ))
+                    and _zero_int(coverage_report["m5_snapshot_coverage_by_symbol"][symbol].get(
+                        "m5_bars_before_first_audit_snapshot"
+                    ))
+                    and _zero_int(coverage_report["m5_snapshot_coverage_by_symbol"][symbol].get(
+                        "m5_bars_after_latest_audit_snapshot"
+                    ))
+                    for symbol in SYMBOLS
+                )
             )
             per_symbol = parity_report.get("comparisons_by_symbol", {})
             audit_counts = parity_report.get("audit_snapshot_counts_by_symbol", {})
