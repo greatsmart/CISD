@@ -161,14 +161,23 @@ def run_collection_cycle(
         "progress_report": str(resolved_progress),
         "collection_status": report["collection_status"],
         "readiness_blockers": report["readiness_blockers"],
-        "calendar_window_progress_pct": report["calendar_window_progress_pct"],
-        "audit_snapshots_seen": report["audit_snapshots_seen"],
-        "complete_audit_snapshots": report["complete_audit_snapshots"],
-        "incomplete_audit_snapshots": report["incomplete_audit_snapshots"],
-        "latest_audit_timestamp_by_symbol_utc": report["latest_audit_timestamp_by_symbol_utc"],
-        "m5_timestamp_coverage_by_symbol": report["m5_timestamp_coverage_by_symbol"],
-        "pre_fvg_events_by_symbol_direction": report["pre_fvg_events_by_symbol_direction"],
-        "coverage_window_counts": report["coverage_window_counts"],
+        "calendar_window_progress_pct": report.get("calendar_window_progress_pct"),
+        "audit_snapshots_seen": report.get("audit_snapshots_seen", snapshots_seen),
+        "complete_audit_snapshots": report.get("complete_audit_snapshots", len(audit)),
+        "incomplete_audit_snapshots": report.get(
+            "incomplete_audit_snapshots",
+            max(0, int(snapshots_seen) - len(audit)),
+        ),
+        "latest_audit_timestamp_by_symbol_utc": report.get(
+            "latest_audit_timestamp_by_symbol_utc", {}
+        ),
+        "m5_timestamp_coverage_by_symbol": report.get(
+            "m5_timestamp_coverage_by_symbol", {}
+        ),
+        "pre_fvg_events_by_symbol_direction": report.get(
+            "pre_fvg_events_by_symbol_direction", {}
+        ),
+        "coverage_window_counts": report.get("coverage_window_counts", {}),
         "ledger": ledger_result,
         "ledger_entries_before": ledger_before["entries"],
         "ledger_entries_after": ledger_after["entries"],
