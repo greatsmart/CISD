@@ -61,14 +61,20 @@ DERIVED_TAGS = {
         "bullish_reclaim_mask": "bullish_reclaim_mask",
         "bearish_reclaim_mask": "bearish_reclaim_mask",
     },
-    "CISD_OPEN_PRICE_CISD_SHADOW": {
+    "CISD_OPEN_PRICE_CISD_LONG_SHADOW": {
         "direction": "direction", "score": "score",
         "directional_score": "directional_score", "coverage": "coverage",
         "state": "state", "alignment": "alignment",
         "crossed_mask": "crossed_mask",
         "bullish_reclaim_mask": "bullish_reclaim_mask",
-        "bearish_reclaim_mask": "bearish_reclaim_mask",
-    },
+        "bearish_reclaim_mask": "bearish_reclaim_mask",    },
+    "CISD_OPEN_PRICE_CISD_SHORT_SHADOW": {
+        "direction": "direction", "score": "score",
+        "directional_score": "directional_score", "coverage": "coverage",
+        "state": "state", "alignment": "alignment",
+        "crossed_mask": "crossed_mask",
+        "bullish_reclaim_mask": "bullish_reclaim_mask",
+        "bearish_reclaim_mask": "bearish_reclaim_mask",    },
 }
 ALL_TAGS = {**TAGS, **DERIVED_TAGS}
 FIELD_RE = re.compile(r"([A-Za-z0-9_]+)=([^\s]+)")
@@ -449,7 +455,7 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
                              "field": field, "mql5": mql, "python": py,
                              "match": ok, "delta": None})
         if symbol in derived_history:
-            for shadow_tag in ("CISD_OPEN_PRICE_CISD_SHADOW", "CISD_OPEN_PRICE_SIGNAL_SHADOW"):
+            for shadow_tag in ("CISD_OPEN_PRICE_CISD_LONG_SHADOW", "CISD_OPEN_PRICE_CISD_SHORT_SHADOW", "CISD_OPEN_PRICE_SIGNAL_SHADOW"):
                 shadow_record = item["_tag_fields"].get(shadow_tag)
                 if shadow_record is None:
                     continue
@@ -511,7 +517,7 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
         "CISD_OPEN_PRICE_SIGNAL_SHADOW" in item["_lines"] for item in audit
     )
     cisd_shadow_snapshots = sum(
-        "CISD_OPEN_PRICE_CISD_SHADOW" in item["_lines"] for item in audit
+         any(tag in item["_lines"] for tag in ("CISD_OPEN_PRICE_CISD_LONG_SHADOW", "CISD_OPEN_PRICE_CISD_SHORT_SHADOW")) for item in audit
     )
     return {"comparisons": comparisons, "matches": matches,
             "mismatches": mismatches,
