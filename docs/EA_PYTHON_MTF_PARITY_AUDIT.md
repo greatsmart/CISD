@@ -74,6 +74,8 @@ The Python research simulator's H1 qualification has now been aligned to the exi
 - A qualifying H1 sweep and reclaim must occur on the same candle within the configured latest-six-closed-bar window.
 - The Python-only unmitigated opposite-candle POI fallback has been removed from the parity path because the EA does not implement that fallback.
 - On a valid sweep, the research POI is the reclaimed swing level, matching the EA's `poi_level`.
+
+- Python now also requires the full configured H1 history window (120 closed bars by default), matching the EA's `CopySeries(..., RATES_H1=120)` all-or-nothing data requirement; a partial H1 history cannot qualify a setup.
 - Synthetic tests cover long and short sweeps, split-candle rejection, swing recency, POI fallback rejection, recent-bar boundaries, invalid inputs and closed-bar alignment.
 
 This is a research-parity correction to match the current EA source. It is not evidence that either implementation is strategically profitable, and it does not authorize changing the EA rule. The EA source remains unchanged. The new test file is `tests/test_h1_ea_parity.py`.
