@@ -350,6 +350,7 @@ def _require_passed_preflight(path: Path, now_utc=None) -> dict:
                 and coverage_report.get("audit_snapshots_seen") == coverage_report.get("complete_audit_snapshots")
                 and isinstance(coverage_report.get("audit_snapshots_seen"), int)
                 and coverage_report.get("audit_snapshots_seen", 0) > 0
+                and coverage_report.get("audit_snapshots_seen") == parity_report.get("audit_snapshots_seen")
                 and isinstance(coverage_report.get("audit_snapshots_in_evaluation_window"), int)
                 and coverage_report.get("audit_snapshots_in_evaluation_window", 0) > 0
                 and coverage_report.get("audit_snapshots_with_m5_confirmation")
