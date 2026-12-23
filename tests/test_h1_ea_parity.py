@@ -103,3 +103,37 @@ def test_h1_closed_bar_alignment_excludes_forming_source_candle():
     closed = _closed_bars_asof(h1, execution_open, 60, 5)
     assert closed.index.max() == pd.Timestamp("2026-12-02 09:00")
     assert pd.Timestamp("2026-12-02 11:00") not in closed.index
+
+
+
+def test_htf_context_requires_full_ea_h1_history_window():
+    from quant_research import _htf_context
+
+    h1 = pd.DataFrame({
+        "open": np.full(119, 100.0),
+        "high": np.full(119, 102.0),
+        "low": np.full(119, 98.0),
+        "close": np.full(119, 100.0),
+    }, index=pd.date_range("2026-12-01", periods=119, freq="h"))
+    h4 = pd.DataFrame({
+        "open": np.full(30, 100.0),
+        "high": np.full(30, 102.0),
+        "low": np.full(30, 98.0),
+        "close": np.full(30, 100.0),
+    }, index=pd.date_range("2026-11-25", periods=30, freq="4h"))
+    d1 = pd.DataFrame({
+        "open": [100.0, 100.0],
+        "high": [105.0, 105.0],
+        "low": [95.0, 95.0],
+        "close": [100.0, 100.0],
+    }, index=pd.date_range("2026-11-20", periods=2, freq="D"))
+
+    valid, target, poi_low, poi_high, breaker = _htf_context(
+        pd.Timestamp("2026-12-10 00:00"),
+        h1, h4, d1, 1, Config(),
+    )
+    assert not valid
+    assert np.isnan(target)
+    assert np.isnan(poi_low)
+    assert np.isnan(poi_high)
+    assert not breaker
