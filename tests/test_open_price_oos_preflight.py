@@ -295,3 +295,16 @@ def test_preflight_rejects_non_exact_tester_period(tmp_path):
     assert "tester_metadata_present" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
+
+
+def test_preflight_blocks_unmatched_oos_audit_snapshots(tmp_path):
+    paths = list(_evidence(tmp_path))
+    coverage = json.loads(paths[2].read_text())
+    coverage["unresolved_audit_snapshots"] = 1
+    coverage["audit_snapshots_with_m5_confirmation"] -= 1
+    paths[2] = _write_json(tmp_path / "coverage.json", coverage)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_event_coverage" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
