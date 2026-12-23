@@ -110,6 +110,8 @@ def build_oos_evaluation(detail: pd.DataFrame, bootstrap_samples=BOOTSTRAP_SAMPL
     data["directional_return_atr"] = pd.to_numeric(
         data["directional_return_atr"], errors="raise"
     )
+    if data["event_time_utc"].isna().any():
+        raise ValueError("event detail contains invalid event timestamps")
     data = data[
         data["symbol"].isin(SYMBOLS)
         & data["alignment"].isin(PRIMARY_LABELS)
@@ -118,7 +120,15 @@ def build_oos_evaluation(detail: pd.DataFrame, bootstrap_samples=BOOTSTRAP_SAMPL
     ].copy()
     if data.duplicated(["symbol", "event_time_utc", "direction"]).any():
         raise ValueError("duplicate symbol/time/direction primary event rows")
-    data = data.dropna(subset=["directional_return_atr", "event_time_utc"])
+    if not data.empty and not data["direction"].isin(("LONG", "SHORT")).all():
+        raise ValueError("primary OOS events must have LONG or SHORT direction")
+    if data["directional_return_atr"].isna().any() or not np.isfinite(
+        data["directional_return_atr"].to_numpy(dtype=float)
+    ).all():
+        raise ValueError("primary OOS event rows contain missing or non-finite outcomes")
+    event_minutes = data["event_time_utc"].astype("int64") // 60_000_000_000
+    if (event_minutes % 5 != 0).any():
+        raise ValueError("primary OOS event timestamps must align to the M5 grid")
     data = _non_overlapping(data)
     data["_utc_day"] = data["event_time_utc"].dt.strftime("%Y-%m-%d")
 
