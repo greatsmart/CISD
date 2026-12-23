@@ -887,3 +887,14 @@ must only be used after the frozen window and all preflight gates have passed.
 These are evidence-integrity controls only. They do not inspect outcomes during
 collection, run the evaluator, alter strategy/risk rules, or authorize live
 deployment.
+
+### Final ledger snapshot binding hardening (2026-12-23)
+
+The final preflight now requires the collection ledger to agree with the
+independent coverage report on audit snapshots seen, complete and incomplete,
+and on complete/incomplete 12- and 24-bar windows plus events with confirmation
+bars. The evaluator repeats those cross-checks at its own boundary rather than
+relying only on a previously generated preflight summary or a matching ledger
+file hash. This catches a hash-valid but semantically different collection
+snapshot. Regression fixtures use the same audit and coverage totals across
+both independent evidence paths.
