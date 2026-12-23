@@ -156,3 +156,15 @@ def test_result_verifier_rejects_changed_manifest_input(tmp_path):
             result_path=paths[0], preflight_path=paths[1],
             provenance_path=paths[2], detail_path=paths[3], counts_path=paths[4], now_utc=POST_WINDOW_NOW,
         )
+
+
+def test_result_verifier_checks_window_before_reading_result_artifacts(tmp_path):
+    with pytest.raises(ValueError, match="until the frozen evaluation window has fully elapsed"):
+        verify_oos_result(
+            result_path=tmp_path / "not-created-result.json",
+            preflight_path=tmp_path / "not-created-preflight.json",
+            provenance_path=tmp_path / "not-created-provenance.json",
+            detail_path=tmp_path / "not-created-detail.csv",
+            counts_path=tmp_path / "not-created-counts.csv",
+            now_utc=pd.Timestamp("2027-03-19T23:59:59Z"),
+        )
