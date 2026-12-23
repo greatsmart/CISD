@@ -198,7 +198,7 @@ def test_coverage_cli_loads_timestamp_only_csvs(tmp_path, monkeypatch):
 def test_timestamp_loader_applies_broker_server_utc_offset(tmp_path):
     path = tmp_path / "broker_server_times.csv"
     path.write_text(
-        "timestamp\\n2026-12-20 03:00:00\\n2026-12-20 03:05:00\\n",
+        "timestamp\n2026-12-20 03:00:00\n2026-12-20 03:05:00\n",
         encoding="utf-8",
     )
     frame = load_m5_timestamps(path, broker_gmt_offset=3)
