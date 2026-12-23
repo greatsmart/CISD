@@ -18,14 +18,14 @@ def _evidence(tmp_path):
             path = tmp_path / f"{symbol}_{timeframe}.csv"
             if timeframe == "M5":
                 path.write_text(
-                    "timestamp,open,high,low,close\\n"
-                    "2027-03-20T02:00:00Z,1,1,1,1\\n",
+                    "timestamp,open,high,low,close\n"
+                    "2027-03-20T02:00:00Z,1,1,1,1\n",
                     encoding="utf-8",
                 )
             else:
                 path.write_text(
-                    "timestamp,open,high,low,close\\n"
-                    "2027-03-20T00:00:00Z,1,1,1,1\\n",
+                    "timestamp,open,high,low,close\n"
+                    "2027-03-20T00:00:00Z,1,1,1,1\n",
                     encoding="utf-8",
                 )
             data[f"{symbol}:{timeframe}"] = {"path": str(path)}
@@ -52,7 +52,7 @@ def _evidence(tmp_path):
     }
     manifest_path = _write_json(tmp_path / "manifest.json", manifest)
     integrity_path = _write_json(tmp_path / "integrity.json", {
-        "integrity_pass": True, "files_verified": 17, "failures": [],
+        "integrity_pass": True, "files_checked": 17, "files_verified": 17, "failures": [],
     })
     coverage_path = _write_json(tmp_path / "coverage.json", {
         "coverage_pass": True, "audit_snapshots_seen": 100,
@@ -63,6 +63,8 @@ def _evidence(tmp_path):
     parity_path = _write_json(tmp_path / "parity.json", {
         "audit_snapshots_seen": 100, "audit_snapshots_complete": 100,
         "comparisons": 1000, "matches": 1000, "mismatches": 0,
+        "raw_comparisons": 500, "raw_mismatches": 0,
+        "derived_comparisons": 500, "derived_mismatches": 0,
     })
     return manifest_path, integrity_path, coverage_path, parity_path
 
@@ -122,13 +124,27 @@ def test_preflight_blocks_short_m5_tail(tmp_path):
     manifest = json.loads(paths[0].read_text())
     csv_path = Path(manifest["ohlc_data"]["BTCUSD:M5"]["path"])
     csv_path.write_text(
-        "timestamp,open,high,low,close\\n"
-        "2027-03-20T01:55:00Z,1,1,1,1\\n",
+        "timestamp,open,high,low,close\n"
+        "2027-03-20T01:55:00Z,1,1,1,1\n",
         encoding="utf-8",
     )
     paths[0] = _write_json(tmp_path / "manifest.json", manifest)
     result = _run(paths)
     assert result["preflight_pass"] is False
     assert "BTCUSD_m5_tail" in {
+        item["check"] for item in result["checks"] if not item["passed"]
+    }
+
+
+def test_preflight_blocks_when_derived_parity_was_not_executed(tmp_path):
+    paths = list(_evidence(tmp_path))
+    parity = json.loads(paths[3].read_text())
+    parity["derived_comparisons"] = 0
+    parity["comparisons"] = 500
+    parity["matches"] = 500
+    paths[3] = _write_json(tmp_path / "parity.json", parity)
+    result = _run(paths)
+    assert result["preflight_pass"] is False
+    assert "raw_and_derived_parity" in {
         item["check"] for item in result["checks"] if not item["passed"]
     }
