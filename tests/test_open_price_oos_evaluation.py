@@ -4,8 +4,7 @@ import pandas as pd
 import pytest
 
 from open_price_oos_evaluation import (build_oos_evaluation, _require_passed_preflight, _require_valid_provenance, _validate_frozen_bootstrap, REQUIRED_PREFLIGHT_CHECKS)
-from open_price_oos_manifest import build_manifest
-from open_price_oos_verify import verify_manifest
+from oos_test_support import evidence_files as _evidence_files
 
 
 def _detail(days=30):
@@ -100,83 +99,6 @@ def test_evaluator_preflight_gate_rejects_missing_or_failed_report(tmp_path):
 
 
 
-def _evidence_files(tmp_path):
-    import hashlib
-    import json
-
-    def write(path, content):
-        path.write_text(content, encoding="utf-8")
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-
-    ea_source = tmp_path / "CISD_Master_EA.mq5"
-    write(ea_source, "void OnTick() {}")
-    source_labels = (
-        "open_price_engine.py", "open_price_parity.py",
-        "open_price_event_study.py", "open_price_oos_evaluation.py",
-        "open_price_oos_coverage.py", "open_price_oos_manifest.py",
-        "open_price_oos_verify.py", "open_price_oos_preflight.py",
-    )
-    sources = {}
-    for label in source_labels:
-        path = tmp_path / label
-        write(path, f"# frozen source {label}")
-        sources[label] = path
-
-    audit_paths = []
-    for i in range(1, 4):
-        path = tmp_path / f"audit_part{i}.log"
-        write(path, f"audit evidence {i}")
-        audit_paths.append(path)
-
-    data_files = {}
-    for symbol in ("EURUSD", "XAUUSD", "BTCUSD"):
-        for timeframe in ("M5", "D1", "W1"):
-            path = tmp_path / f"{symbol}_{timeframe}.csv"
-            write(path, "timestamp,open,high,low,close\\n2027-03-20T02:00:00Z,1,1,1,1\\n")
-            data_files[(symbol, timeframe)] = path
-
-    symbol_specs = tmp_path / "symbol_specs.json"
-    write(symbol_specs, '{"EURUSD":{"digits":5},"XAUUSD":{"digits":2},"BTCUSD":{"digits":2}}')
-    protocol = Path(__file__).resolve().parents[1] / "docs" / "OPEN_PRICE_OOS_PREREGISTRATION.json"
-    manifest = build_manifest(
-        ea_source=ea_source, sources=sources, audit_logs=audit_paths,
-        data_files=data_files, symbol_specs=symbol_specs, protocol=protocol,
-        ea_commit="a" * 40, python_commit="b" * 40,
-        tester_build="MetaTrader 5 build 0000", broker="Demo Broker",
-        account_server="Demo-Server",
-        tester_period="2026-12-20T00:00:00Z/2027-03-19T23:59:59Z",
-        test_model="Every tick based on real ticks",
-    )
-    manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    integrity = verify_manifest(manifest_path)
-    integrity_path = tmp_path / "integrity.json"
-    integrity_path.write_text(json.dumps(integrity), encoding="utf-8")
-
-    gate_reports = {}
-    for label, report_path in (
-        ("integrity", integrity_path),
-        ("coverage", tmp_path / "coverage-report.json"),
-        ("parity", tmp_path / "parity-report.json"),
-    ):
-        if label != "integrity":
-            write(report_path, f"{label} report evidence")
-        gate_reports[label] = {
-            "path": str(report_path.resolve()),
-            "sha256": hashlib.sha256(report_path.read_bytes()).hexdigest(),
-        }
-    audit_logs = {
-        str(Path(record["path"]).resolve()): record["sha256"]
-        for record in manifest["audit_logs"]
-    }
-    ohlc_data = {
-        key: record["sha256"] for key, record in manifest["ohlc_data"].items()
-    }
-    ohlc_paths = {
-        key: str(Path(record["path"]).resolve())
-        for key, record in manifest["ohlc_data"].items()
-    }
-    return manifest_path, hashlib.sha256(manifest_path.read_bytes()).hexdigest(), gate_reports, audit_logs, ohlc_data, ohlc_paths
 
 
 def test_evaluator_preflight_gate_accepts_only_complete_pass(tmp_path):
