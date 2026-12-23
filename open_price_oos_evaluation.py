@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from open_price_oos_verify import verify_manifest
+
 START = pd.Timestamp("2026-12-20T00:00:00Z")
 END = pd.Timestamp("2027-03-19T23:59:59Z")
 SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
@@ -303,27 +305,36 @@ def _require_passed_preflight(path: Path) -> dict:
     files_current = False
     if bindings_ok:
         try:
-            manifest_hash = hashlib.sha256(
-                Path(bindings["manifest_path"]).expanduser().read_bytes()
-            ).hexdigest()
+            manifest_file = Path(bindings["manifest_path"]).expanduser()
+            manifest_hash = hashlib.sha256(manifest_file.read_bytes()).hexdigest()
+            manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+            manifest_logs = {
+                str(Path(record["path"]).expanduser().resolve()): record["sha256"]
+                for record in manifest.get("audit_logs", [])
+            }
+            manifest_data = manifest.get("ohlc_data", {})
+            manifest_ohlc_hashes = {
+                key: record.get("sha256") for key, record in manifest_data.items()
+                if isinstance(record, dict)
+            }
+            manifest_ohlc_paths = {
+                key: str(Path(record["path"]).expanduser().resolve())
+                for key, record in manifest_data.items()
+                if isinstance(record, dict) and record.get("path")
+            }
             reports_current = all(
                 hashlib.sha256(Path(record["path"]).expanduser().read_bytes()).hexdigest()
                     == record["sha256"]
                 for record in gate_reports.values()
             )
-            audit_current = all(
-                hashlib.sha256(Path(path_value).expanduser().read_bytes()).hexdigest()
-                    == expected_hash
-                for path_value, expected_hash in audit_logs.items()
-            )
-            ohlc_current = all(
-                hashlib.sha256(Path(ohlc_paths[key]).expanduser().read_bytes()).hexdigest()
-                    == ohlc_data[key]
-                for key in expected_ohlc
-            )
+            integrity_recheck = verify_manifest(manifest_file)
             files_current = (
                 manifest_hash == bindings["manifest_sha256"]
-                and reports_current and audit_current and ohlc_current
+                and reports_current
+                and integrity_recheck.get("integrity_pass") is True
+                and manifest_logs == audit_logs
+                and manifest_ohlc_hashes == ohlc_data
+                and manifest_ohlc_paths == ohlc_paths
             )
         except OSError:
             files_current = False
