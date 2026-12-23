@@ -3,7 +3,7 @@ from datetime import time
 import pandas as pd
 import pytest
 from open_price_engine import (
-    OpenContextState, OpenPriceConfig, SessionDefinition, build_open_price_context,
+    OpenContextState, OpenPriceConfig, SessionDefinition, build_open_price_context, _atr,
 )
 
 def frame(index, opens, highs=None, lows=None, closes=None):
@@ -252,3 +252,17 @@ def test_weekly_open_expires_at_end_of_rollover_grace():
     )
     assert ctx.levels["weekly"].price is None
     assert ctx.levels["weekly"].status == "STALE"
+
+
+
+def test_atr_uses_mt5_simple_average_of_true_range():
+    bars = frame(
+        pd.date_range("2026-01-05 00:00", periods=4, freq="5min", tz="UTC"),
+        [9.0, 11.0, 12.0, 19.0],
+        highs=[10.0, 12.0, 13.0, 20.0],
+        lows=[8.0, 9.0, 11.0, 15.0],
+        closes=[9.0, 11.0, 12.0, 19.0],
+    )
+    # True ranges are [2, 3, 2, 8]; MT5 ATR(3) at the last bar is
+    # the simple average of the last three: (3 + 2 + 8) / 3.
+    assert _atr(bars, 3) == pytest.approx(13.0 / 3.0)
