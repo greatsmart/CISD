@@ -322,11 +322,14 @@ def _expected_derived_snapshot(symbol, datasets, asof, raw, prepared):
     return expected
 
 def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
-            tolerance: float, output_path: Path):
+            tolerance: float, output_path: Path, derived_tolerance: float = 1e-6):
     audit, snapshot_count = parse_audit_logs(log_paths)
     rows = []
     comparisons = matches = mismatches = 0
     header_written = False
+    derived_config = OpenPriceConfig(session_max_delay_minutes=delay)
+    derived_history = {symbol: _prepare_derived_history(frames["M5"], derived_config)
+                       for symbol, frames in datasets.items() if "M5" in frames}
 
     def flush_rows():
         nonlocal rows, comparisons, matches, mismatches, header_written
@@ -393,6 +396,42 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": field, "mql5": mql, "python": py,
                              "match": ok, "delta": delta})
+        if "CISD_OPEN_PRICE_DERIVED" in item and symbol in derived_history:
+            derived = _expected_derived_snapshot(symbol, datasets, asof, expected, derived_history[symbol])
+            numeric_fields = {"atr", "score", "coverage",
+                "weekly_dist", "daily_dist", "ny_midnight_dist", "asia_dist",
+                "london_dist", "new_york_dist"}
+            integer_fields = {"weekly_pos", "daily_pos", "ny_midnight_pos", "asia_pos",
+                "london_pos", "new_york_pos", "crossed_mask",
+                "bullish_reclaim_mask", "bearish_reclaim_mask"}
+            for field in DERIVED_TAGS["CISD_OPEN_PRICE_DERIVED"]:
+                mql, py = item.get(field, "NA"), derived.get(field)
+                if field in numeric_fields:
+                    ok = _price_matches(mql, py, derived_tolerance)
+                    try:
+                        delta = float(mql) - float(py) if py is not None else None
+                    except (TypeError, ValueError):
+                        delta = None
+                elif field in integer_fields:
+                    try:
+                        ok = int(mql) == int(py) if py is not None else int(mql) == 0
+                    except (TypeError, ValueError):
+                        ok = False
+                    delta = None
+                else:
+                    ok, delta = mql == py, None
+                rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
+                             "field": field, "mql5": mql, "python": py,
+                             "match": ok, "delta": delta})
+            for field in DERIVED_TAGS["CISD_OPEN_PRICE_EVENTS"]:
+                mql, py = item.get(field, "NA"), derived[field]
+                try:
+                    ok = int(mql) == int(py)
+                except (TypeError, ValueError):
+                    ok = False
+                rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
+                             "field": field, "mql5": mql, "python": py,
+                             "match": ok, "delta": None})
         if len(rows) >= 50000:
             flush_rows()
     flush_rows()
@@ -409,6 +448,8 @@ def main():
                         help="UTC offset of naive CSV timestamps; omit for UTC")
     parser.add_argument("--session-max-delay-minutes", type=int, default=15)
     parser.add_argument("--price-tolerance", type=float, default=1e-8)
+    parser.add_argument("--derived-tolerance", type=float, default=1e-6,
+                        help="absolute tolerance for ATR and ATR-normalized distances")
     parser.add_argument("--output", type=Path, default=Path("open_price_parity.csv"))
     args = parser.parse_args()
     datasets = {}
@@ -423,7 +464,8 @@ def main():
         args.output.unlink()
     totals, complete, seen = compare(
         args.audit_log, datasets, args.broker_gmt_offset or 0,
-        args.session_max_delay_minutes, args.price_tolerance, args.output
+        args.session_max_delay_minutes, args.price_tolerance, args.output,
+        args.derived_tolerance
     )
     summary = {"audit_snapshots_complete": complete, "audit_snapshots_seen": seen,
                **totals, "output": str(args.output)}
