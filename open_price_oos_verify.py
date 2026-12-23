@@ -12,6 +12,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from open_price_oos_manifest import _validate_preregistration
+
 EXPECTED_DATA = {
     f"{symbol}:{timeframe}"
     for symbol in ("EURUSD", "XAUUSD", "BTCUSD")
@@ -73,6 +75,10 @@ def verify_manifest(manifest_path: Path) -> dict:
         raise ValueError("manifest is missing one or more frozen Python source records")
     if len(manifest.get("audit_logs", [])) < 3:
         raise ValueError("manifest must contain at least three split audit logs")
+    try:
+        _validate_preregistration(Path(manifest["protocol"]["preregistration"]["path"]))
+    except (KeyError, TypeError) as exc:
+        raise ValueError("manifest preregistration record is malformed") from exc
 
     checked = []
     failures = []
