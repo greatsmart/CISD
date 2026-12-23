@@ -341,8 +341,8 @@ def _sha256(value) -> bool:
                 and bool(tester_environment.get("account_server"))
                 and re.fullmatch(r"[0-9a-fA-F]{40}", str(revisions.get("ea_commit", ""))) is not None
                 and re.fullmatch(r"[0-9a-fA-F]{40}", str(revisions.get("python_commit", ""))) is not None
-                and protocol_window.get("start_inclusive") == "2026-12-20T00:00:00Z"
-                and protocol_window.get("end_exclusive") == "2027-03-20T00:00:00Z"
+                and protocol_window.get("start") == "2026-12-20T00:00:00Z"
+                and protocol_window.get("end") == "2027-03-19T23:59:59Z"
                 and protocol_window.get("ohlc_required_through") == "2027-03-20T02:00:00Z"
             )
             manifest_ohlc_hashes = {
