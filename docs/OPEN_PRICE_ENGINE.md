@@ -833,3 +833,26 @@ hashes, monotonic collection time, and outcome-blind flags. Unknown fields are
 rejected so forward-return or event-study outcome fields cannot be smuggled
 into the ledger. This is a tamper-evident hash chain, not a digital signature.
 Keep copies with the raw audit logs and OHLC exports. It never authorizes the evaluator.
+
+
+## Final custody-chain hardening (2026-12-23)
+
+The Phase 6 custody verifier now validates the manifest structure before opening
+any referenced evidence file. It requires the exact frozen Python source set,
+the complete 3-symbol × 3-timeframe OHLC matrix, full commit identifiers, the
+frozen UTC window and tester model, the outcome-blind integrity policy, unique
+absolute evidence paths, well-formed SHA-256/size records, and distinct audit
+log content hashes. A self-consistent but structurally altered manifest is
+rejected rather than treated as a valid bundle.
+
+The outcome-blind collection ledger additionally enforces forward-only
+collection progress: audit snapshot totals, complete snapshot totals, calendar
+progress, per-symbol/direction event counts, M5 row counts and timestamps,
+M5 tail-completeness state, and cumulative coverage counters cannot regress.
+Missing, unresolved and incomplete counters are allowed to fall as collection
+repairs gaps. The ledger remains hash-chained and explicitly records that no
+outcomes were read and no evaluator was authorized.
+
+These checks strengthen evidence custody only. They do not read market outcome
+values, execute parity or evaluation, alter strategy logic, or authorize
+deployment. The frozen OOS window and final preflight remain mandatory.
