@@ -164,6 +164,8 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         and parity.get("event_snapshots_complete") == parity.get("audit_snapshots_complete")
         and isinstance(audit_snapshots_by_symbol, dict)
         and set(audit_snapshots_by_symbol) == set(SYMBOLS)
+        and all(isinstance(value, int) and value >= 0
+                for value in audit_snapshots_by_symbol.values())
         and isinstance(derived_snapshots_by_symbol, dict)
         and set(derived_snapshots_by_symbol) == set(SYMBOLS)
         and sum(audit_snapshots_by_symbol.values()) == parity.get("audit_snapshots_complete")
