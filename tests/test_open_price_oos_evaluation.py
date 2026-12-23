@@ -149,7 +149,7 @@ def _provenance_fixture(tmp_path):
 
 def test_evaluator_requires_provenance_bound_to_preflight_inputs(tmp_path):
     paths = _provenance_fixture(tmp_path)
-    preflight, provenance, detail = _require_valid_provenance(*paths)
+    preflight, provenance = _require_valid_provenance(*paths)
     assert preflight["preflight_pass"] is True
     assert provenance["schema"] == "cisd-open-price-event-study-provenance-v1"
 
