@@ -47,22 +47,21 @@ def _non_overlapping(frame: pd.DataFrame) -> pd.DataFrame:
     ).reset_index(drop=True)
 
 
-def _cluster_ci(values_by_day, all_days, rng, repetitions):
-    """Percentile CI for a mean using UTC-day blocks as resampling clusters."""
+def _cluster_ci(values_by_day, rng, repetitions):
+    """Percentile CI resampling this cohort's observed UTC-day clusters."""
     estimates = []
     day_arrays = {
         day: np.asarray(values, dtype=float)
         for day, values in values_by_day.items()
+        if len(values)
     }
-    if not all_days:
+    cluster_days = sorted(day_arrays)
+    if not cluster_days:
         return float("nan"), float("nan")
     for _ in range(repetitions):
-        sampled = rng.choice(all_days, size=len(all_days), replace=True)
-        chunks = [day_arrays[d] for d in sampled if d in day_arrays and len(day_arrays[d])]
-        if chunks:
-            estimates.append(float(np.concatenate(chunks).mean()))
-    if not estimates:
-        return float("nan"), float("nan")
+        sampled = rng.choice(cluster_days, size=len(cluster_days), replace=True)
+        chunks = [day_arrays[day] for day in sampled]
+        estimates.append(float(np.concatenate(chunks).mean()))
     low, high = np.quantile(estimates, [0.025, 0.975])
     return float(low), float(high)
 
@@ -81,7 +80,6 @@ def build_robustness_report(detail: pd.DataFrame, bootstrap_samples=2000, seed=2
         data[col] = pd.to_numeric(data[col], errors="raise")
     data = data.dropna(subset=numeric + ["event_time_utc", "symbol", "alignment"])
     data["_utc_day"] = data["event_time_utc"].dt.strftime("%Y-%m-%d")
-    all_days = sorted(data["_utc_day"].unique().tolist())
     rng = np.random.default_rng(seed)
 
     reports = []
@@ -97,7 +95,7 @@ def build_robustness_report(detail: pd.DataFrame, bootstrap_samples=2000, seed=2
                     day: rows["directional_return_atr"].to_numpy(dtype=float)
                     for day, rows in group.groupby("_utc_day")
                 }
-                low, high = _cluster_ci(by_day, all_days, rng, bootstrap_samples)
+                low, high = _cluster_ci(by_day, rng, bootstrap_samples)
                 reports.append({
                     "selection": selection,
                     "symbol": symbol,
