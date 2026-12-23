@@ -19,8 +19,14 @@ OHLC_REQUIRED_THROUGH = pd.Timestamp("2027-03-20T02:00:00Z")
 SYMBOLS = ("EURUSD", "XAUUSD", "BTCUSD")
 TIMEFRAMES = ("M5", "D1", "W1")
 REQUIRED_PYTHON = {
-    "open_price_engine.py", "open_price_parity.py",
-    "open_price_event_study.py", "open_price_oos_evaluation.py",
+    "open_price_engine.py",
+    "open_price_parity.py",
+    "open_price_event_study.py",
+    "open_price_oos_evaluation.py",
+    "open_price_oos_coverage.py",
+    "open_price_oos_manifest.py",
+    "open_price_oos_verify.py",
+    "open_price_oos_preflight.py",
 }
 
 
