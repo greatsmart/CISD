@@ -157,7 +157,20 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
         and parity.get("matches") == parity.get("comparisons")
         and parity.get("mismatches") == 0
     )
-    parity_complete = parity_complete and (
+    per_symbol = parity.get("comparisons_by_symbol", {})
+    per_symbol_complete = (
+        isinstance(per_symbol, dict)
+        and set(per_symbol) == set(SYMBOLS)
+        and all(
+            isinstance(per_symbol.get(symbol), dict)
+            and per_symbol[symbol].get("raw_comparisons", 0) > 0
+            and per_symbol[symbol].get("derived_comparisons", 0) > 0
+            and per_symbol[symbol].get("raw_mismatches") == 0
+            and per_symbol[symbol].get("derived_mismatches") == 0
+            for symbol in SYMBOLS
+        )
+    )
+    parity_complete = parity_complete and per_symbol_complete and (
         isinstance(parity.get("raw_comparisons"), int)
         and parity.get("raw_comparisons", 0) > 0
         and isinstance(parity.get("derived_comparisons"), int)
@@ -171,7 +184,8 @@ def evaluate_preflight(*, manifest_path: Path, integrity_path: Path,
           parity_complete,
           f"snapshots={parity.get('audit_snapshots_complete')}/{parity.get('audit_snapshots_seen')}, "
           f"raw={parity.get('raw_comparisons')} comparisons/{parity.get('raw_mismatches')} mismatches, "
-          f"derived={parity.get('derived_comparisons')} comparisons/{parity.get('derived_mismatches')} mismatches")
+          f"derived={parity.get('derived_comparisons')} comparisons/{parity.get('derived_mismatches')} mismatches, "
+          f"per_symbol={json.dumps(per_symbol, sort_keys=True)}")
 
     manifest_log_hashes = {
         str(Path(item["path"]).expanduser().resolve()): item["sha256"]
