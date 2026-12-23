@@ -282,8 +282,9 @@ def _prepare_derived_history(m5, config):
         (m5["high"] - previous).abs(),
         (m5["low"] - previous).abs(),
     ], axis=1).max(axis=1)
-    atr = true_range.ewm(alpha=1.0 / config.atr_period, adjust=False,
-                         min_periods=config.atr_period).mean()
+    # Match the MT5 iATR buffer: simple moving average of true range.
+    atr = true_range.rolling(window=config.atr_period,
+                              min_periods=config.atr_period).mean()
     return {"atr": atr, "config": config}
 
 
@@ -457,7 +458,7 @@ def compare(log_paths, datasets: dict, broker_gmt_offset: int, delay: int,
                 rows.append({"symbol": symbol, "asof_utc": item["asof_utc"],
                              "field": field, "mql5": mql, "python": py,
                              "match": ok, "delta": delta})
-        if "CISD_OPEN_PRICE_DERIVED" in item and symbol in derived_history:
+        if "CISD_OPEN_PRICE_DERIVED" in item["_lines"] and symbol in derived_history:
             derived = _expected_derived_snapshot(symbol, datasets, asof, expected, derived_history[symbol])
             numeric_fields = {"atr", "score", "coverage",
                 "weekly_dist", "daily_dist", "ny_midnight_dist", "asia_dist",
