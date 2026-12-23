@@ -60,4 +60,4 @@ def test_coverage_does_not_count_noncontiguous_forward_bars_as_complete():
     report = reconcile_coverage(audit, 1, data)
     assert report["complete_12_bar_windows"] == 0
     assert report["incomplete_12_bar_windows"] == 1
-    assert report["event_coverage"][0]["forward_bars_available"] == 3
+    assert report["event_coverage"][0]["forward_bars_available"] == 4
