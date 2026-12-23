@@ -190,6 +190,10 @@ def test_parser_joins_optional_derived_records_with_raw_snapshot(tmp_path):
         "CISD_OPEN_PRICE_SIGNAL_SHADOW symbol=EURUSD asof_utc=2026.10.25 08:00 "
         "direction=LONG score=0.5 directional_score=0.5 coverage=1 "
         "state=BULLISH_ALIGNED alignment=ALIGNED crossed_mask=0 "
+        "bullish_reclaim_mask=0 bearish_reclaim_mask=0\n"
+        "CISD_OPEN_PRICE_CISD_SHADOW symbol=EURUSD asof_utc=2026.10.25 08:00 "
+        "direction=SHORT score=0.5 directional_score=-0.5 coverage=1 "
+        "state=BULLISH_ALIGNED alignment=OPPOSED crossed_mask=0 "
         "bullish_reclaim_mask=0 bearish_reclaim_mask=0\n",
         encoding="utf-8",
     )
@@ -197,5 +201,7 @@ def test_parser_joins_optional_derived_records_with_raw_snapshot(tmp_path):
     assert seen == 1 and len(records) == 1
     assert records[0]["atr"] == "0.001"
     assert records[0]["crossed_mask"] == "0"
-    assert records[0]["direction"] == "LONG"
-    assert records[0]["alignment"] == "ALIGNED"
+    assert records[0]["direction"] == "SHORT"
+    assert records[0]["alignment"] == "OPPOSED"
+    assert records[0]["_tag_fields"]["CISD_OPEN_PRICE_SIGNAL_SHADOW"]["direction"] == "LONG"
+    assert records[0]["_tag_fields"]["CISD_OPEN_PRICE_CISD_SHADOW"]["direction"] == "SHORT"
