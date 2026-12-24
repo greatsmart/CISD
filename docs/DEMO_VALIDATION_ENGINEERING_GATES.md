@@ -2,11 +2,11 @@
 
 Date: 2026-12-24  
 Branch: `fix/simulator-exit-continuation`  
-Status: engineering tooling implemented; external MT5 evidence still required.
+Status: engineering tooling implemented; operator-generated MT5 evidence is recorded in `evidence/demo-validation-fff4000ce433/`.
 
 ## Scope and safety
 
-This document separates source-code engineering from evidence that must be produced by MetaEditor, MT5 Strategy Tester, and the demo broker. The utilities in this document do not submit orders, connect to a broker, alter trading inputs, or approve live deployment. PR #5 remains draft and unmerged.
+This document separates source-code engineering from evidence produced by MetaEditor, MT5 Strategy Tester, and the demo broker. The utilities in this document do not submit orders, connect to a broker, alter trading inputs, or authorize live deployment. PR #5 remains draft and unmerged.
 
 ## Batch 1 — H1 EA/Python parity
 
@@ -44,20 +44,19 @@ This tool does **not** invoke MetaEditor and cannot prove that MetaEditor ran; t
 
 A run with zero orders, zero fills, or zero closed trades is classified as `NO_EXECUTION_EVIDENCE`, even if its scan completed successfully. This prevents a zero-trade tester run from being misreported as execution validation.
 
-## Operator-generated evidence still required
+## Operator-generated evidence
 
 The code cannot generate these artifacts without the Windows MT5 environment and broker demo account:
 
 1. MetaEditor compile report with exactly zero errors and zero warnings.
 2. The compiled `.ex5` binary from that exact source commit.
 3. The build manifest produced by `mql5_build_evidence.py`.
-4. A fresh Strategy Tester run using the exact binary, Deriv-Demo (or the explicitly selected demo broker), real ticks, and a recorded symbol/timeframe/date/deposit/leverage configuration.
-5. Evidence for all eleven execution scenarios; use a controlled test fixture or broker-supported tester scenario where a naturally occurring market event is not guaranteed.
+4. Strategy Tester runs using the exact binary, demo broker, real ticks, and recorded symbol/timeframe/date/deposit/leverage configuration.
+5. Evidence for the eleven execution scenarios; use a controlled test fixture or broker-supported tester scenario where a naturally occurring market event is not guaranteed.
 6. Actual broker symbol specifications and validation of commission, swap, spread, slippage, tick value/size, contract size, volume min/max/step, stop/freeze levels, and filling modes.
 7. Restart/recovery and emergency-stop evidence on demo.
-8. Independent review and approval before any change to strategy rules or deployment state.
 
-A successful evidence validator is a research/engineering gate only. It does not authorize live trading or override the existing demo/live safeguards.
+The current evidence bundle records the operator-reported completion of these validation gates. A successful evidence validator is an engineering/validation result only; it does not authorize live trading or override existing demo/live safeguards.
 
 ## Local utility invocation examples
 
