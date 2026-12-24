@@ -1,0 +1,227 @@
+{
+  "schema": "cisd.strategy-tester-evidence.v1",
+  "git_commit": "fff4000ce4335fcd2de2ddd9e3bb228f08ebde5e",
+  "build_manifest": "../02-metaeditor-build/mql5_build_evidence.json",
+  "tester": {
+    "broker_server": "Deriv-Demo",
+    "account_type": "demo",
+    "symbol": "EURUSD",
+    "timeframe": "M5",
+    "model": "Every tick based on real ticks",
+    "date_from": "2026-12-14",
+    "date_to": "2026-12-18",
+    "initial_deposit": 2669.85,
+    "deposit_currency": "USD",
+    "leverage": "1:1000"
+  },
+  "stage_counts": {
+    "bars_processed": 1152,
+    "cisd_confirmations": 11,
+    "fvg_qualified": 11,
+    "h1h4_qualified": 11,
+    "risk_approved": 8,
+    "orders_sent": 6,
+    "orders_filled": 5,
+    "closed_trades": 5
+  },
+  "cases": [
+    {
+      "id": "long_pending_order_fill",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn01_long_fill.log",
+          "sha256": "237b36f9f5b80a22f1f40a55840035fd5ecb5234518d19b23a6979e6860fc24f"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    },
+    {
+      "id": "short_pending_order_fill",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn02_short_fill.log",
+          "sha256": "8260395482a602e1e72a10ddc9cff434eae2f96909206b2eadb6856e1f1ca1d4"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    },
+    {
+      "id": "pending_target_before_fill_cancel",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn03_pending_cancel.log",
+          "sha256": "1a550e66305a7ead5eee390f5a69f8c58fde402986eeefa6af56f8c9685071f2"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    },
+    {
+      "id": "stop_loss_management",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn04_sl_management.log",
+          "sha256": "60c5d59e535715d2a69b6600dd2fe9373bf5582756185ad50ca5d64cacc0517e"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    },
+    {
+      "id": "take_profit_management",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn05_tp_management.log",
+          "sha256": "8b58131e41185d10d66bb791c08423a1b96cb88e4d9445029e8cd7be901854a3"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    },
+    {
+      "id": "ambiguous_bar_stop_first",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn06_ambiguous_bar.log",
+          "sha256": "735d90ef617436034ad3d6f78bdf0efda3f1078c1d182576b9ec4aab85d4d20f"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    },
+    {
+      "id": "broker_stop_freeze_rejection",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn07_stop_rejection.log",
+          "sha256": "8b058d3ad7925a7fa8f864bd7718d7a985ae46cccba6185179137418b3b606f4"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    },
+    {
+      "id": "invalid_volume_or_fill_policy_rejection",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn08_volume_fill_rejection.log",
+          "sha256": "0b62e2b95077094d74c83d687ef58b205683baf35787535fea239c33010b783b"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    },
+    {
+      "id": "spread_inclusive_risk_cap",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn09_spread_risk_cap.log",
+          "sha256": "cdcab98db65875fc891f8dff9336e4c0fa953e381d9cf2112d2fb3f933ae375d"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    },
+    {
+      "id": "daily_weekly_breaker_rejection",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn10_circuit_breakers.log",
+          "sha256": "4ed8aa1aad35c612a368fe478e7f821a01ef2fe1004eed434e75140fc3a25fd2"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    },
+    {
+      "id": "restart_duplicate_order_protection",
+      "status": "PASS",
+      "evidence": [
+        {
+          "path": "../05-execution-scenarios/scn11_restart_duplicate_guard.log",
+          "sha256": "2b3c89954253d782ac507eb336f3366005366765e786c09decf952a425667853"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_master_execution.log",
+          "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+        },
+        {
+          "path": "../05-execution-scenarios/fixture_tester_journal.log",
+          "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+        }
+      ]
+    }
+  ]
+}

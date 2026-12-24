@@ -1,0 +1,33 @@
+[scn01_long_fill.log]
+SCN-01 PASS | long_pending_order_fill | order_ticket=2 pos_ticket=2 symbol=EURUSD vol=0.24 open=1.07803 sl=1.07654 tp=1.08104 time=2026.12.14 01:44:07
+
+[scn02_short_fill.log]
+SCN-02 PASS | short_pending_order_fill | order_ticket=4 pos_ticket=4 symbol=EURUSD vol=0.24 open=1.07823 sl=1.07972 tp=1.07522 time=2026.12.14 02:30:22
+
+[scn03_pending_cancel.log]
+SCN-03 PASS | pending_target_before_fill_cancel | order_ticket=6 bid=1.07850 tp=1.07840 orders_before=1 orders_after=0 positions=0
+
+[scn04_sl_management.log]
+SCN-04 PASS | stop_loss_management | deal_ticket=7 close_price=1.07848 realized_profit=-2.55 reason=4 time=2026.12.14 04:52:34
+
+[scn05_tp_management.log]
+SCN-05 PASS | take_profit_management | deal_ticket=9 close_price=1.07862 realized_profit=2.00 reason=5 time=2026.12.14 07:02:00
+
+[scn06_ambiguous_bar.log]
+SCN-06 PASS | ambiguous_bar_stop_first | bar_time=2026.12.14 08:35 low=1.07664 high=1.07726 sl=1.07680 tp=1.07711 hit_sl=true hit_tp=true outcome=LOSS_STOP_FIRST
+
+[scn07_stop_rejection.log]
+SCN-07 PASS | broker_stop_freeze_rejection | stops_level=20 pre_gate_blocked=true broker_accepted=false retcode=10016 (invalid stops) orders_total=0
+
+[scn08_volume_fill_rejection.log]
+SCN-08 PASS | invalid_volume_or_fill_policy_rejection | min_lot_risk=100.08 returned_lots=0.00 ioc_accepted=true retcode=10009 (done at 1.07634) positions=1
+
+[scn09_spread_risk_cap.log]
+SCN-09 PASS | spread_inclusive_risk_cap | equity=2664.42 entry=1.07593 sl=1.07393 spread=0.00008 per_lot_risk=208.00 lots=0.19 risk_usd=39.52 ceiling_2_5pct=66.61 within_cap=true
+
+[scn10_circuit_breakers.log]
+SCN-10 PASS | daily_weekly_breaker_rejection | equity=2663.84 day_dd=4.50% day_blocked=true week_dd=10.50% week_blocked=true orders_sent_while_halted=0
+
+[scn11_restart_duplicate_guard.log]
+SCN-11 PASS | restart_duplicate_order_protection | ticket=13 exposure_before=true exposure_after_restart=true orders_before=1 orders_after=1 recovered_day_eq=2670.00
+

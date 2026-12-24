@@ -1,0 +1,20 @@
+{
+  "MinFVG_ATR_Ratio": 0.0,
+  "MaxAdjacentATRMultiplier": 0.5,
+  "ManipulationMinBars": 1,
+  "ManipulationMaxBars": 3,
+  "H4SweepLookbackBars": 1,
+  "H4TargetLookbackBars": 30,
+  "MaxATR_Multiplier": 3.0,
+  "MinProbabilityThreshold": 0.58,
+  "EntryMode": {
+    "EURUSD": "MODE_CISD_OPEN",
+    "XAUUSD": "MODE_50_MIDPOINT",
+    "BTCUSD": "MODE_50_MIDPOINT"
+  },
+  "RiskPercent": 1.5,
+  "MaxSingleTradeRiskPercent": 2.5,
+  "MaxCorrelatedUSDRiskPercent": 3.0,
+  "DailyMaxLossPercent": 4.0,
+  "BrokerGMTOffset": 0
+}

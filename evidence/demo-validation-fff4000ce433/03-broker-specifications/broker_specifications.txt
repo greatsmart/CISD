@@ -1,0 +1,99 @@
+=== DEMO ACCOUNT DETAILS ===
+Captured UTC: 2026.12.23 23:55:28
+Broker: Deriv.com Limited
+Server: Deriv-Demo
+Account Type: ACCOUNT_TRADE_MODE_DEMO
+Account Currency: USD
+Account Balance: 2669.85
+Account Equity: 2669.85
+Leverage: 1:1000
+Margin Mode: ACCOUNT_MARGIN_MODE_RETAIL_HEDGING
+Terminal Build: 6410
+
+=== SYMBOL: EURUSD ===
+Description: Euro vs US Dollar
+Trade Mode: SYMBOL_TRADE_MODE_FULL
+Contract Size: 100000.0000
+Digits: 5
+Point Size: 0.00001000
+Tick Size: 0.00001000
+Tick Value: 1.000000
+Volume Min: 0.0100
+Volume Max: 50.0000
+Volume Step: 0.0100
+Stops Level (points): 20
+Freeze Level (points): 3
+Execution Mode: SYMBOL_TRADE_EXECUTION_MARKET
+Filling Modes Bitmask: 1
+Swap Long: -11.4400
+Swap Short: -2.6400
+Swap Mode: SYMBOL_SWAP_MODE_POINTS
+Current Spread (points): 11
+Current Bid / Ask: 1.06721 / 1.06732
+Trading Sessions (Broker Server Time):
+  SUNDAY: [22:10 - 24:00] 
+  MONDAY: [00:00 - 21:59] [22:10 - 24:00] 
+  TUESDAY: [00:00 - 21:59] [22:10 - 24:00] 
+  WEDNESDAY: [00:00 - 21:59] [22:10 - 24:00] 
+  THURSDAY: [00:00 - 21:59] [22:10 - 24:00] 
+  FRIDAY: [00:00 - 21:55] 
+  SATURDAY: CLOSED
+
+=== SYMBOL: XAUUSD ===
+Description: Gold vs US Dollar
+Trade Mode: SYMBOL_TRADE_MODE_FULL
+Contract Size: 100.0000
+Digits: 2
+Point Size: 0.01000000
+Tick Size: 0.01000000
+Tick Value: 1.000000
+Volume Min: 0.0100
+Volume Max: 10.0000
+Volume Step: 0.0100
+Stops Level (points): 20
+Freeze Level (points): 3
+Execution Mode: SYMBOL_TRADE_EXECUTION_MARKET
+Filling Modes Bitmask: 1
+Swap Long: -45.0000
+Swap Short: 20.0000
+Swap Mode: SYMBOL_SWAP_MODE_POINTS
+Current Spread (points): 29
+Current Bid / Ask: 3617.96 / 3618.25
+Trading Sessions (Broker Server Time):
+  SUNDAY: [23:10 - 24:00] 
+  MONDAY: [00:00 - 21:59] [23:05 - 24:00] 
+  TUESDAY: [00:00 - 21:59] [23:05 - 24:00] 
+  WEDNESDAY: [00:00 - 21:59] [23:05 - 24:00] 
+  THURSDAY: [00:00 - 21:59] [23:05 - 24:00] 
+  FRIDAY: [00:00 - 21:45] 
+  SATURDAY: CLOSED
+
+=== SYMBOL: BTCUSD ===
+Description: Bitcoin vs US Dollar
+Trade Mode: SYMBOL_TRADE_MODE_FULL
+Contract Size: 1.0000
+Digits: 3
+Point Size: 0.00100000
+Tick Size: 0.00100000
+Tick Value: 0.001000
+Volume Min: 0.0100
+Volume Max: 5.0000
+Volume Step: 0.0100
+Stops Level (points): 20000
+Freeze Level (points): 0
+Execution Mode: SYMBOL_TRADE_EXECUTION_MARKET
+Filling Modes Bitmask: 1
+Swap Long: -17.5900
+Swap Short: -17.5900
+Swap Mode: SYMBOL_SWAP_MODE_INTEREST_CURRENT
+Current Spread (points): 18424
+Current Bid / Ask: 46982.918 / 47001.342
+Trading Sessions (Broker Server Time):
+  SUNDAY: [00:00 - 21:00] [21:10 - 24:00] 
+  MONDAY: [00:00 - 22:06] [22:16 - 24:00] 
+  TUESDAY: [00:00 - 22:06] [22:16 - 24:00] 
+  WEDNESDAY: [00:00 - 22:06] [22:16 - 24:00] 
+  THURSDAY: [00:00 - 22:06] [22:16 - 24:00] 
+  FRIDAY: [00:00 - 22:06] [22:16 - 24:00] 
+  SATURDAY: [00:00 - 22:06] [22:16 - 24:00] 
+

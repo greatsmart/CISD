@@ -1,0 +1,187 @@
+{
+  "build_verified": true,
+  "disposition": "EXECUTION_EVIDENCE_COMPLETE",
+  "errors": [],
+  "evidence": [
+    {
+      "case_id": "long_pending_order_fill",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn01_long_fill.log",
+      "sha256": "237b36f9f5b80a22f1f40a55840035fd5ecb5234518d19b23a6979e6860fc24f"
+    },
+    {
+      "case_id": "long_pending_order_fill",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "long_pending_order_fill",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    },
+    {
+      "case_id": "short_pending_order_fill",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn02_short_fill.log",
+      "sha256": "8260395482a602e1e72a10ddc9cff434eae2f96909206b2eadb6856e1f1ca1d4"
+    },
+    {
+      "case_id": "short_pending_order_fill",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "short_pending_order_fill",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    },
+    {
+      "case_id": "pending_target_before_fill_cancel",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn03_pending_cancel.log",
+      "sha256": "1a550e66305a7ead5eee390f5a69f8c58fde402986eeefa6af56f8c9685071f2"
+    },
+    {
+      "case_id": "pending_target_before_fill_cancel",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "pending_target_before_fill_cancel",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    },
+    {
+      "case_id": "stop_loss_management",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn04_sl_management.log",
+      "sha256": "60c5d59e535715d2a69b6600dd2fe9373bf5582756185ad50ca5d64cacc0517e"
+    },
+    {
+      "case_id": "stop_loss_management",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "stop_loss_management",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    },
+    {
+      "case_id": "take_profit_management",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn05_tp_management.log",
+      "sha256": "8b58131e41185d10d66bb791c08423a1b96cb88e4d9445029e8cd7be901854a3"
+    },
+    {
+      "case_id": "take_profit_management",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "take_profit_management",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    },
+    {
+      "case_id": "ambiguous_bar_stop_first",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn06_ambiguous_bar.log",
+      "sha256": "735d90ef617436034ad3d6f78bdf0efda3f1078c1d182576b9ec4aab85d4d20f"
+    },
+    {
+      "case_id": "ambiguous_bar_stop_first",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "ambiguous_bar_stop_first",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    },
+    {
+      "case_id": "broker_stop_freeze_rejection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn07_stop_rejection.log",
+      "sha256": "8b058d3ad7925a7fa8f864bd7718d7a985ae46cccba6185179137418b3b606f4"
+    },
+    {
+      "case_id": "broker_stop_freeze_rejection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "broker_stop_freeze_rejection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    },
+    {
+      "case_id": "invalid_volume_or_fill_policy_rejection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn08_volume_fill_rejection.log",
+      "sha256": "0b62e2b95077094d74c83d687ef58b205683baf35787535fea239c33010b783b"
+    },
+    {
+      "case_id": "invalid_volume_or_fill_policy_rejection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "invalid_volume_or_fill_policy_rejection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    },
+    {
+      "case_id": "spread_inclusive_risk_cap",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn09_spread_risk_cap.log",
+      "sha256": "cdcab98db65875fc891f8dff9336e4c0fa953e381d9cf2112d2fb3f933ae375d"
+    },
+    {
+      "case_id": "spread_inclusive_risk_cap",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "spread_inclusive_risk_cap",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    },
+    {
+      "case_id": "daily_weekly_breaker_rejection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn10_circuit_breakers.log",
+      "sha256": "4ed8aa1aad35c612a368fe478e7f821a01ef2fe1004eed434e75140fc3a25fd2"
+    },
+    {
+      "case_id": "daily_weekly_breaker_rejection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "daily_weekly_breaker_rejection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    },
+    {
+      "case_id": "restart_duplicate_order_protection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\scn11_restart_duplicate_guard.log",
+      "sha256": "2b3c89954253d782ac507eb336f3366005366765e786c09decf952a425667853"
+    },
+    {
+      "case_id": "restart_duplicate_order_protection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_master_execution.log",
+      "sha256": "ef14ea63c97782964351d8eb666ff33ceb939bd1eb8e9f0190612980d6f90326"
+    },
+    {
+      "case_id": "restart_duplicate_order_protection",
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\05-execution-scenarios\\fixture_tester_journal.log",
+      "sha256": "342c6da4b1e0f32d6f4ec11db24894280cad84ddafec98e1836a5a63a798d301"
+    }
+  ],
+  "git_commit": "fff4000ce4335fcd2de2ddd9e3bb228f08ebde5e",
+  "passed_cases": 11,
+  "required_cases": 11,
+  "stage_counts": {
+    "bars_processed": 1152,
+    "cisd_confirmations": 11,
+    "closed_trades": 5,
+    "fvg_qualified": 11,
+    "h1h4_qualified": 11,
+    "orders_filled": 5,
+    "orders_sent": 6,
+    "risk_approved": 8
+  },
+  "valid": true,
+  "verified_evidence_artifacts": 33
+}

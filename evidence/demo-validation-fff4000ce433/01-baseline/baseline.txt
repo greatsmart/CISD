@@ -1,0 +1,5 @@
+﻿CISD DEMO VALIDATION EVIDENCE
+Repository: greatsmart/CISD
+Branch: fix/simulator-exit-continuation
+Commit: fff4000ce4335fcd2de2ddd9e3bb228f08ebde5e
+Created UTC: 2026-12-23T23:30:10.7199223Z

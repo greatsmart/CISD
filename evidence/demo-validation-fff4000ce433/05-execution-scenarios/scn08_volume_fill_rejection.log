@@ -1,0 +1,1 @@
+SCN-08 PASS | invalid_volume_or_fill_policy_rejection | min_lot_risk=100.08 returned_lots=0.00 ioc_accepted=true retcode=10009 (done at 1.07634) positions=1

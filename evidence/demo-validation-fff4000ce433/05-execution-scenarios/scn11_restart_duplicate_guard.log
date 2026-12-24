@@ -1,0 +1,1 @@
+SCN-11 PASS | restart_duplicate_order_protection | ticket=13 exposure_before=true exposure_after_restart=true orders_before=1 orders_after=1 recovered_day_eq=2670.00

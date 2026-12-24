@@ -1,0 +1,1 @@
+SCN-07 PASS | broker_stop_freeze_rejection | stops_level=20 pre_gate_blocked=true broker_accepted=false retcode=10016 (invalid stops) orders_total=0

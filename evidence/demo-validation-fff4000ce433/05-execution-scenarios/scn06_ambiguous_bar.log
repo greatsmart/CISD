@@ -1,0 +1,1 @@
+SCN-06 PASS | ambiguous_bar_stop_first | bar_time=2026.12.14 08:35 low=1.07664 high=1.07726 sl=1.07680 tp=1.07711 hit_sl=true hit_tp=true outcome=LOSS_STOP_FIRST

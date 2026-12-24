@@ -1,0 +1,26 @@
+{
+  "artifacts": {
+    "compile_report": {
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\02-metaeditor-build\\metaeditor_compile.log",
+      "sha256": "fb99e45292ee6b376358f4e9a3006264e5700cdaa353487b47b22a6f2fc23992",
+      "size_bytes": 238
+    },
+    "compiled_binary": {
+      "path": "C:\\Users\\user\\projects\\CISD\\evidence\\demo-validation-fff4000ce433\\02-metaeditor-build\\CISD_Master_EA.ex5",
+      "sha256": "53c305589ecea25c5aa29aec04ffa67dbddfd2ecc1f04ececb7a492095ca38ba",
+      "size_bytes": 88912
+    },
+    "source": {
+      "path": "C:\\Users\\user\\projects\\CISD\\CISD_Master_EA.mq5",
+      "sha256": "b4fe39fc095cf485fcf54f045b2e833abed7e5bef6dce5b2b44bc54ffa2be6f3",
+      "size_bytes": 66085
+    }
+  },
+  "compiler_summary": {
+    "errors": 0,
+    "warnings": 0
+  },
+  "git_commit": "fff4000ce4335fcd2de2ddd9e3bb228f08ebde5e",
+  "metaeditor_build": "6410",
+  "schema": "cisd.mql5-build-evidence.v1"
+}
